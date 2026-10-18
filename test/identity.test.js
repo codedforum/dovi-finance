@@ -1,0 +1,101 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { makeCtx, user } = require('./helpers');
+const { startXLogin, finishXLogin } = require('../server/auth/xlogin');
+const { loginWithIdentity, userFromSession } = require('../server/auth/login');
+const { resolveRecipient } = require('../server/auth/resolve');
+const { IdentityTaken, userIdentities } = require('../server/identity');
+const { parseCookie, cookieFor } = require('../server/auth/session');
+
+function xCtx(over = {}) {
+  const ctx = makeCtx({ env: { X_CLIENT_ID: 'cid', X_CLIENT_SECRET: 'sec', X_REDIRECT_URI: 'https://dovi.test/api/auth/x/callback' } });
+  ctx.fetch = over.fetch || (async (url) => {
+    if (String(url).includes('oauth2/token')) return { ok: true, json: async () => ({ access_token: 'tok' }) };
+    if (String(url).includes('users/me')) return { ok: true, json: async () => ({ data: { id: '555', username: 'bob', name: 'Bob' } }) };
+    throw new Error('unexpected ' + url);
+  });
+  return ctx;
+}
+
+test('X login builds a PKCE S256 url and rejects a bad or reused state', async () => {
+  const ctx = xCtx();
+  const { url, state } = startXLogin(ctx);
+  const u = new URL(url);
+  assert.equal(u.searchParams.get('code_challenge_method'), 'S256');
+  assert.equal(u.searchParams.get('state'), state);
+  await assert.rejects(finishXLogin(ctx, { code: 'c', state: 'nope' }), (e) => e.code === 'x_bad_state');
+  const ok = await finishXLogin(ctx, { code: 'c', state });
+  assert.equal(ok.xId, '555');
+  await assert.rejects(finishXLogin(ctx, { code: 'c', state }), (e) => e.code === 'x_bad_state');
+});
+
+test('X login state expires after ten minutes', async () => {
+  const ctx = xCtx();
+  const { state } = startXLogin(ctx);
+  ctx.clock.t += 11 * 60 * 1000;
+  await assert.rejects(finishXLogin(ctx, { code: 'c', state }), (e) => e.code === 'x_expired');
+});
+
+test('X login is refused when not configured, and failed token exchange is a clear error', async () => {
+  const ctx = makeCtx();
+  assert.throws(() => startXLogin(ctx), (e) => e.code === 'x_not_configured');
+  const bad = xCtx({ fetch: async () => ({ ok: false, json: async () => ({}) }) });
+  const { state } = startXLogin(bad);
+  await assert.rejects(finishXLogin(bad, { code: 'c', state }), (e) => e.code === 'x_token_failed');
+});
+
+test('first X login creates a user keyed by the numeric id, a rename keeps the same user and updates the label', () => {
+  const ctx = xCtx();
+  const a = loginWithIdentity(ctx, { kind: 'x', providerId: '555', label: '@bob' });
+  assert.equal(a.identity, 'x:555');
+  const b = loginWithIdentity(ctx, { kind: 'x', providerId: '555', label: '@bobby' });
+  assert.equal(b.user.id, a.user.id);
+  assert.equal(userIdentities(ctx.db, a.user.id)[0].label, '@bobby');
+});
+
+test('linking X to an email user keeps the email wallet identity, and a second user cannot take the same X id', () => {
+  const ctx = xCtx();
+  const em = loginWithIdentity(ctx, { kind: 'email', providerId: 'a@b.co' });
+  const linked = loginWithIdentity(ctx, { kind: 'x', providerId: '555', label: '@bob', linkToUserId: em.user.id });
+  assert.equal(linked.identity, 'email:a@b.co');
+  const later = loginWithIdentity(ctx, { kind: 'x', providerId: '555' });
+  assert.equal(later.user.id, em.user.id);
+  assert.equal(later.identity, 'email:a@b.co');
+  const other = loginWithIdentity(ctx, { kind: 'email', providerId: 'c@d.co' });
+  assert.throws(() => loginWithIdentity(ctx, { kind: 'x', providerId: '555', label: '@bob', linkToUserId: other.user.id }), IdentityTaken);
+});
+
+test('legacy session identities become users with the same wallet identity and sessions map back', () => {
+  const ctx = xCtx();
+  const u = userFromSession(ctx, 'google:abcDEF123');
+  assert.equal(u.cdp_sub, 'google:abcDEF123');
+  assert.equal(userFromSession(ctx, 'google:abcDEF123').id, u.id);
+  assert.equal(userFromSession(ctx, null), null);
+});
+
+test('resolveRecipient: email is normalized, an X handle resolves to the numeric id, and failures are specific', async () => {
+  const ctx = xCtx();
+  const em = await resolveRecipient(ctx, ' Amara@Mail.com ');
+  assert.deepEqual([em.kind, em.providerId, em.existingUserId], ['email', 'amara@mail.com', null]);
+  ctx.fetch = async (url) => (String(url).endsWith('/amara') ? { status: 200, json: async () => ({ user: { id: '42', screen_name: 'Amara', protected: false } }) } : String(url).endsWith('/locked') ? { status: 200, json: async () => ({ user: { id: '43', screen_name: 'locked', protected: true } }) } : { status: 302, json: async () => ({}) });
+  const x = await resolveRecipient(ctx, '@amara');
+  assert.deepEqual([x.kind, x.providerId, x.label], ['x', '42', '@Amara']);
+  await assert.rejects(resolveRecipient(ctx, '@ghost'), (e) => e.code === 'x_not_found');
+  await assert.rejects(resolveRecipient(ctx, '@locked'), (e) => e.code === 'x_protected');
+  await assert.rejects(resolveRecipient(ctx, 'not a handle!'), (e) => e.code === 'bad_handle');
+});
+
+test('resolveRecipient flags an existing DOVI user so the first-time recipient warning can be skipped', async () => {
+  const ctx = xCtx();
+  const u = user(ctx, 'x:42', [['x', '42', '@amara']]);
+  ctx.fetch = async () => ({ status: 200, json: async () => ({ user: { id: '42', screen_name: 'amara' } }) });
+  assert.equal((await resolveRecipient(ctx, '@amara')).existingUserId, u.id);
+});
+
+test('session cookie round trip is HttpOnly and survives encoding', () => {
+  const c = cookieFor('a.b.c');
+  assert.match(c, /HttpOnly/);
+  assert.equal(parseCookie('x=1; dovi_sess=' + encodeURIComponent('a.b.c') + '; y=2'), 'a.b.c');
+  assert.equal(parseCookie(undefined), null);
+});
