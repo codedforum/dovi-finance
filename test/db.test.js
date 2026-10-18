@@ -22,7 +22,7 @@ test('one identity can only belong to one user', () => {
 test('claim status is constrained and the idempotency key is unique per sender', () => {
   const db = openDb(':memory:');
   db.prepare("INSERT INTO users (cdp_sub, created_at) VALUES ('a', 1)").run();
-  const ins = (id, st, key) => db.prepare("INSERT INTO claims (id, sender_user_id, sender_address, recipient_kind, recipient_hash, recipient_label, amount_micro, fee_micro, status, expiry, idempotency_key, created_at, updated_at) VALUES (?, 1, '0xabc', 'x', '0xh', '@a', '1000000', '100000', ?, 9, ?, 1, 1)").run(id, st, key);
+  const ins = (id, st, key) => db.prepare("INSERT INTO claims (id, sender_user_id, sender_address, recipient_kind, recipient_hash, recipient_provider_id, recipient_label, amount_micro, fee_micro, status, expiry, idempotency_key, created_at, updated_at) VALUES (?, 1, '0xabc', 'x', '0xh', '1', '@a', '1000000', '100000', ?, 9, ?, 1, 1)").run(id, st, key);
   ins('0x01', 'draft', 'k1');
   assert.throws(() => ins('0x02', 'weird', 'k2'), /CHECK/);
   assert.throws(() => ins('0x03', 'draft', 'k1'), /UNIQUE/);

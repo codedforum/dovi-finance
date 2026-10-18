@@ -40,7 +40,7 @@ test('per user day cap counts earlier spend the same UTC day and resets the next
 test('global cap counts funded claims including their fee', () => {
   const { db, cfg } = setup();
   const c = { ...cfg, claim: { ...cfg.claim, globalCapMicro: 25000000n } };
-  const ins = (id, st) => db.prepare("INSERT INTO claims (id, sender_user_id, sender_address, recipient_kind, recipient_hash, recipient_label, amount_micro, fee_micro, status, expiry, created_at, updated_at) VALUES (?, 1, '0x', 'x', '0xh', '@a', '10000000', '100000', ?, 9, 1, 1)").run(id, st);
+  const ins = (id, st) => db.prepare("INSERT INTO claims (id, sender_user_id, sender_address, recipient_kind, recipient_hash, recipient_provider_id, recipient_label, amount_micro, fee_micro, status, expiry, created_at, updated_at) VALUES (?, 1, '0x', 'x', '0xh', '1', '@a', '10000000', '100000', ?, 9, 1, 1)").run(id, st);
   ins('0x01', 'funded'); ins('0x02', 'funded'); ins('0x03', 'claimed');
   assert.equal(checkLimits(db, c, { userId: 2, amountMicro: 4000000n, now: day1 }).ok, true);
   assert.equal(checkLimits(db, c, { userId: 2, amountMicro: 5000000n, now: day1 }).reason, 'global_cap');

@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS claims (
   sender_address TEXT NOT NULL,
   recipient_kind TEXT NOT NULL,
   recipient_hash TEXT NOT NULL,
+  recipient_provider_id TEXT NOT NULL,
   recipient_label TEXT NOT NULL,
   amount_micro TEXT NOT NULL,
   fee_micro TEXT NOT NULL,
