@@ -51,7 +51,7 @@ function createApp(ctx) {
   pub('POST', '/api/auth/email/start', async ({ body }) => {
     let r;
     try { r = await ctx.emailOtp.start(body.email); } catch (e) { throw new HttpError(400, 'email_failed', String(e.message || 'Could not send the code.')); }
-    return { ok: true, sent: r.sent, devCode: ctx.cfg.doviEnv === 'test' ? r.devCode : undefined };
+    return { ok: true, sent: r.sent };
   }, { rl: ['auth', 8] });
   pub('POST', '/api/auth/email/verify', async ({ body }) => {
     let v;

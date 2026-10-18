@@ -1,0 +1,83 @@
+'use strict';
+const { formatUsd } = require('../money');
+
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const SAFETY = 'DOVI never asks for your password, a seed phrase or a private key.';
+const FOOT = 'DOVI is in beta with low limits. Balances are not insured deposits.';
+
+function layout({ preheader, title, bodyHtml, cta, ctaHref, small }) {
+  return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>' + esc(title) + '</title></head>'
+    + '<body style="margin:0;padding:0;background:#f3f1e9;font-family:Inter,Arial,Helvetica,sans-serif;color:#07130f">'
+    + '<div style="display:none;max-height:0;overflow:hidden;opacity:0">' + esc(preheader) + '</div>'
+    + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f1e9"><tr><td align="center" style="padding:28px 14px">'
+    + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px">'
+    + '<tr><td style="padding:0 4px 16px;font-size:22px;font-weight:900;letter-spacing:-.02em"><span style="display:inline-block;width:30px;height:30px;line-height:30px;text-align:center;border-radius:9px;background:#0c1c16;color:#24e47d;font-weight:900;margin-right:8px">D</span>DOVI</td></tr>'
+    + '<tr><td style="background:#ffffff;border:1px solid #e0ddd2;border-radius:20px;padding:28px 24px">'
+    + '<h1 style="margin:0 0 10px;font-size:24px;line-height:1.2;letter-spacing:-.02em;color:#07130f">' + esc(title) + '</h1>'
+    + bodyHtml
+    + (cta ? '<p style="margin:24px 0 8px"><a href="' + esc(ctaHref) + '" style="display:inline-block;background:#24e47d;color:#07130f;text-decoration:none;font-weight:800;font-size:16px;padding:14px 26px;border-radius:999px">' + esc(cta) + '</a></p>' : '')
+    + (small ? '<p style="margin:14px 0 0;font-size:13px;color:#64716b">' + small + '</p>' : '')
+    + '</td></tr>'
+    + '<tr><td style="padding:16px 8px;font-size:12.5px;line-height:1.5;color:#64716b">' + esc(SAFETY) + ' ' + esc(FOOT) + '</td></tr>'
+    + '</table></td></tr></table></body></html>';
+}
+
+const p = (t) => '<p style="margin:0 0 12px;font-size:16px;line-height:1.55;color:#2c3a34">' + t + '</p>';
+function when(expirySec, nowMs) { const left = expirySec * 1000 - nowMs; if (left <= 0) return 'soon'; if (left <= 86400000) return 'in less than a day'; const d = Math.ceil(left / 86400000); return 'in about ' + d + (d === 1 ? ' day' : ' days'); }
+
+const T = {
+  claimInvite({ fromName, amountMicro, link, expiry, now = Date.now() }) {
+    const amt = formatUsd(amountMicro); const exp = when(expiry, now);
+    return {
+      subject: 'Someone sent you a payment on DOVI',
+      html: layout({ preheader: 'Open it and claim it with one login.', title: fromName + ' sent you ' + amt, bodyHtml: p('Claim it by signing in with this email address. There is no wallet to install and no seed phrase.') + p('This payment expires ' + esc(exp) + '. After that the sender can take it back.'), cta: 'Claim ' + amt, ctaHref: link, small: 'If the button does not work, copy this link into your browser:<br>' + esc(link) }),
+      text: fromName + ' sent you ' + amt + ' on DOVI.\n\nClaim it by signing in with this email address. There is no wallet to install and no seed phrase.\nIt expires ' + exp + '. After that the sender can take it back.\n\n' + link + '\n\n' + SAFETY + '\n',
+    };
+  },
+  claimReminder({ fromName, amountMicro, link, expiry, now = Date.now() }) {
+    const amt = formatUsd(amountMicro); const exp = when(expiry, now);
+    return {
+      subject: 'Your DOVI payment is still waiting',
+      html: layout({ preheader: 'It expires ' + exp + '.', title: amt + ' is waiting for you', bodyHtml: p(esc(fromName) + ' sent you a payment and it has not been claimed yet. It expires ' + esc(exp) + '.'), cta: 'Claim ' + amt, ctaHref: link, small: 'Link: ' + esc(link) }),
+      text: fromName + ' sent you ' + amt + ' and it is still waiting. It expires ' + exp + '.\n\n' + link + '\n\n' + SAFETY + '\n',
+    };
+  },
+  claimCompleted({ toLabel, amountMicro, link }) {
+    const amt = formatUsd(amountMicro);
+    return {
+      subject: 'Your DOVI payment was claimed',
+      html: layout({ preheader: 'It arrived.', title: toLabel + ' claimed ' + amt, bodyHtml: p('Your payment arrived. Thanks for using DOVI.'), cta: 'Open DOVI', ctaHref: link, small: '' }),
+      text: toLabel + ' claimed ' + amt + '. Your payment arrived.\n\n' + link + '\n\n' + SAFETY + '\n',
+    };
+  },
+  claimReturned({ amountMicro, link }) {
+    const amt = formatUsd(amountMicro);
+    return {
+      subject: 'Your DOVI payment was returned',
+      html: layout({ preheader: 'You got everything back.', title: amt + ' is back with you', bodyHtml: p('The payment was returned to your account. You got back the full amount and no fee was charged.'), cta: 'Open DOVI', ctaHref: link, small: '' }),
+      text: amt + ' was returned to your account. You got back the full amount and no fee was charged.\n\n' + link + '\n\n' + SAFETY + '\n',
+    };
+  },
+  paymentReceived({ fromName, amountMicro, link }) {
+    const amt = formatUsd(amountMicro);
+    return {
+      subject: 'You received a payment on DOVI',
+      html: layout({ preheader: 'It is in your account.', title: 'You received ' + amt, bodyHtml: p(esc(fromName) + ' sent you money. It is in your DOVI account now.'), cta: 'Open DOVI', ctaHref: link, small: '' }),
+      text: fromName + ' sent you ' + amt + '. It is in your DOVI account now.\n\n' + link + '\n\n' + SAFETY + '\n',
+    };
+  },
+  securityAlert({ what, when: whenText, link }) {
+    return {
+      subject: 'Security alert for your DOVI account',
+      html: layout({ preheader: 'Was this you?', title: 'Was this you?', bodyHtml: p(esc(what) + ' ' + esc(whenText || '') + '.') + p('If this was not you, report it right away and do not share any codes.'), cta: 'Review my account', ctaHref: link, small: '' }),
+      text: what + ' ' + (whenText || '') + '.\nIf this was not you, report it right away and do not share any codes.\n\n' + link + '\n\n' + SAFETY + '\n',
+    };
+  },
+};
+
+function render(kind, data) {
+  if (!T[kind]) throw new Error('unknown_email:' + kind);
+  return T[kind](data);
+}
+
+module.exports = { render, SAFETY, esc };

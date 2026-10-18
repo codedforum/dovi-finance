@@ -28,6 +28,7 @@ function buildCtx(env = process.env) {
     attester: null,
   };
   ctx.notify = makeNotifier(db, hub, ctx.now);
+  ctx.mailer = require('../lib/mailer').makeMailer(env);
   try { ctx.attester = makeAttester(cfg, env); } catch (e) { console.error('[dovi] attester not ready:', e.message); }
   return ctx;
 }
