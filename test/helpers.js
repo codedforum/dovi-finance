@@ -16,6 +16,12 @@ function fakeChain() {
     async readClaim(id) {
       return claims.get(id) || { sender: '0x0000000000000000000000000000000000000000', amount: 0n, fee: 0n, expiry: 0, status: 0, recipientHash: '0x' + '00'.repeat(32) };
     },
+    transfers: new Map(),
+    async getTransfer(h) { return this.transfers.get(h) || null; },
+    async blockNumber() { return 100; },
+    events: [],
+    async getEvents() { const e = this.events; this.events = []; return e; },
+    async usdcBalance() { return 7000000n; },
     onchainCreate(id, { sender, amount, fee, expiry, recipientHash }) { claims.set(id, { sender, amount: BigInt(amount), fee: BigInt(fee), expiry: Number(expiry), status: 1, recipientHash }); },
     onchainClaim(id) { const c = claims.get(id); claims.set(id, { ...c, status: 2 }); },
     onchainReclaim(id) { const c = claims.get(id); claims.set(id, { ...c, status: 3 }); },

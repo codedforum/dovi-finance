@@ -1,0 +1,257 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const crypto = require('node:crypto');
+const { makeCtx, user, ADDR } = require('./helpers');
+const { createApp } = require('../server/app');
+const { makeHub, makeNotifier } = require('../server/notifications');
+const { userFromSession } = require('../server/auth/login');
+
+const OPEN = [];
+test.after(async () => { for (const c of OPEN) { try { await c(); } catch { /* already closed */ } } });
+
+function boot(over = {}) {
+  const ctx = makeCtx({ env: { DOVI_ENV: 'test', DOVI_ADMINS: 'email:admin@dovi.test', X_CLIENT_ID: 'cid', X_REDIRECT_URI: 'https://dovi.test/api/auth/x/callback', ...(over.env || {}) } });
+  ctx.env = {};
+  ctx.hub = makeHub({ heartbeatMs: 1e9 });
+  ctx.notify = makeNotifier(ctx.db, ctx.hub, ctx.now);
+  const secret = 'test-secret';
+  ctx.sessions = { mint: (id) => id + '.' + crypto.createHmac('sha256', secret).update(id).digest('hex'), verify: (t) => { const i = String(t).lastIndexOf('.'); const id = t.slice(0, i); return t.slice(i + 1) === crypto.createHmac('sha256', secret).update(id).digest('hex') ? id : null; } };
+  ctx.cdpAuth = { mintFor: (id) => 'jwt-for-' + id, jwks: () => ({ keys: [] }) };
+  ctx.cdpProxy = (req, res) => { res.writeHead(200); res.end('proxied'); };
+  ctx.emailOtp = { start: async () => ({ sent: true, devCode: '123456' }), verify: (email, code) => { if (code !== '123456') throw new Error('Wrong code'); return { email: String(email).toLowerCase(), identity: 'email:' + String(email).toLowerCase() }; } };
+  ctx.googleAuth = { verifyGoogleIdToken: async () => ({ sub: 'g123456', email: 'g@x.co', name: 'G' }) };
+  ctx.onramp = { onrampUrl: async ({ chain, address }) => ({ url: 'https://pay.coinbase.com/?a=' + address + '&c=' + chain }), providers: () => [{ id: 'coinbase' }] };
+  ctx.fetch = over.fetch || (async (url) => (String(url).endsWith('/bob') ? { status: 200, json: async () => ({ user: { id: '555', screen_name: 'bob', protected: false } }) } : { status: 302, json: async () => ({}) }));
+  const { handler } = createApp(ctx);
+  const server = http.createServer(handler);
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => {
+    const base = 'http://127.0.0.1:' + server.address().port;
+    const origin = ctx.cfg.publicUrl;
+    const cookieFor = (identity) => 'dovi_sess=' + encodeURIComponent(ctx.sessions.mint(identity));
+    const call = (method, path, { body, identity, headers = {}, noOrigin } = {}) => fetch(base + path, { method, redirect: 'manual', headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(noOrigin ? {} : { origin }), ...(identity ? { cookie: cookieFor(identity) } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined });
+    const close = () => { ctx.hub.close(); server.closeAllConnections(); return new Promise((r) => server.close(r)); };
+    OPEN.push(close);
+    resolve({ ctx, base, call, cookieFor, close });
+  }));
+}
+
+test('money routes need a session, and an unknown route is a clean 404', async () => {
+  const s = await boot();
+  for (const [m, p] of [['POST', '/api/claims/draft'], ['GET', '/api/me'], ['POST', '/api/agent'], ['GET', '/api/activity'], ['GET', '/api/notifications'], ['POST', '/api/send/prepare']]) {
+    const r = await s.call(m, p, { body: m === 'POST' ? {} : undefined });
+    assert.equal(r.status, 401, m + ' ' + p);
+  }
+  assert.equal((await s.call('GET', '/api/nope')).status, 404);
+  await s.close();
+});
+
+test('REGRESSION: the CDP token is only minted for a verified session, never for a client-supplied id', async () => {
+  const s = await boot();
+  const anon = await s.call('POST', '/api/auth/cdp-jwt', { body: { id: 'email:victim@mail.com' } });
+  assert.equal(anon.status, 401);
+  const qs = await s.call('POST', '/api/auth/cdp-jwt?id=email:victim@mail.com');
+  assert.equal(qs.status, 401);
+  const mine = await s.call('POST', '/api/auth/cdp-jwt', { identity: 'email:me@mail.com', body: { id: 'email:victim@mail.com' } });
+  assert.equal((await mine.json()).jwt, 'jwt-for-email:me@mail.com');
+  await s.close();
+});
+
+test('state changing requests need a matching Origin and bodies are bounded and validated', async () => {
+  const s = await boot();
+  userFromSession(s.ctx, 'email:a@b.co');
+  assert.equal((await s.call('POST', '/api/agent', { identity: 'email:a@b.co', body: { text: 'balance' }, noOrigin: true })).status, 403);
+  assert.equal((await s.call('POST', '/api/agent', { identity: 'email:a@b.co', body: { text: 'balance' }, headers: { origin: 'https://evil.example' } })).status, 403);
+  assert.equal((await s.call('POST', '/api/agent', { identity: 'email:a@b.co', body: { text: 'balance' } })).status, 200);
+  const big = await fetch(s.base + '/api/agent', { method: 'POST', headers: { origin: s.ctx.cfg.publicUrl, cookie: s.cookieFor('email:a@b.co'), 'content-type': 'application/json' }, body: JSON.stringify({ text: 'x'.repeat(100000) }) }).catch(() => ({ status: 413 }));
+  assert.equal(big.status, 413);
+  const bad = await fetch(s.base + '/api/agent', { method: 'POST', headers: { origin: s.ctx.cfg.publicUrl, cookie: s.cookieFor('email:a@b.co'), 'content-type': 'application/json' }, body: '{nope' });
+  assert.equal(bad.status, 400);
+  await s.close();
+});
+
+test('login routes are rate limited', async () => {
+  const s = await boot();
+  let last;
+  for (let i = 0; i < 10; i++) last = await s.call('POST', '/api/auth/email/start', { body: { email: 'a@b.co' } });
+  assert.equal(last.status, 429);
+  await s.close();
+});
+
+test('email login creates the user, sets an HttpOnly cookie, and the session identity is the wallet identity', async () => {
+  const s = await boot();
+  const r = await s.call('POST', '/api/auth/email/verify', { body: { email: 'Amara@Mail.com', code: '123456' } });
+  assert.equal(r.status, 200);
+  const sc = r.headers.get('set-cookie');
+  assert.match(sc, /dovi_sess=.*HttpOnly/);
+  const cookie = sc.split(';')[0];
+  const me = await (await fetch(s.base + '/api/me', { headers: { cookie } })).json();
+  assert.equal(me.user.identities[0].label, 'amara@mail.com');
+  const bad = await s.call('POST', '/api/auth/email/verify', { body: { email: 'a@b.co', code: '000000' } });
+  assert.equal(bad.status, 400);
+  await s.close();
+});
+
+test('X sign in redirects to X, and the callback sets the session and keeps the id when the handle changes', async () => {
+  const s = await boot({ fetch: async (url) => (String(url).includes('oauth2/token') ? { ok: true, json: async () => ({ access_token: 't' }) } : { ok: true, json: async () => ({ data: { id: '555', username: 'bob_new', name: 'Bob' } }) }) });
+  const start = await s.call('GET', '/api/auth/x/start');
+  assert.equal(start.status, 302);
+  const loc = new URL(start.headers.get('location'));
+  assert.equal(loc.hostname, 'twitter.com');
+  const state = loc.searchParams.get('state');
+  const cb = await s.call('GET', '/api/auth/x/callback?code=abc&state=' + state);
+  assert.equal(cb.status, 302);
+  assert.match(cb.headers.get('set-cookie'), /dovi_sess=/);
+  const u = s.ctx.db.prepare("SELECT * FROM identities WHERE kind = 'x'").get();
+  assert.equal(u.provider_id, '555'); assert.equal(u.label, '@bob_new');
+  const bad = await s.call('GET', '/api/auth/x/callback?code=abc&state=nope');
+  assert.match(bad.headers.get('location'), /login_error=x_bad_state/);
+  await s.close();
+});
+
+test('status and chains are generated from the registry and say Base only', async () => {
+  const s = await boot();
+  const st = await (await s.call('GET', '/api/status')).json();
+  assert.deepEqual(st.live, ['base']);
+  assert.deepEqual(st.soon.sort(), ['arc', 'robinhood', 'sui', 'solana'].sort());
+  assert.equal(st.statusLine, 'Live on Base. Solana, Sui, Arc, Robinhood Chain coming soon.');
+  assert.equal(st.claims.feeBps, 100); assert.equal(st.claims.maxFeeBps, 150);
+  const ch = await (await s.call('GET', '/api/chains')).json();
+  assert.equal(ch.chains.find((c) => c.id === 'solana').status, 'soon');
+  assert.ok(ch.chains.every((c) => !('chainId' in c)));
+  await s.close();
+});
+
+test('removed features are gone: launch, trade and raise routes return 404', async () => {
+  const s = await boot();
+  for (const p of ['/api/launch/config', '/api/launch/tokens', '/api/trade/build', '/api/launch/build', '/api/raise']) assert.equal((await s.call('GET', p)).status, 404, p);
+  await s.close();
+});
+
+test('static files cannot escape the public folder and unknown paths are 404', async () => {
+  const s = await boot();
+  assert.equal((await fetch(s.base + '/..%2Fserver%2Fconfig.js')).status, 404);
+  assert.equal((await fetch(s.base + '/../server/config.js')).status, 404);
+  assert.equal((await fetch(s.base + '/server/config.js')).status, 404);
+  assert.equal((await fetch(s.base + '/healthz')).status, 200);
+  await s.close();
+});
+
+test('admin routes need the allowlist, and flipping a testnet chain live is refused and audited as nothing', async () => {
+  const s = await boot();
+  assert.equal((await s.call('GET', '/api/admin/earnings', { identity: 'email:nobody@x.co' })).status, 403);
+  assert.equal((await s.call('GET', '/api/admin/earnings', { identity: 'email:admin@dovi.test' })).status, 200);
+  const bad = await s.call('POST', '/api/admin/chain', { identity: 'email:admin@dovi.test', body: { id: 'arc', status: 'live' } });
+  assert.equal(bad.status, 400);
+  const off = await s.call('POST', '/api/admin/chain', { identity: 'email:admin@dovi.test', body: { id: 'base', status: 'off' } });
+  assert.equal(off.status, 200);
+  const paused = await s.call('POST', '/api/claims/resolve', { identity: 'email:admin@dovi.test', body: { to: 'a@b.co' } });
+  assert.equal(paused.status, 200);
+  const draft = await s.call('POST', '/api/claims/draft', { identity: 'email:admin@dovi.test', body: { to: 'a@b.co', amount: '5', address: ADDR.alice } });
+  assert.equal(draft.status, 503);
+  assert.equal((await draft.json()).error, 'chain_not_live');
+  assert.equal(s.ctx.db.prepare("SELECT status FROM chain_status WHERE id = 'base'").get().status, 'off');
+  await s.close();
+});
+
+test('full flow over HTTP: draft, fund, public view, wrong user refused, right user claims, activity and notifications appear', async () => {
+  const s = await boot();
+  const alice = userFromSession(s.ctx, 'email:alice@mail.com');
+  const bobId = 'x:555';
+  userFromSession(s.ctx, bobId);
+  s.ctx.db.prepare("INSERT OR IGNORE INTO identities (user_id, kind, provider_id, label, verified_at) SELECT id, 'x', '555', '@bob', 1 FROM users WHERE cdp_sub = 'x:555'").run();
+  const a = 'email:alice@mail.com';
+  const d = await (await s.call('POST', '/api/claims/draft', { identity: a, body: { to: '@bob', amount: '5', address: ADDR.alice, idempotencyKey: 'k1' } })).json();
+  assert.equal(d.status, 'draft'); assert.equal(d.preview.lines[2].value, '$5.10');
+  const row = s.ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(d.claimId);
+  s.ctx.chain.onchainCreate(d.claimId, { sender: ADDR.alice, amount: row.amount_micro, fee: row.fee_micro, expiry: row.expiry, recipientHash: row.recipient_hash });
+  assert.equal((await (await s.call('POST', '/api/claims/' + d.claimId + '/funded', { identity: a, body: { txHash: '0x' + '1'.repeat(64) } })).json()).status, 'funded');
+  const pubv = await (await s.call('GET', '/api/claims/' + d.claimId)).json();
+  assert.equal(pubv.status, 'funded'); assert.ok(!('sender_address' in pubv) && !('recipientHash' in pubv));
+  const carol = 'email:carol@mail.com';
+  assert.equal((await s.call('POST', '/api/claims/' + d.claimId + '/prepare-claim', { identity: carol, body: { address: ADDR.carol } })).status, 403);
+  const pc = await s.call('POST', '/api/claims/' + d.claimId + '/prepare-claim', { identity: bobId, body: { address: ADDR.bob } });
+  assert.equal(pc.status, 200);
+  assert.ok((await pc.json()).attestation);
+  s.ctx.chain.onchainClaim(d.claimId);
+  assert.equal((await (await s.call('POST', '/api/claims/' + d.claimId + '/claimed', { identity: bobId, body: { txHash: '0x' + '2'.repeat(64) } })).json()).status, 'claimed');
+  const act = await (await s.call('GET', '/api/activity', { identity: a })).json();
+  assert.equal(act.activity[0].kind, 'claim_sent');
+  const nt = await (await s.call('GET', '/api/notifications', { identity: a })).json();
+  assert.ok(nt.unread >= 2);
+  const read = await (await s.call('POST', '/api/notifications/read', { identity: a, body: { ids: 'all' } })).json();
+  assert.equal(read.unread, 0);
+  assert.equal(alice.id > 0, true);
+  await s.close();
+});
+
+test('the live notification stream delivers a new event to the signed-in user only', async () => {
+  const s = await boot();
+  const u = userFromSession(s.ctx, 'email:a@b.co');
+  const other = userFromSession(s.ctx, 'email:z@b.co');
+  const ac = new AbortController();
+  const r = await fetch(s.base + '/api/notifications/stream', { headers: { cookie: s.cookieFor('email:a@b.co') }, signal: ac.signal });
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('content-type'), /text\/event-stream/);
+  const reader = r.body.getReader();
+  await reader.read();
+  s.ctx.notify(other.id, { type: 'system', title: 'secret for z', privateTitle: 'x', body: 'b' });
+  s.ctx.notify(u.id, { type: 'system', title: 'hello a', privateTitle: 'x', body: 'b' });
+  const { value } = await reader.read();
+  const text = Buffer.from(value).toString();
+  assert.match(text, /hello a/); assert.doesNotMatch(text, /secret for z/);
+  ac.abort();
+  await s.close();
+});
+
+test('direct send to an existing DOVI user has no fee, and unknown recipients fall back to a claim', async () => {
+  const s = await boot();
+  const a = 'email:alice@mail.com';
+  const alice = userFromSession(s.ctx, a);
+  const bob = userFromSession(s.ctx, 'x:555');
+  s.ctx.db.prepare("UPDATE identities SET label = '@bob' WHERE user_id = ?").run(bob.id);
+  const none = await (await s.call('POST', '/api/send/prepare', { identity: a, body: { to: '@bob', amount: '3', address: ADDR.alice } })).json();
+  assert.equal(none.mode, 'claim');
+  await s.call('POST', '/api/me/address', { identity: 'x:555', body: { address: ADDR.bob } });
+  const p = await (await s.call('POST', '/api/send/prepare', { identity: a, body: { to: '@bob', amount: '3', address: ADDR.alice } })).json();
+  assert.equal(p.mode, 'direct'); assert.equal(p.preview.lines[2].value, '$0.00');
+  const tx = '0x' + '9'.repeat(64);
+  const miss = await s.call('POST', '/api/send/confirmed', { identity: a, body: { txHash: tx, to: ADDR.bob, amount: '3' } });
+  assert.equal(miss.status, 409);
+  s.ctx.chain.transfers.set(tx, { status: 'success', transfers: [{ token: s.ctx.cfg.base.usdc, from: ADDR.alice, to: ADDR.bob, value: '3000000' }] });
+  const ok = await s.call('POST', '/api/send/confirmed', { identity: a, body: { txHash: tx, to: ADDR.bob, amount: '3', label: '@bob' } });
+  assert.equal(ok.status, 200);
+  const dup = await (await s.call('POST', '/api/send/confirmed', { identity: a, body: { txHash: tx, to: ADDR.bob, amount: '3' } })).json();
+  assert.equal(dup.duplicate, true);
+  assert.equal(s.ctx.db.prepare("SELECT COUNT(*) AS n FROM activity WHERE kind IN ('send','receive')").get().n, 2);
+  assert.equal(alice.id > 0, true);
+  await s.close();
+});
+
+test('requests reach an existing user and cannot be self-addressed', async () => {
+  const s = await boot();
+  const a = 'email:alice@mail.com';
+  userFromSession(s.ctx, a);
+  const bob = userFromSession(s.ctx, 'x:555');
+  s.ctx.db.prepare("UPDATE identities SET label = '@bob' WHERE user_id = ?").run(bob.id);
+  const r = await (await s.call('POST', '/api/requests', { identity: a, body: { to: '@bob', amount: '4', note: 'lunch' } })).json();
+  assert.equal(r.delivered, true);
+  const inc = await (await s.call('GET', '/api/requests', { identity: 'x:555' })).json();
+  assert.equal(inc.incoming.length, 1);
+  assert.equal((await s.call('POST', '/api/requests', { identity: a, body: { to: 'alice@mail.com', amount: '4' } })).status, 400);
+  await s.close();
+});
+
+test('the agent route returns a preview then an approvable action over HTTP', async () => {
+  const s = await boot();
+  const a = 'email:alice@mail.com';
+  userFromSession(s.ctx, a);
+  const r = await (await s.call('POST', '/api/agent', { identity: a, body: { text: 'send 5 to @bob' } })).json();
+  assert.equal(r.ok, true);
+  const ap = await (await s.call('POST', '/api/agent/' + r.intentId + '/approve', { identity: a })).json();
+  assert.equal(ap.action.type, 'create_claim');
+  const nope = await (await s.call('POST', '/api/agent', { identity: a, body: { text: 'swap 5 usdc for eth' } })).json();
+  assert.equal(nope.ok, false);
+  await s.close();
+});

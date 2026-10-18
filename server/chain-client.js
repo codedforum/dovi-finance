@@ -26,6 +26,17 @@ function makeChainClient(cfg) {
       ] });
       return logs.map((l) => ({ name: l.eventName, args: l.args, txHash: l.transactionHash, logIndex: l.logIndex, blockNumber: Number(l.blockNumber) }));
     },
+    async getTransfer(txHash) {
+      const { parseAbiItem, decodeEventLog } = require('viem');
+      const r = await pc.getTransactionReceipt({ hash: txHash }).catch(() => null);
+      if (!r) return null;
+      const item = parseAbiItem('event Transfer(address indexed from,address indexed to,uint256 value)');
+      const transfers = [];
+      for (const l of r.logs) {
+        try { const d = decodeEventLog({ abi: [item], data: l.data, topics: l.topics }); transfers.push({ token: l.address, from: d.args.from, to: d.args.to, value: d.args.value.toString() }); } catch { /* not a Transfer */ }
+      }
+      return { status: r.status, transfers };
+    },
     async blockTime(n) { const b = await pc.getBlock({ blockNumber: BigInt(n) }); return Number(b.timestamp); },
   };
 }

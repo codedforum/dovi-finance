@@ -1,0 +1,210 @@
+'use strict';
+const path = require('node:path');
+const { HttpError, makeRouter, json, readJson, clientIp, makeLimiter, originOk, secHeaders, serveStatic } = require('./http');
+const { sessionIdentity, cookieFor, clearCookie, COOKIE } = require('./auth/session');
+const { loginWithIdentity, userFromSession } = require('./auth/login');
+const { startXLogin, finishXLogin, XLoginError } = require('./auth/xlogin');
+const { resolveRecipient } = require('./auth/resolve');
+const { parseUsd, MoneyError } = require('./money');
+const { IdError, parseAddress } = require('./ids');
+const { ChainNotLive } = require('./chains');
+const { audit, recentAudit } = require('./audit');
+const { setAddress, getAddress, userIdentities } = require('./identity');
+const claims = require('./claims');
+const send = require('./send');
+const requests = require('./requests');
+const notifications = require('./notifications');
+const { listActivity } = require('./activity');
+const agent = require('./agent/engine');
+const { earnings } = require('./indexer');
+
+const PAGES = { '/': '/index.html', '/app': '/app.html', '/app/': '/app.html', '/help': '/help.html', '/terms': '/terms.html', '/privacy': '/privacy.html', '/notifications': '/notifications.html' };
+
+function createApp(ctx) {
+  const router = makeRouter();
+  const hit = makeLimiter(ctx.now);
+  const secure = ctx.cfg.publicUrl.startsWith('https://');
+
+  const pub = (method, pattern, handler, opts) => router.add(method, pattern, handler, { ...opts, auth: false });
+  const authed = (method, pattern, handler, opts) => router.add(method, pattern, handler, { ...opts, auth: true });
+  const admin = (method, pattern, handler, opts) => router.add(method, pattern, handler, { ...opts, auth: true, admin: true });
+
+  pub('GET', '/healthz', async () => ({ ok: true }));
+  pub('GET', '/api/chains', async () => ({ chains: ctx.registry.publicView(), statusLine: ctx.registry.statusLine() }));
+  pub('GET', '/api/status', async () => {
+    const c = ctx.cfg.claim;
+    return {
+      environment: ctx.cfg.doviEnv, wallet: 'coinbase-cdp', walletless: true,
+      live: ctx.registry.listChains().filter((x) => x.status === 'live').map((x) => x.id),
+      soon: ctx.registry.listChains().filter((x) => x.status === 'soon').map((x) => x.id),
+      statusLine: ctx.registry.statusLine(),
+      claims: { enabled: !!c.contract && ctx.registry.isLive('base'), feeBps: Number(c.feeBps), feeMinMicro: c.feeMinMicro.toString(), maxFeeBps: Number(c.maxFeeBps), minAmountMicro: c.minAmountMicro.toString(), perClaimCapMicro: c.perClaimCapMicro.toString(), expirySeconds: c.expirySeconds, beta: true },
+    };
+  });
+  pub('GET', '/api/public/cdp-config', async () => ({
+    enabled: Boolean(ctx.env.CDP_PROJECT_ID), projectId: ctx.env.DOVI_CDP_PROJECT_ID || ctx.env.CDP_PROJECT_ID || null,
+    sdkUrl: 'https://esm.sh/@coinbase/cdp-core', chains: ctx.registry.listChains().filter((x) => x.status === 'live').map((x) => x.id),
+    googleClientId: ctx.env.GOOGLE_CLIENT_ID || null, emailAuth: true, xAuth: !!(ctx.cfg.x.clientId && ctx.cfg.x.redirectUri),
+  }));
+
+  /* auth */
+  pub('POST', '/api/auth/email/start', async ({ body }) => {
+    let r;
+    try { r = await ctx.emailOtp.start(body.email); } catch (e) { throw new HttpError(400, 'email_failed', String(e.message || 'Could not send the code.')); }
+    return { ok: true, sent: r.sent, devCode: ctx.cfg.doviEnv === 'test' ? r.devCode : undefined };
+  }, { rl: ['auth', 8] });
+  pub('POST', '/api/auth/email/verify', async ({ body }) => {
+    let v;
+    try { v = ctx.emailOtp.verify(body.email, body.code); } catch (e) { throw new HttpError(400, 'bad_code', String(e.message || 'That code did not work.')); }
+    const l = loginWithIdentity(ctx, { kind: 'email', providerId: v.email, label: v.email });
+    audit(ctx.db, { actor: 'user:' + l.user.id, action: 'auth.email' });
+    return { ok: true, email: v.email, __cookie: cookieFor(ctx.sessions.mint(l.identity), { secure }) };
+  }, { rl: ['auth', 12] });
+  pub('POST', '/api/auth/google', async ({ body }) => {
+    const clientId = ctx.env.GOOGLE_CLIENT_ID;
+    if (!clientId) throw new HttpError(400, 'google_not_configured', 'Google sign in is not switched on yet.');
+    let g;
+    try { g = await ctx.googleAuth.verifyGoogleIdToken(body.credential, clientId); } catch (e) { throw new HttpError(401, 'google_failed', 'Google sign in did not work. Please try again.'); }
+    const l = loginWithIdentity(ctx, { kind: 'google', providerId: g.sub, label: g.email || null });
+    audit(ctx.db, { actor: 'user:' + l.user.id, action: 'auth.google' });
+    return { ok: true, email: g.email, name: g.name, __cookie: cookieFor(ctx.sessions.mint(l.identity), { secure }) };
+  }, { rl: ['auth', 12] });
+  pub('GET', '/api/auth/x/start', async ({ req, user, query, res }) => {
+    const { url } = startXLogin(ctx, { linkUserId: user ? user.id : null, returnTo: query.get('return') || '/app' });
+    return { __redirect: url };
+  }, { rl: ['auth', 12], soft: true });
+  pub('GET', '/api/auth/x/callback', async ({ query }) => {
+    try {
+      const r = await finishXLogin(ctx, { code: query.get('code'), state: query.get('state') });
+      const l = loginWithIdentity(ctx, { kind: 'x', providerId: r.xId, label: '@' + r.handle, linkToUserId: r.linkUserId });
+      if (!r.linkUserId && l.user.display_name == null) ctx.db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run('@' + r.handle, l.user.id);
+      audit(ctx.db, { actor: 'user:' + l.user.id, action: 'auth.x' });
+      return { __redirect: r.returnTo || '/app', __cookie: cookieFor(ctx.sessions.mint(l.identity), { secure }) };
+    } catch (e) {
+      if (e instanceof XLoginError || e.code === 'identity_taken') return { __redirect: '/app?login_error=' + encodeURIComponent(e.code || 'x_failed') };
+      throw e;
+    }
+  }, { rl: ['auth', 20] });
+  pub('POST', '/api/auth/cdp-jwt', async ({ identity }) => {
+    if (!identity) throw new HttpError(401, 'sign_in_required', 'Sign in first.');
+    return { jwt: ctx.cdpAuth.mintFor(identity) };
+  }, { rl: ['auth', 30] });
+  pub('GET', '/api/auth/me', async ({ identity }) => ({ identity }));
+  pub('POST', '/api/auth/logout', async () => ({ ok: true, __cookie: clearCookie({ secure }) }));
+  pub('GET', '/.well-known/jwks.json', async () => ctx.cdpAuth.jwks());
+
+  /* me */
+  authed('GET', '/api/me', async ({ user }) => ({
+    user: { id: user.id, name: user.display_name, identities: userIdentities(ctx.db, user.id).map((i) => ({ kind: i.kind, label: i.label || i.provider_id })), address: getAddress(ctx.db, user.id, 'base') },
+    unread: notifications.unreadCount(ctx.db, user.id),
+  }));
+  authed('POST', '/api/me/address', async ({ user, body }) => {
+    ctx.registry.assertLive('base');
+    const a = parseAddress(body.address);
+    setAddress(ctx.db, user.id, 'base', a, ctx.now());
+    return { ok: true, address: a };
+  });
+  authed('GET', '/api/wallet/balance', async ({ query }) => {
+    ctx.registry.assertLive('base');
+    const a = parseAddress(query.get('address'));
+    return { chain: 'base', symbol: 'USDC', micro: String(await ctx.chain.usdcBalance(a)) };
+  }, { rl: ['money', 60] });
+  authed('POST', '/api/onramp/url', async ({ body }) => {
+    ctx.registry.assertLive('base');
+    return ctx.onramp.onrampUrl({ chain: 'base', address: parseAddress(body.address), provider: body.provider });
+  }, { rl: ['money', 20] });
+  pub('GET', '/api/onramp/providers', async () => { try { return { providers: ctx.onramp.providers() }; } catch { return { providers: [] }; } });
+
+  /* claims and sends */
+  authed('POST', '/api/claims/resolve', async ({ body }) => {
+    const r = await resolveRecipient(ctx, body.to);
+    return { kind: r.kind, label: r.label, hasAccount: !!r.existingUserId };
+  }, { rl: ['money', 40] });
+  authed('POST', '/api/claims/draft', async ({ user, body }) => {
+    const amount = parseUsd(body.amount);
+    const r = await resolveRecipient(ctx, body.to);
+    return claims.createDraft(ctx, { userId: user.id, senderAddress: body.address, kind: r.kind, providerId: r.providerId, label: r.label, amountMicro: amount, idempotencyKey: body.idempotencyKey ? String(body.idempotencyKey).slice(0, 80) : null, note: body.note });
+  }, { rl: ['money', 30] });
+  authed('POST', '/api/claims/:id/funded', async ({ user, params, body }) => claims.confirmFunded(ctx, { claimId: params.id, userId: user.id, txHash: body.txHash }), { rl: ['money', 60] });
+  pub('GET', '/api/claims/:id', async ({ params }) => claims.publicView(ctx, params.id), { rl: ['public', 120] });
+  authed('POST', '/api/claims/:id/prepare-claim', async ({ user, params, body }) => claims.prepareClaim(ctx, { claimId: params.id, userId: user.id, recipientAddress: body.address }), { rl: ['money', 20] });
+  authed('POST', '/api/claims/:id/claimed', async ({ user, params, body }) => claims.confirmClaimed(ctx, { claimId: params.id, userId: user.id, txHash: body.txHash }), { rl: ['money', 60] });
+  authed('POST', '/api/claims/:id/prepare-reclaim', async ({ user, params }) => claims.prepareReclaim(ctx, { claimId: params.id, userId: user.id }), { rl: ['money', 20] });
+  authed('POST', '/api/claims/:id/reclaimed', async ({ user, params, body }) => claims.confirmReclaimed(ctx, { claimId: params.id, userId: user.id, txHash: body.txHash }), { rl: ['money', 60] });
+  authed('GET', '/api/claims', async ({ user }) => ({ claims: claims.listForSender(ctx, user.id) }));
+  authed('POST', '/api/send/prepare', async ({ user, body }) => send.prepareDirect(ctx, { userId: user.id, senderAddress: body.address, text: body.to, amountMicro: parseUsd(body.amount) }), { rl: ['money', 30] });
+  authed('POST', '/api/send/confirmed', async ({ user, body }) => send.confirmDirect(ctx, { userId: user.id, txHash: body.txHash, to: parseAddress(body.to), amountMicro: parseUsd(body.amount), label: body.label }), { rl: ['money', 60] });
+  authed('POST', '/api/requests', async ({ user, body }) => requests.createRequest(ctx, { userId: user.id, text: body.to, amountMicro: parseUsd(body.amount), note: body.note }), { rl: ['money', 20] });
+  authed('GET', '/api/requests', async ({ user }) => requests.listRequests(ctx, user.id));
+  authed('POST', '/api/requests/:id/decline', async ({ user, params }) => requests.decline(ctx, { userId: user.id, id: params.id }));
+
+  /* activity, notifications, agent, reports */
+  authed('GET', '/api/activity', async ({ user, query }) => ({ activity: listActivity(ctx.db, user.id, { limit: query.get('limit'), before: query.get('before') }) }));
+  authed('GET', '/api/notifications', async ({ user, query }) => ({ notifications: notifications.listNotifications(ctx.db, user.id, { limit: query.get('limit'), before: query.get('before'), group: query.get('group') }), unread: notifications.unreadCount(ctx.db, user.id) }));
+  authed('POST', '/api/notifications/read', async ({ user, body }) => ({ marked: notifications.markRead(ctx.db, user.id, body.ids === 'all' ? 'all' : body.ids, ctx.now()), unread: notifications.unreadCount(ctx.db, user.id) }));
+  authed('GET', '/api/notifications/stream', async ({ user, req, res }) => { ctx.hub.subscribe(ctx.db, user.id, res, req.headers['last-event-id']); return { __handled: true }; });
+  authed('POST', '/api/agent', async ({ user, body }) => agent.handle(ctx, user.id, body.text), { rl: ['money', 30] });
+  authed('POST', '/api/agent/:id/approve', async ({ user, params }) => agent.approve(ctx, user.id, params.id), { rl: ['money', 30] });
+  pub('POST', '/api/report', async ({ user, body }) => {
+    const subject = String(body.subject || '').trim().slice(0, 120); const detail = String(body.detail || '').trim().slice(0, 2000);
+    if (subject.length < 3 || detail.length < 10) throw new HttpError(400, 'report_too_short', 'Please add a short subject and a few details.');
+    ctx.db.prepare('INSERT INTO reports (user_id, subject, detail, created_at) VALUES (?, ?, ?, ?)').run(user ? user.id : null, subject, detail, ctx.now());
+    return { ok: true };
+  }, { rl: ['report', 5], soft: true });
+
+  /* admin */
+  admin('GET', '/api/admin/earnings', async () => earnings(ctx));
+  admin('GET', '/api/admin/claims', async () => ({
+    byStatus: ctx.db.prepare('SELECT status, COUNT(*) AS n FROM claims GROUP BY status').all(),
+    recent: ctx.db.prepare('SELECT id, status, amount_micro, fee_micro, recipient_label, expiry, created_at FROM claims ORDER BY created_at DESC LIMIT 25').all(),
+    audit: recentAudit(ctx.db, 20),
+  }));
+  admin('POST', '/api/admin/chain', async ({ user, body }) => {
+    try { ctx.registry.setStatus(String(body.id), String(body.status), 'admin:' + user.id); } catch (e) { throw new HttpError(400, 'refused', String(e.message)); }
+    ctx.db.prepare('INSERT INTO chain_status (id, status, updated_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at').run(body.id, body.status, ctx.now());
+    audit(ctx.db, { actor: 'admin:' + user.id, action: 'chain.status', subject: body.id, data: { status: body.status } });
+    return { ok: true, chains: ctx.registry.publicView() };
+  });
+  admin('POST', '/api/admin/sweep', async () => claims.sweep(ctx));
+
+  async function handler(req, res) {
+    const url = new URL(req.url, 'http://localhost');
+    const pathname = url.pathname;
+    const fail = (e) => {
+      const known = e instanceof HttpError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
+      const status = e instanceof ChainNotLive ? 503 : (e.status || (known ? 400 : 500));
+      if (!known) console.error('[dovi] unhandled', e && e.stack || e);
+      const code = e instanceof ChainNotLive ? 'chain_not_live' : (e.code || 'server_error');
+      const message = e instanceof ChainNotLive ? 'DOVI is paused on this network right now. Please try again soon.' : (known ? e.message : 'Something went wrong. Please try again.');
+      if (!res.headersSent) json(res, status, { error: code, message }, secHeaders());
+    };
+    try {
+      if (pathname.startsWith('/cdpapi') || pathname.startsWith('/cdpwallet')) return ctx.cdpProxy(req, res, url);
+      const m = router.match(req.method === 'HEAD' ? 'GET' : req.method, pathname);
+      if (m) {
+        const { route, params } = m;
+        if (req.method !== 'GET' && req.method !== 'HEAD' && !originOk(req, ctx.cfg.publicUrl) && !(req.url.startsWith('/api/auth/x/callback'))) throw new HttpError(403, 'bad_origin', 'That request was blocked.');
+        if (route.opts.rl) { const [bucket, max] = route.opts.rl; if (!hit(bucket + ':' + clientIp(req), max, 60000)) throw new HttpError(429, 'rate_limited', 'Too many requests. Please slow down.'); }
+        const identity = sessionIdentity(ctx, req);
+        const user = identity ? userFromSession(ctx, identity) : null;
+        if (route.opts.auth && !user) throw new HttpError(401, 'sign_in_required', 'Please sign in.');
+        if (route.opts.admin && !(ctx.cfg.admins.includes(String(identity).toLowerCase()) || ctx.cfg.admins.includes('user:' + user.id))) throw new HttpError(403, 'forbidden', 'Not allowed.');
+        const body = req.method === 'POST' ? await readJson(req) : {};
+        const out = await route.handler({ req, res, params, query: url.searchParams, body, identity, user });
+        if (out && out.__handled) return;
+        if (out && out.__redirect) { const h = { location: out.__redirect, 'cache-control': 'no-store' }; if (out.__cookie) h['set-cookie'] = out.__cookie; res.writeHead(302, h); return res.end(); }
+        const h = { ...secHeaders() };
+        if (out && out.__cookie) { h['set-cookie'] = out.__cookie; delete out.__cookie; }
+        return json(res, 200, out, h);
+      }
+      const claimPage = /^\/claim\/(0x[0-9a-f]{64})$/.exec(pathname);
+      if (claimPage && (req.method === 'GET' || req.method === 'HEAD')) { if (serveStatic(ctx.cfg.publicDir, '/claim.html', req, res)) return; }
+      if ((req.method === 'GET' || req.method === 'HEAD') && serveStatic(ctx.cfg.publicDir, pathname, req, res, PAGES)) return;
+      if (pathname.startsWith('/api/')) return json(res, 404, { error: 'not_found', message: 'Not found.' });
+      return json(res, 404, { error: 'not_found', message: 'Not found.' }, secHeaders());
+    } catch (e) { fail(e); }
+  }
+  return { handler, router };
+}
+
+module.exports = { createApp };

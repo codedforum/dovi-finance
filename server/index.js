@@ -1,0 +1,52 @@
+'use strict';
+const http = require('node:http');
+require('dotenv').config({ path: require('node:path').join(__dirname, '..', '.env'), quiet: true });
+const { loadConfig } = require('./config');
+const { openDb } = require('./db');
+const { makeRegistry } = require('./chains');
+const rows = require('./chains.json');
+const { defaultSessions } = require('./auth/session');
+const { makeAttester } = require('./attester');
+const { makeChainClient } = require('./chain-client');
+const { makeHub, makeNotifier } = require('./notifications');
+const { createApp } = require('./app');
+const claims = require('./claims');
+const { syncEvents } = require('./indexer');
+const { audit } = require('./audit');
+
+function buildCtx(env = process.env) {
+  const cfg = loadConfig(env);
+  const db = openDb(cfg.dbPath);
+  const registry = makeRegistry(rows, { onChange: (e) => audit(db, { actor: e.actor, action: 'chain.status', subject: e.id, data: e }) });
+  for (const r of db.prepare('SELECT id, status FROM chain_status').all()) { try { registry.setStatus(r.id, r.status, 'boot'); } catch (e) { console.error('[dovi] ignored stored chain status', r.id, r.status, e.message); } }
+  const hub = makeHub();
+  const ctx = {
+    env, cfg, db, registry, hub, now: () => Date.now(),
+    sessions: defaultSessions(), cdpAuth: require('../lib/cdp-auth'), cdpProxy: require('../lib/cdp-proxy').cdpProxy,
+    emailOtp: require('../lib/email-otp'), googleAuth: require('../lib/google-auth'), onramp: require('../lib/onramp'),
+    chain: cfg.claim.contract ? makeChainClient(cfg) : null,
+    attester: null,
+  };
+  ctx.notify = makeNotifier(db, hub, ctx.now);
+  try { ctx.attester = makeAttester(cfg, env); } catch (e) { console.error('[dovi] attester not ready:', e.message); }
+  return ctx;
+}
+
+function start() {
+  const ctx = buildCtx();
+  ctx.registry.assertRegistryHonest();
+  const { handler } = createApp(ctx);
+  const server = http.createServer(handler);
+  server.listen(ctx.cfg.port, ctx.cfg.host, () => console.log('DOVI listening on http://' + ctx.cfg.host + ':' + ctx.cfg.port + ' | ' + ctx.registry.statusLine()));
+  const timers = [];
+  timers.push(setInterval(() => { try { claims.sweep(ctx); } catch (e) { console.error('[dovi] sweep', e.message); } }, 10 * 60 * 1000));
+  if (ctx.chain) timers.push(setInterval(() => { syncEvents(ctx, { startBlock: Number(ctx.env.DOVI_CLAIM_DEPLOY_BLOCK || 0) }).catch((e) => console.error('[dovi] index', e.message)); }, 60 * 1000));
+  timers.forEach((t) => t.unref && t.unref());
+  const stop = (sig) => { console.log(sig + ' received, closing DOVI'); ctx.hub.close(); server.close(() => process.exit(0)); setTimeout(() => process.exit(1), 10000).unref(); };
+  process.on('SIGTERM', () => stop('SIGTERM'));
+  process.on('SIGINT', () => stop('SIGINT'));
+  return { server, ctx };
+}
+
+if (require.main === module) start();
+module.exports = { buildCtx, start };
