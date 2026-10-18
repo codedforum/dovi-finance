@@ -10,7 +10,7 @@ export async function renderHome(root, session, { go }) {
   const bal = root.querySelector('#bal');
   async function refreshBalance() {
     try { const b = await api('/api/wallet/balance?address=' + encodeURIComponent(session.address)); bal.textContent = usd(b.micro); session.balanceMicro = b.micro; }
-    catch (e) { bal.textContent = '—'.replace('—', 'Unavailable'); bal.title = errorText(e); }
+    catch (e) { bal.textContent = 'Unavailable'; bal.title = errorText(e); }
   }
   refreshBalance();
   api('/api/activity?limit=3').then((a) => {
