@@ -1,0 +1,48 @@
+'use strict';
+const path = require('node:path');
+
+const BASE_USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
+
+function int(env, name, def) {
+  const v = env[name];
+  if (v === undefined || v === '') return BigInt(def);
+  if (!/^\d+$/.test(String(v))) throw new Error('config_bad_int:' + name);
+  return BigInt(v);
+}
+
+function loadConfig(env = process.env) {
+  const root = path.join(__dirname, '..');
+  const cfg = {
+    root,
+    port: Number(env.PORT || 3225),
+    host: env.HOST || '127.0.0.1',
+    publicUrl: (env.DOVI_URL || 'http://localhost:3225').replace(/\/+$/, ''),
+    doviEnv: env.DOVI_ENV || 'preview',
+    dbPath: env.DOVI_DB_PATH || path.join(root, 'data', 'dovi.db'),
+    publicDir: path.join(root, 'public'),
+    base: {
+      chainId: 8453,
+      rpc: env.BASE_RPC_URL || 'https://mainnet.base.org',
+      usdc: env.BASE_USDC || BASE_USDC,
+    },
+    claim: {
+      contract: env.DOVI_CLAIM_CONTRACT || '',
+      feeBps: int(env, 'DOVI_FEE_BPS', 100),
+      feeMinMicro: int(env, 'DOVI_FEE_MIN_MICRO', 100000),
+      maxFeeBps: 150n,
+      minAmountMicro: int(env, 'DOVI_MIN_AMOUNT_MICRO', 1000000),
+      perClaimCapMicro: int(env, 'DOVI_CAP_PER_CLAIM_MICRO', 10000000),
+      perUserDayCapMicro: int(env, 'DOVI_CAP_PER_USER_DAY_MICRO', 50000000),
+      globalCapMicro: int(env, 'DOVI_CAP_GLOBAL_MICRO', 500000000),
+      expirySeconds: Number(int(env, 'DOVI_CLAIM_EXPIRY_SECONDS', 604800)),
+    },
+    attester: { mode: env.DOVI_ATTESTER_MODE || 'local', keyEnv: 'DOVI_ATTESTER_KEY' },
+    admins: String(env.DOVI_ADMINS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
+    x: { clientId: env.X_CLIENT_ID || '', clientSecret: env.X_CLIENT_SECRET || '', redirectUri: env.X_REDIRECT_URI || '' },
+  };
+  if (cfg.claim.feeBps > cfg.claim.maxFeeBps) throw new Error('config_fee_above_max');
+  if (cfg.claim.perClaimCapMicro < cfg.claim.minAmountMicro) throw new Error('config_cap_below_min');
+  return cfg;
+}
+
+module.exports = { loadConfig, BASE_USDC };

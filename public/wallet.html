@@ -1,0 +1,11 @@
+<!doctype html><html><head><meta charset="utf-8"><title>DOVI Wallet</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font-family:system-ui;max-width:480px;margin:40px auto;padding:0 16px;color:#111}button{padding:12px 20px;cursor:pointer;font-size:15px;border-radius:8px;border:1px solid #333;background:#111;color:#fff}.addr{font-family:monospace;font-size:12px;word-break:break-all;background:#f4f4f4;padding:8px;border-radius:6px;margin:6px 0}.k{color:#666;font-size:12px;margin-top:8px}</style></head><body>
+<h2>DOVI wallet (CDP custom auth)</h2><p style="color:#666;font-size:13px">Walletless. One identity, five chains, no seed phrase.</p>
+<button id="go">Create / open my wallet</button>
+<div id="out" style="margin-top:14px"></div>
+<script type="module">
+import { loginCustom, currentAddrs } from '/js/dovi-cdp.js';
+const $=id=>document.getElementById(id); const out=$('out');
+$('go').onclick=async()=>{out.textContent='opening wallet...';try{render(await loginCustom());}catch(e){out.textContent='error: '+e.message;}};
+function render(a){if(!a){out.textContent='no wallet';return;}out.innerHTML='<h3>Your addresses</h3>'+[['Base / Robinhood / Arc',a.evm],['Solana',a.solana],['Sui',a.sui]].map(([k,v])=>'<div class="k">'+k+'</div><div class="addr">'+(v||'-')+'</div>').join('');}
+currentAddrs().then(a=>{if(a&&a.evm)render(a);}).catch(()=>{});
+</script></body></html>

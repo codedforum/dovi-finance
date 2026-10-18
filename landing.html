@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#07130f">
+  <meta name="description" content="DOVI is a walletless dollar account and protected global funding network. One familiar login, dollars that move across five chains.">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="application-name" content="DOVI">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="DOVI">
+  <meta property="og:url" content="https://dovi.corvoedge.xyz/">
+  <meta property="og:title" content="DOVI. Money that moves. Capital that builds.">
+  <meta property="og:description" content="A walletless dollar account and protected global funding network.">
+  <meta property="og:image" content="https://dovi.corvoedge.xyz/brand/dovi-og-background-20260828.png">
+  <title>DOVI</title>
+  <link rel="icon" href="/brand/dovi-app-icon-192.png">
+  <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700;800;900&display=swap">
+  <style>
+    :root{
+      --ink:#07130f;--ink-2:#0c1c16;--ink-3:#12241c;
+      --mint:#24e47d;--mint-2:#5cf0a0;--mint-dark:#0c6f45;
+      --paper:#f3f1e9;--paper-2:#ece7db;--white:#fff;
+      --gold:#ffe59b;--lilac:#ded5ff;--blue:#cde9ff;
+      --line:rgba(7,19,15,.12);--line-2:rgba(255,255,255,.14);
+      --muted:#64716b;--muted-d:#9fb0a8;
+      --shadow:0 30px 80px rgba(5,25,16,.16);--radius:26px;
+      --display:"Fraunces",Georgia,"Times New Roman",serif;
+      --body:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+    }
+    *{box-sizing:border-box}
+    html{scroll-behavior:smooth}
+    body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--body);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+    a{color:inherit;text-decoration:none}
+    img{max-width:100%;display:block}
+    .wrap{width:100%;max-width:1180px;margin:0 auto;padding:0 24px}
+    .grain{position:fixed;inset:0;pointer-events:none;opacity:.04;z-index:60;mix-blend-mode:overlay;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+
+    /* top bar sits over the ink hero */
+    .nav{position:absolute;top:0;left:0;right:0;z-index:50}
+    .nav .wrap{display:flex;align-items:center;justify-content:space-between;height:74px}
+    .logo{display:flex;align-items:center;gap:11px;color:var(--paper);font-weight:900;letter-spacing:.16em;font-size:15px}
+    .logo svg{width:34px;height:34px;border-radius:11px}
+    .nav-links{display:flex;gap:30px;color:var(--muted-d);font-size:14px;font-weight:600}
+    .nav-links a:hover{color:var(--paper)}
+    .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;cursor:pointer;font-family:var(--body);font-weight:800;border-radius:99px;padding:13px 22px;font-size:14px;transition:transform .18s ease,box-shadow .18s ease}
+    .btn-mint{background:var(--mint);color:var(--ink);box-shadow:0 10px 30px rgba(36,228,125,.32)}
+    .btn-mint:hover{transform:translateY(-2px);box-shadow:0 16px 40px rgba(36,228,125,.42)}
+    .btn-ghost{background:transparent;color:var(--paper);border:1px solid var(--line-2)}
+    .btn-ghost:hover{background:rgba(255,255,255,.06)}
+    .btn-dark{background:var(--ink);color:var(--paper)}
+    .btn-dark:hover{transform:translateY(-2px)}
+    @media(max-width:860px){.nav-links{display:none}}
+
+    /* hero, fits one screen */
+    .hero{position:relative;min-height:100svh;display:flex;align-items:center;background:var(--ink);color:var(--paper);overflow:hidden;isolation:isolate;padding:96px 0 48px}
+    .aurora{position:absolute;border-radius:50%;filter:blur(72px);opacity:.5;z-index:-1;animation:drift 18s ease-in-out infinite}
+    .a1{width:520px;height:520px;background:radial-gradient(circle,var(--mint),transparent 66%);top:-150px;right:-70px}
+    .a2{width:460px;height:460px;background:radial-gradient(circle,#1f6d8f,transparent 66%);bottom:-180px;left:-130px;animation-delay:-6s}
+    .a3{width:360px;height:360px;background:radial-gradient(circle,var(--mint-dark),transparent 66%);top:44%;left:40%;opacity:.32;animation-delay:-11s}
+    @keyframes drift{0%,100%{transform:translate(0,0) scale(1)}50%{transform:translate(26px,-22px) scale(1.08)}}
+    .hero-grid{display:grid;grid-template-columns:1.02fr .98fr;gap:44px;align-items:center;width:100%}
+    h1.title{font-family:var(--display);font-weight:600;font-size:clamp(44px,6.2vw,80px);line-height:.98;letter-spacing:-.022em;margin:0;text-wrap:balance}
+    h1.title .g{color:var(--mint);font-style:italic}
+    .lead{color:var(--muted-d);font-size:clamp(16px,1.7vw,19px);line-height:1.6;max-width:29em;margin:24px 0 34px}
+    .cta-row{display:flex;gap:12px;flex-wrap:wrap}
+    .assur{display:flex;gap:22px;margin-top:34px;color:var(--muted-d);font-size:13px;flex-wrap:wrap}
+    .assur b{color:var(--paper);font-weight:700}
+
+    /* phone device */
+    .stage{display:grid;place-items:center;perspective:1400px}
+    .phone{position:relative;transform-style:preserve-3d;transition:transform .25s ease;will-change:transform;animation:floaty 7s ease-in-out infinite}
+    @keyframes floaty{0%,100%{transform:translateY(0)}50%{transform:translateY(-13px)}}
+    .frame{position:relative;width:300px;height:min(614px,76svh);min-height:520px;background:linear-gradient(160deg,#141414,#050505);border-radius:46px;padding:12px;box-shadow:0 60px 130px rgba(0,0,0,.6),inset 0 0 0 1.5px rgba(255,255,255,.08),inset 0 2px 3px rgba(255,255,255,.14);}
+    .frame:before{content:"";position:absolute;top:15px;left:50%;transform:translateX(-50%);width:104px;height:28px;background:#000;border-radius:99px;z-index:3}
+    .screen{position:relative;width:100%;height:100%;background:var(--paper);border-radius:35px;overflow:hidden;display:flex;flex-direction:column;padding:40px 16px 16px}
+    .s-top{display:flex;align-items:center;justify-content:space-between;padding:0 4px 12px}
+    .s-brand{display:flex;align-items:center;gap:7px;font-weight:900;letter-spacing:.14em;font-size:11px;color:var(--ink)}
+    .s-brand svg{width:22px;height:22px;border-radius:7px}
+    .s-ava{width:26px;height:26px;border-radius:50%;background:var(--lilac)}
+    .bal{position:relative;background:var(--ink);border-radius:22px;padding:18px 18px 20px;color:var(--paper);overflow:hidden}
+    .bal:after{content:"";position:absolute;width:180px;height:180px;border-radius:50%;right:-90px;top:-80px;background:radial-gradient(circle,var(--mint),transparent 66%);opacity:.4}
+    .bal .lbl{font-size:11px;color:var(--muted-d);font-weight:600;position:relative;z-index:1}
+    .bal .amt{font-size:38px;font-weight:800;letter-spacing:-.04em;line-height:1.05;margin-top:4px;position:relative;z-index:1;font-variant-numeric:tabular-nums}
+    .bal .amt span{color:var(--muted-d);font-weight:700}
+    .bal .chg{font-size:11px;color:var(--mint-2);font-weight:700;margin-top:5px;position:relative;z-index:1}
+    .acts{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin:13px 0}
+    .acts button{border:0;background:var(--white);border-radius:15px;padding:12px 4px 9px;font-size:10px;font-weight:700;color:var(--ink);box-shadow:0 5px 14px rgba(5,25,16,.06);display:flex;flex-direction:column;align-items:center;gap:5px}
+    .acts .ai{width:30px;height:30px;border-radius:10px;background:rgba(36,228,125,.16);color:var(--mint-dark);display:grid;place-items:center;font-size:15px;font-weight:900}
+    .s-chains{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:12px}
+    .s-chains span{font-size:9.5px;font-weight:700;color:var(--muted);background:var(--white);border:1px solid var(--line);border-radius:99px;padding:5px 9px;display:flex;align-items:center;gap:5px}
+    .s-chains i{width:6px;height:6px;border-radius:50%}
+    .s-list{background:var(--white);border-radius:18px;padding:6px;flex:1;overflow:hidden}
+    .row{display:flex;align-items:center;gap:10px;padding:10px 8px}
+    .row+.row{border-top:1px solid var(--line)}
+    .r-ic{width:32px;height:32px;border-radius:11px;display:grid;place-items:center;font-weight:900;font-size:14px;flex:0 0 auto}
+    .r-ic.ok{background:rgba(36,228,125,.16);color:var(--mint-dark)}
+    .r-ic.inb{background:rgba(205,233,255,.7);color:#1c6fa8}
+    .r-body{flex:1;min-width:0}
+    .r-body b{display:block;font-size:12px;color:var(--ink)}
+    .r-body small{font-size:10px;color:var(--muted)}
+    .r-amt{font-size:12.5px;font-weight:800;font-variant-numeric:tabular-nums}
+    .r-amt.pos{color:var(--mint-dark)}
+    .chip-float{position:absolute;background:rgba(255,255,255,.96);color:var(--ink);border-radius:15px;padding:9px 13px;font-weight:800;font-size:12px;box-shadow:0 20px 44px rgba(0,0,0,.32);display:flex;align-items:center;gap:8px;z-index:4}
+    .chip-float .dot{width:9px;height:9px;border-radius:50%}
+    .cf1{top:14%;left:-30px;animation:floaty 6s ease-in-out infinite}
+    .cf2{bottom:15%;right:-34px;animation:floaty 8s ease-in-out infinite;animation-delay:-3s}
+
+    /* chains band */
+    .band{background:var(--ink-2);color:var(--paper);padding:32px 0;border-top:1px solid var(--line-2)}
+    .band .wrap{display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap}
+    .band h4{font-family:var(--display);font-weight:600;font-size:22px;margin:0;letter-spacing:-.01em}
+    .chains{display:flex;gap:10px;flex-wrap:wrap}
+    .chain{display:flex;align-items:center;gap:9px;background:rgba(255,255,255,.06);border:1px solid var(--line-2);border-radius:99px;padding:10px 16px;font-weight:700;font-size:14px}
+    .chain .dot{width:10px;height:10px;border-radius:50%}
+
+    section.block{padding:96px 0}
+    .kicker{font-size:12px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--mint-dark)}
+    h2.head{font-family:var(--display);font-weight:600;font-size:clamp(32px,4.4vw,52px);line-height:1.02;letter-spacing:-.02em;margin:12px 0 0;max-width:16em;text-wrap:balance}
+    .sub{color:var(--muted);font-size:17px;line-height:1.6;max-width:34em;margin:18px 0 0}
+
+    .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:52px}
+    .step{background:var(--white);border:1px solid var(--line);border-radius:var(--radius);padding:30px;box-shadow:0 18px 50px rgba(5,25,16,.06);transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s ease}
+    .step:hover{transform:translateY(-8px);box-shadow:0 40px 80px rgba(5,25,16,.14)}
+    .step .n{font-family:var(--display);font-weight:600;font-size:44px;color:var(--mint-dark);line-height:1}
+    .step h3{font-size:21px;margin:18px 0 8px;letter-spacing:-.01em}
+    .step p{color:var(--muted);line-height:1.55;font-size:15px;margin:0}
+    .step .ic{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;font-size:24px;margin-bottom:8px}
+
+    .split{display:grid;grid-template-columns:1fr 1fr;gap:48px;align-items:center}
+    .imgframe{border-radius:var(--radius);overflow:hidden;border:1px solid var(--line);box-shadow:var(--shadow)}
+    .feature-list{list-style:none;padding:0;margin:26px 0 0}
+    .feature-list li{display:flex;gap:13px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.5}
+    .feature-list li:first-child{border-top:0}
+    .feature-list .tick{flex:0 0 auto;width:24px;height:24px;border-radius:50%;background:rgba(36,228,125,.16);color:var(--mint-dark);display:grid;place-items:center;font-weight:900;font-size:13px;margin-top:1px}
+    .feature-list b{display:block;margin-bottom:2px}
+    .feature-list span{color:var(--muted)}
+
+    .raise{background:var(--ink);color:var(--paper)}
+    .raise .sub{color:var(--muted-d)}
+    .raise .kicker{color:var(--gold)}
+    .raise .imgframe{border-color:var(--line-2)}
+
+    .secure{background:var(--paper-2);padding:70px 0}
+    .secure-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:16px}
+    .secure-card{background:var(--white);border:1px solid var(--line);border-radius:20px;padding:26px}
+    .secure-card .ic{font-size:26px}
+    .secure-card h3{font-size:17px;margin:14px 0 6px}
+    .secure-card p{color:var(--muted);font-size:14px;line-height:1.5;margin:0}
+
+    .closing{background:var(--mint);color:var(--ink);text-align:center;padding:100px 0}
+    .closing h2{font-family:var(--display);font-weight:600;font-size:clamp(34px,5vw,60px);letter-spacing:-.02em;margin:0 0 10px}
+    .closing p{font-size:18px;margin:0 0 30px;color:rgba(7,19,15,.7)}
+
+    footer{background:var(--ink);color:var(--muted-d);padding:56px 0 40px}
+    .foot-top{display:flex;justify-content:space-between;gap:30px;flex-wrap:wrap;align-items:flex-start}
+    .foot-top .logo{margin-bottom:12px}
+    .foot-links{display:flex;gap:44px;flex-wrap:wrap}
+    .foot-col b{color:var(--paper);display:block;font-size:13px;margin-bottom:12px;letter-spacing:.04em}
+    .foot-col a{display:block;font-size:14px;margin:9px 0;color:var(--muted-d)}
+    .foot-col a:hover{color:var(--mint-2)}
+    .fineprint{margin-top:40px;padding-top:22px;border-top:1px solid var(--line-2);font-size:12px;line-height:1.6;color:#5f6f68;max-width:60em}
+
+    .reveal{opacity:0;transform:translateY(26px);transition:opacity .7s ease,transform .7s cubic-bezier(.2,.8,.2,1)}
+    .reveal.in{opacity:1;transform:none}
+
+    @media(max-width:860px){
+      .hero{padding:88px 0 40px;min-height:auto}
+      .hero-grid{grid-template-columns:1fr;gap:24px;text-align:center}
+      h1.title{font-size:clamp(38px,9vw,54px)}
+      .lead{font-size:15px;margin:14px auto 22px;max-width:32em}
+      .cta-row,.assur{justify-content:center}
+      .assur{margin-top:18px;gap:16px;font-size:12px}
+      .split,.steps,.secure-grid{grid-template-columns:1fr}
+      section.block{padding:62px 0}
+      .band .wrap{justify-content:flex-start}
+      .frame{width:244px;height:min(486px,56svh);min-height:440px}
+      .bal .amt{font-size:33px}
+    }
+    @media(max-width:400px){
+      h1.title{font-size:40px}
+      .frame{width:230px;height:min(452px,52svh);min-height:420px}
+    }
+    @media(prefers-reduced-motion:reduce){
+      .aurora,.phone,.chip-float{animation:none}
+      .reveal{opacity:1;transform:none;transition:none}
+      .phone{transition:none}
+    }
+  .clogo{width:19px;height:19px;flex:0 0 auto;display:block}.clogo.sm{width:13px;height:13px}
+.mobile-bar{display:none}
+@media(max-width:860px){
+  .nav{position:fixed;background:rgba(7,19,15,.82);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-bottom:1px solid var(--line-2);box-shadow:0 12px 34px rgba(0,0,0,.3)}
+  .nav .wrap{height:60px}
+  body{padding-bottom:82px}
+  .mobile-bar{display:flex;position:fixed;left:12px;right:12px;bottom:12px;z-index:56;align-items:center;justify-content:space-between;gap:12px;background:rgba(7,19,15,.92);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);border:1px solid var(--line-2);border-radius:22px;padding:9px 9px 9px 18px;box-shadow:0 22px 55px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.09)}
+  .mobile-bar .mb-brand{display:flex;align-items:center;gap:9px;color:var(--paper);font-weight:800;font-size:12px;letter-spacing:.14em}
+  .mobile-bar .mb-brand svg{width:24px;height:24px;border-radius:7px}
+  .mobile-bar .btn{padding:12px 22px}
+}
+</style>
+</head>
+<body>
+  <div class="grain"></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs><linearGradient id="solg" x1="4" y1="20" x2="20" y2="4" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#9945FF"/><stop offset="1" stop-color="#14F195"/></linearGradient></defs><symbol id="lg-base" viewBox="0 0 111 111"><path fill="#0052FF" d="M54.921 110.034c30.438 0 55.113-24.632 55.113-55.017C110.034 24.632 85.359 0 54.921 0 26.043 0 2.353 22.171 0 50.4h72.847v9.234H0c2.353 28.229 26.043 50.4 54.921 50.4Z"/></symbol><symbol id="lg-arc" viewBox="0 0 24 24"><path d="M12 2.6a9.4 9.4 0 1 0 6.65 2.75" fill="none" stroke="#4DA2FF" stroke-width="3" stroke-linecap="round"/><circle cx="12" cy="12" r="3" fill="#4DA2FF"/></symbol><symbol id="lg-robinhood" viewBox="0 0 24 24"><path fill="#00C805" d="M2.84 24h.53c.096 0 .192-.048.224-.128C7.591 13.696 11.94 8.656 14.67 5.638c.112-.128.064-.225-.096-.225h-4.88a.55.55 0 0 0-.45.225L5.746 9.972c-.514.642-.642 1.236-.642 2.086v4.43c-1.14 3.194-1.862 5.361-2.392 7.32-.032.125.016.192.129.192M20.447.646c-.754-.802-4.157-.834-5.73-.224a3 3 0 0 0-.786.465 41 41 0 0 0-3.323 3.178c-.112.113-.064.225.097.225h5.409c.497 0 .786.289.786.786v6.1c0 .16.128.208.225.064l3.258-4.254c.53-.69.69-.898.835-1.861.192-1.413.08-3.58-.77-4.479m-6.982 16.18 2.231-3.676a.7.7 0 0 0 .064-.29V6.73c0-.16-.112-.225-.224-.097-3.355 3.74-5.971 7.672-8.395 12.407-.06.12.016.225.16.177l5.009-1.54c.565-.174.882-.402 1.155-.852"/></symbol><symbol id="lg-solana" viewBox="0 0 24 24"><path fill="url(#solg)" d="m23.8764 18.0313-3.962 4.1393a.9201.9201 0 0 1-.306.2106.9407.9407 0 0 1-.367.0742H.4599a.4689.4689 0 0 1-.2522-.0733.4513.4513 0 0 1-.1696-.1962.4375.4375 0 0 1-.0314-.2545.4438.4438 0 0 1 .117-.2298l3.9649-4.1393a.92.92 0 0 1 .3052-.2102.9407.9407 0 0 1 .3658-.0746H23.54a.4692.4692 0 0 1 .2523.0734.4531.4531 0 0 1 .1697.196.438.438 0 0 1 .0313.2547.4442.4442 0 0 1-.1169.2297zm-3.962-8.3355a.9202.9202 0 0 0-.306-.2106.941.941 0 0 0-.367-.0742H.4599a.4687.4687 0 0 0-.2522.0734.4513.4513 0 0 0-.1696.1961.4376.4376 0 0 0-.0314.2546.444.444 0 0 0 .117.2297l3.9649 4.1394a.9204.9204 0 0 0 .3052.2102c.1154.049.24.0744.3658.0746H23.54a.469.469 0 0 0 .2523-.0734.453.453 0 0 0 .1697-.1961.4382.4382 0 0 0 .0313-.2546.4444.4444 0 0 0-.1169-.2297zM.46 6.7225h18.7815a.9411.9411 0 0 0 .367-.0742.9202.9202 0 0 0 .306-.2106l3.962-4.1394a.4442.4442 0 0 0 .117-.2297.4378.4378 0 0 0-.0314-.2546.453.453 0 0 0-.1697-.196.469.469 0 0 0-.2523-.0734H4.7596a.941.941 0 0 0-.3658.0745.9203.9203 0 0 0-.3052.2102L.1246 5.9687a.4438.4438 0 0 0-.1169.2295.4375.4375 0 0 0 .0312.2544.4512.4512 0 0 0 .1692.196.4689.4689 0 0 0 .2518.0739z"/></symbol><symbol id="lg-sui" viewBox="0 0 128 128"><circle cx="64" cy="64" r="64" fill="#4DA2FF"/><path fill="#fff" d="M64 22C64 22 40 50 40 72a24 24 0 1 0 48 0C88 50 64 22 64 22Z"/></symbol></svg>
+
+
+  <header class="hero">
+    <div class="aurora a1"></div><div class="aurora a2"></div><div class="aurora a3"></div>
+    <nav class="nav">
+      <div class="wrap">
+        <a class="logo" href="/">
+          <svg viewBox="0 0 128 128" aria-hidden="true"><rect width="128" height="128" rx="36" fill="#0c1c16"/><path d="M35 27h28c24 0 40 14 40 37s-16 37-40 37H35V27Zm27 55c13 0 20-6 20-18s-7-18-20-18h-6v36h6Z" fill="#24e47d"/><path d="M42 35v58" stroke="#f3f1e9" stroke-width="3" stroke-linecap="round" opacity=".82"/><circle cx="42" cy="35" r="4" fill="#ffe59b"/><circle cx="42" cy="93" r="4" fill="#ded5ff"/></svg>
+          DOVI
+        </a>
+        <div class="nav-links">
+          <a href="#how">How it works</a>
+          <a href="#send">Send</a>
+          <a href="#raise">Raise</a>
+          <a href="#security">Security</a>
+        </div>
+        <a class="btn btn-mint" href="/app">Open DOVI</a>
+      </div>
+    </nav>
+
+    <div class="wrap hero-grid">
+      <div>
+        <h1 class="title">Money that <span class="g">moves</span>.<br>Capital that <span class="g">builds</span>.</h1>
+        <p class="lead">A dollar account in your pocket. Sign in the familiar way, hold and send dollars across five chains, and raise capital with protected releases. No seed phrase, no wallet extension.</p>
+        <div class="cta-row">
+          <a class="btn btn-mint" href="/app">Open DOVI</a>
+          <a class="btn btn-ghost" href="#how">See how it works</a>
+        </div>
+        <div class="assur">
+          <span><b>No</b> seed phrase</span>
+          <span><b>Five</b> chains, one login</span>
+          <span><b>You</b> approve every move</span>
+        </div>
+      </div>
+
+      <div class="stage">
+        <div class="phone" id="phone">
+          <div class="chip-float cf1"><span class="dot" style="background:#0052ff"></span>USDC sent</div>
+          <div class="chip-float cf2"><span class="dot" style="background:#24e47d"></span>Confirmed</div>
+          <div class="frame">
+            <div class="screen">
+              <div class="s-top">
+                <span class="s-brand"><svg viewBox="0 0 128 128" aria-hidden="true"><rect width="128" height="128" rx="36" fill="#07130f"/><path d="M35 27h28c24 0 40 14 40 37s-16 37-40 37H35V27Zm27 55c13 0 20-6 20-18s-7-18-20-18h-6v36h6Z" fill="#24e47d"/></svg>DOVI</span>
+                <span class="s-ava"></span>
+              </div>
+              <div class="bal">
+                <div class="lbl">Total balance</div>
+                <div class="amt">$2,480<span>.00</span></div>
+                <div class="chg">&#9650; 1.2% this week</div>
+              </div>
+              <div class="acts">
+                <button><span class="ai">&#8599;</span>Send</button>
+                <button><span class="ai">&#8600;</span>Request</button>
+                <button><span class="ai">&#9678;</span>Raise</button>
+                <button><span class="ai">&#8644;</span>Swap</button>
+              </div>
+              <div class="s-chains">
+                <span><svg class="clogo sm"><use href="#lg-base"/></svg>Base</span>
+                <span><svg class="clogo sm"><use href="#lg-arc"/></svg>Arc</span>
+                <span><svg class="clogo sm"><use href="#lg-robinhood"/></svg>Robinhood</span>
+                <span><svg class="clogo sm"><use href="#lg-solana"/></svg>Solana</span>
+                <span><svg class="clogo sm"><use href="#lg-sui"/></svg>Sui</span>
+              </div>
+              <div class="s-list">
+                <div class="row">
+                  <span class="r-ic ok">&#10003;</span>
+                  <span class="r-body"><b>Sent to Amara</b><small>Base</small></span>
+                  <span class="r-amt">-50.00</span>
+                </div>
+                <div class="row">
+                  <span class="r-ic inb">&#8600;</span>
+                  <span class="r-body"><b>Received</b><small>Solana</small></span>
+                  <span class="r-amt pos">+120.00</span>
+                </div>
+                <div class="row">
+                  <span class="r-ic ok">&#10003;</span>
+                  <span class="r-body"><b>Sent to Kwame</b><small>Sui</small></span>
+                  <span class="r-amt">-35.00</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="band">
+    <div class="wrap">
+      <h4>One login. Every chain.</h4>
+      <div class="chains">
+        <span class="chain"><svg class="clogo"><use href="#lg-base"/></svg>Base</span>
+        <span class="chain"><svg class="clogo"><use href="#lg-arc"/></svg>Arc</span>
+        <span class="chain"><svg class="clogo"><use href="#lg-robinhood"/></svg>Robinhood</span>
+        <span class="chain"><svg class="clogo"><use href="#lg-solana"/></svg>Solana</span>
+        <span class="chain"><svg class="clogo"><use href="#lg-sui"/></svg>Sui</span>
+      </div>
+    </div>
+  </div>
+
+  <section class="block" id="how">
+    <div class="wrap">
+      <div class="reveal">
+        <span class="kicker">How it works</span>
+        <h2 class="head">From a familiar login to dollars in motion.</h2>
+        <p class="sub">DOVI turns the way you already sign in into a self custodial dollar account. The blockchain work stays invisible. You stay in control.</p>
+      </div>
+      <div class="steps">
+        <div class="step reveal">
+          <div class="ic" style="background:rgba(36,228,125,.14)">&#128274;</div>
+          <div class="n">1</div>
+          <h3>Sign in, get a wallet</h3>
+          <p>Continue with a login you already have. DOVI creates a walletless account behind it. There is no seed phrase to write down and nothing to install.</p>
+        </div>
+        <div class="step reveal">
+          <div class="ic" style="background:rgba(205,233,255,.6)">&#128176;</div>
+          <div class="n">2</div>
+          <h3>Hold and send dollars</h3>
+          <p>Send stablecoins across Base, Arc, Robinhood, Solana and Sui from one account. Review, confirm, and it is on its way in seconds.</p>
+        </div>
+        <div class="step reveal">
+          <div class="ic" style="background:rgba(255,229,155,.6)">&#127793;</div>
+          <div class="n">3</div>
+          <h3>Raise what you build</h3>
+          <p>Founders raise in dollars and receive capital as they deliver. Backers fund verified ideas with transparent terms and protected releases.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="send" style="background:var(--white)">
+    <div class="wrap split">
+      <div class="imgframe reveal"><img src="/brand/dovi-onboarding-20260828.png" alt="DOVI onboarding" loading="lazy"></div>
+      <div class="reveal">
+        <span class="kicker">Send</span>
+        <h2 class="head">Send in seconds. Confirm, sign, done.</h2>
+        <p class="sub">Pick a chain, enter an amount, and review the transfer before anything moves. DOVI signs with your account and broadcasts for you.</p>
+        <ul class="feature-list">
+          <li><span class="tick">&#10003;</span><span><b>Confirm before you commit</b>Every transfer opens a clear review with the amount, network and recipient.</span></li>
+          <li><span class="tick">&#10003;</span><span><b>Five chains, one balance view</b>USDC on Base, Arc, Solana and Sui, USDG on Robinhood.</span></li>
+          <li><span class="tick">&#10003;</span><span><b>Keys never leave the vault</b>Signing happens without exposing or exporting a private key.</span></li>
+        </ul>
+        <div class="cta-row" style="margin-top:28px"><a class="btn btn-dark" href="/app">Try a transfer</a></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block raise" id="raise">
+    <div class="wrap split">
+      <div class="reveal">
+        <span class="kicker">Raise</span>
+        <h2 class="head">Raise in dollars. Receive capital as you deliver.</h2>
+        <p class="sub">DOVI is also a protected global funding network. Capital releases against real progress, so backers fund with transparent terms and founders get paid as milestones land.</p>
+        <ul class="feature-list">
+          <li style="border-color:rgba(255,255,255,.14)"><span class="tick">&#10003;</span><span style="color:var(--muted-d)"><b style="color:var(--paper)">Protected releases</b>Funds unlock in stages, not all at once.</span></li>
+          <li style="border-color:rgba(255,255,255,.14)"><span class="tick">&#10003;</span><span style="color:var(--muted-d)"><b style="color:var(--paper)">Transparent terms</b>Backers see exactly what they are funding and on what conditions.</span></li>
+        </ul>
+        <div class="cta-row" style="margin-top:28px"><a class="btn btn-mint" href="/app">Explore raises</a></div>
+      </div>
+      <div class="imgframe reveal"><img src="/brand/dovi-raise-20260828.png" alt="DOVI protected funding network" loading="lazy"></div>
+    </div>
+  </section>
+
+  <section class="secure" id="security">
+    <div class="wrap">
+      <div class="reveal">
+        <span class="kicker">Security</span>
+        <h2 class="head">Custody you can feel, control you can see.</h2>
+      </div>
+      <div class="secure-grid">
+        <div class="secure-card reveal"><div class="ic">&#129521;</div><h3>Walletless by design</h3><p>Your account is created from a familiar login. There is no seed phrase to lose and no extension to install.</p></div>
+        <div class="secure-card reveal"><div class="ic">&#9995;</div><h3>You approve every move</h3><p>Nothing leaves your account without a review and a confirmation from you, on every chain.</p></div>
+        <div class="secure-card reveal"><div class="ic">&#128273;</div><h3>Keys stay protected</h3><p>Signing happens inside a secure vault. Private keys are never exported into the app.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="closing">
+    <div class="wrap reveal">
+      <h2>A dollar account in your pocket.</h2>
+      <p>Open DOVI and move your first dollars in under a minute.</p>
+      <a class="btn btn-dark" href="/app" style="padding:16px 30px;font-size:16px">Open DOVI</a>
+    </div>
+  </section>
+
+  <footer>
+    <div class="wrap">
+      <div class="foot-top">
+        <div>
+          <a class="logo" href="/">
+            <svg viewBox="0 0 128 128" aria-hidden="true"><rect width="128" height="128" rx="36" fill="#0c1c16"/><path d="M35 27h28c24 0 40 14 40 37s-16 37-40 37H35V27Zm27 55c13 0 20-6 20-18s-7-18-20-18h-6v36h6Z" fill="#24e47d"/><path d="M42 35v58" stroke="#f3f1e9" stroke-width="3" stroke-linecap="round" opacity=".82"/><circle cx="42" cy="35" r="4" fill="#ffe59b"/><circle cx="42" cy="93" r="4" fill="#ded5ff"/></svg>
+            DOVI
+          </a>
+          <p style="max-width:22em;font-size:14px;line-height:1.6;color:var(--muted-d)">Money that moves. Capital that builds. A walletless dollar account and protected global funding network.</p>
+        </div>
+        <div class="foot-links">
+          <div class="foot-col"><b>Product</b><a href="/app">Open DOVI</a><a href="#send">Send</a><a href="#raise">Raise</a></div>
+          <div class="foot-col"><b>Learn</b><a href="#how">How it works</a><a href="#security">Security</a></div>
+        </div>
+      </div>
+      <p class="fineprint">DOVI is in testnet preview. Balances are not insured deposits. Stablecoin transfers may involve foreign exchange or fiat partner fees. Funding features are not investment advice and a risk label is not a guarantee of safety.</p>
+    </div>
+  </footer>
+
+  <script>
+    var io = new IntersectionObserver(function (es) {
+      es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
+    }, { threshold: 0.14 });
+    document.querySelectorAll('.reveal').forEach(function (el, i) { el.style.transitionDelay = (i % 3 * 70) + 'ms'; io.observe(el); });
+
+    var phone = document.getElementById('phone');
+    var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (phone && !reduce && window.matchMedia('(hover: hover)').matches) {
+      var stage = phone.parentElement;
+      stage.addEventListener('pointermove', function (ev) {
+        var r = stage.getBoundingClientRect();
+        var px = (ev.clientX - r.left) / r.width - 0.5;
+        var py = (ev.clientY - r.top) / r.height - 0.5;
+        phone.style.transform = 'rotateY(' + (px * 11) + 'deg) rotateX(' + (-py * 11) + 'deg)';
+      });
+      stage.addEventListener('pointerleave', function () { phone.style.transform = ''; });
+    }
+  </script>
+  <div class="mobile-bar">
+    <span class="mb-brand"><svg viewBox="0 0 128 128" aria-hidden="true"><rect width="128" height="128" rx="36" fill="#0c1c16"/><path d="M35 27h28c24 0 40 14 40 37s-16 37-40 37H35V27Zm27 55c13 0 20-6 20-18s-7-18-20-18h-6v36h6Z" fill="#24e47d"/></svg>DOVI</span>
+    <a class="btn btn-mint" href="/app">Open DOVI</a>
+  </div>
+</body>
+</html>
