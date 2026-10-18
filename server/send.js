@@ -34,26 +34,34 @@ async function prepareDirect(ctx, { userId, senderAddress, text, amountMicro }) 
   };
 }
 
-async function confirmDirect(ctx, { userId, txHash, to, amountMicro, label }) {
-  if (!/^0x[0-9a-fA-F]{64}$/.test(String(txHash))) throw new SendError('bad_tx', 'That transaction id is not valid.');
-  const t = await ctx.chain.getTransfer(txHash);
-  if (!t || t.status !== 'success') throw new SendError('not_confirmed', 'The transfer is not confirmed on Base yet.', 409);
+async function confirmDirect(ctx, { userId, txHash = null, from = null, to, amountMicro, label }) {
   const amount = BigInt(amountMicro);
-  const match = (t.transfers || []).find((x) => x.token.toLowerCase() === ctx.cfg.base.usdc.toLowerCase() && x.to.toLowerCase() === to.toLowerCase() && BigInt(x.value) === amount);
-  if (!match) throw new SendError('mismatch', 'That transaction does not match this payment.', 409);
-  const dup = ctx.db.prepare("SELECT 1 FROM activity WHERE kind = 'send' AND ref = ? AND user_id = ?").get(txHash, userId);
-  if (dup) return { ok: true, duplicate: true };
+  let hash = txHash;
+  if (hash) {
+    if (!/^0x[0-9a-fA-F]{64}$/.test(String(hash))) throw new SendError('bad_tx', 'That transaction id is not valid.');
+    const t = await ctx.chain.getTransfer(hash);
+    if (!t || t.status !== 'success') throw new SendError('not_confirmed', 'The transfer is not confirmed on Base yet.', 409);
+    const match = (t.transfers || []).find((x) => x.token.toLowerCase() === ctx.cfg.base.usdc.toLowerCase() && x.to.toLowerCase() === to.toLowerCase() && BigInt(x.value) === amount);
+    if (!match) throw new SendError('mismatch', 'That transaction does not match this payment.', 409);
+  } else {
+    if (!from) throw new SendError('bad_request', 'Missing sender address.');
+    const found = await ctx.chain.findTransfer({ from: parseAddress(from), to, value: amount });
+    if (!found) throw new SendError('not_confirmed', 'The transfer is not confirmed on Base yet.', 409);
+    hash = found.txHash;
+  }
+  const dup = ctx.db.prepare("SELECT 1 FROM activity WHERE kind = 'send' AND ref = ? AND user_id = ?").get(hash, userId);
+  if (dup) return { ok: true, duplicate: true, txHash: hash };
   const now = ctx.now ? ctx.now() : Date.now();
   recordSpend(ctx.db, userId, amount, now);
-  ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, 'send', txHash, label || null, amount.toString(), 'done', now);
+  ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, 'send', hash, label || null, amount.toString(), 'done', now);
   const rcpt = ctx.db.prepare('SELECT user_id FROM addresses WHERE chain = ? AND lower(address) = lower(?)').get('base', to);
   if (rcpt) {
-    ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(rcpt.user_id, 'receive', txHash, null, amount.toString(), 'done', now);
+    ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(rcpt.user_id, 'receive', hash, null, amount.toString(), 'done', now);
     if (ctx.notify) ctx.notify(rcpt.user_id, { type: 'payment_received', title: 'You received ' + formatUsd(amount), privateTitle: 'You received a payment', body: 'It is in your DOVI account.', amountMicro: amount.toString(), action: { label: 'Open', href: '/app' } });
   }
   if (ctx.notify) ctx.notify(userId, { type: 'send_confirmed', title: 'Sent ' + formatUsd(amount) + (label ? ' to ' + label : ''), privateTitle: 'Your payment was sent', body: 'It settled on Base.', amountMicro: amount.toString(), action: { label: 'View', href: '/app#activity' } });
-  audit(ctx.db, { actor: 'user:' + userId, action: 'send.direct', subject: txHash, data: { amount, to } });
-  return { ok: true };
+  audit(ctx.db, { actor: 'user:' + userId, action: 'send.direct', subject: hash, data: { amount, to } });
+  return { ok: true, txHash: hash };
 }
 
 module.exports = { SendError, prepareDirect, confirmDirect };

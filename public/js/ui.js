@@ -1,0 +1,71 @@
+import { esc } from './format.js';
+
+export const $ = (sel, root = document) => root.querySelector(sel);
+export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+let lastFocus = null;
+export function sheet(html, { onClose, label = 'Dialog' } = {}) {
+  lastFocus = document.activeElement;
+  const back = document.createElement('div');
+  back.className = 'sheet-back';
+  back.innerHTML = '<div class="sheet" role="dialog" aria-modal="true" aria-label="' + esc(label) + '" tabindex="-1"><button class="x" type="button" aria-label="Close">&times;</button><div class="sb"></div></div>';
+  const body = $('.sb', back);
+  body.innerHTML = html;
+  const close = () => { back.remove(); document.removeEventListener('keydown', onKey); if (lastFocus && lastFocus.focus) lastFocus.focus(); if (onClose) onClose(); };
+  const onKey = (e) => {
+    if (e.key === 'Escape') close();
+    if (e.key === 'Tab') {
+      const f = $$('button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])', back).filter((x) => !x.disabled && x.offsetParent !== null);
+      if (!f.length) return;
+      const first = f[0]; const last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+  };
+  document.addEventListener('keydown', onKey);
+  $('.x', back).addEventListener('click', close);
+  back.addEventListener('click', (e) => { if (e.target === back) close(); });
+  document.body.appendChild(back);
+  const first = $('input,button:not(.x)', body);
+  setTimeout(() => (first || $('.sheet', back)).focus(), 30);
+  return { el: body, close, set: (h) => { body.innerHTML = h; } };
+}
+
+let toastRoot = null;
+export function toast({ title, body = '', icon = '✓', tone = '', action = null, ms = 6000 }) {
+  if (!toastRoot) { toastRoot = document.createElement('div'); toastRoot.className = 'toasts'; toastRoot.setAttribute('role', 'status'); toastRoot.setAttribute('aria-live', 'polite'); document.body.appendChild(toastRoot); }
+  const t = document.createElement('div');
+  t.className = 'toast ' + tone;
+  t.innerHTML = '<div class="ic" aria-hidden="true">' + esc(icon) + '</div><div class="tb"><div class="tt">' + esc(title) + '</div>' + (body ? '<div class="td">' + esc(body) + '</div>' : '') + (action ? '<div class="ta"><a href="' + esc(action.href) + '">' + esc(action.label) + '</a></div>' : '') + '</div><button class="tx" type="button" aria-label="Dismiss">&times;</button>';
+  let timer;
+  const kill = () => { clearTimeout(timer); t.classList.add('out'); setTimeout(() => t.remove(), 230); };
+  $('.tx', t).addEventListener('click', kill);
+  t.addEventListener('mouseenter', () => clearTimeout(timer));
+  t.addEventListener('mouseleave', () => { timer = setTimeout(kill, 2500); });
+  let x0 = null;
+  t.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
+  t.addEventListener('touchend', (e) => { if (x0 != null && Math.abs(e.changedTouches[0].clientX - x0) > 60) kill(); x0 = null; });
+  toastRoot.appendChild(t);
+  while (toastRoot.children.length > 3) toastRoot.firstChild.remove();
+  timer = setTimeout(kill, ms);
+  return kill;
+}
+
+export async function busy(btn, fn) {
+  if (!btn) return fn();
+  if (btn.classList.contains('busy')) return;
+  const html = btn.innerHTML;
+  btn.classList.add('busy');
+  btn.setAttribute('aria-busy', 'true');
+  btn.innerHTML = '<span class="spin" aria-hidden="true"></span> Working';
+  try { return await fn(); } finally { btn.classList.remove('busy'); btn.removeAttribute('aria-busy'); btn.innerHTML = html; }
+}
+
+export async function copy(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {
+    const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch { ok = false; } ta.remove(); return ok;
+  }
+}
+
+export function errorText(e) { return e && e.message ? e.message : 'Something went wrong. Please try again.'; }

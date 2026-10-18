@@ -1,0 +1,60 @@
+'use strict';
+// Local development and browser testing only. Uses an in-memory database, a fake chain and a mock wallet.
+// It is never imported by server/index.js and refuses to run unless DOVI_ENV=dev.
+if (process.env.DOVI_ENV !== 'dev') { console.error('Set DOVI_ENV=dev to run the dev server.'); process.exit(1); }
+const http = require('node:http');
+const crypto = require('node:crypto');
+const path = require('node:path');
+const { decodeFunctionData } = require('viem');
+const { makeCtx, fakeChain } = require('../test/helpers');
+const { createApp } = require('../server/app');
+const { makeHub, makeNotifier } = require('../server/notifications');
+const { userFromSession } = require('../server/auth/login');
+const { cookieFor } = require('../server/auth/session');
+const abi = require('../server/abi/DoviClaim.json');
+const { feeFor } = require('../server/money');
+
+const PORT = Number(process.env.PORT || 3399);
+const ctx = makeCtx({ env: { DOVI_ENV: 'dev', DOVI_URL: 'http://localhost:' + PORT, X_CLIENT_ID: 'dev', X_REDIRECT_URI: 'http://localhost:' + PORT + '/api/auth/x/callback' } });
+ctx.devMock = true; ctx.env = {};
+ctx.cfg.publicDir = path.join(__dirname, '..', 'public');
+ctx.now = () => Date.now(); ctx.clock = null;
+ctx.hub = makeHub(); ctx.notify = makeNotifier(ctx.db, ctx.hub, ctx.now);
+const secret = crypto.randomBytes(16).toString('hex');
+ctx.sessions = { mint: (id) => id + '.' + crypto.createHmac('sha256', secret).update(id).digest('hex'), verify: (t) => { const i = String(t).lastIndexOf('.'); const id = t.slice(0, i); return t.slice(i + 1) === crypto.createHmac('sha256', secret).update(id).digest('hex') ? id : null; } };
+ctx.cdpAuth = { mintFor: (id) => 'dev-jwt-' + id, jwks: () => ({ keys: [] }) };
+ctx.cdpProxy = (req, res) => { res.writeHead(404); res.end(); };
+ctx.emailOtp = { start: async () => ({ sent: true, devCode: '123456' }), verify: (email, code) => { if (code !== '123456') throw new Error('That code did not work.'); return { email: String(email).toLowerCase(), identity: 'email:' + String(email).toLowerCase() }; } };
+ctx.googleAuth = { verifyGoogleIdToken: async () => { throw new Error('no google in dev'); } };
+ctx.onramp = { onrampUrl: async ({ address }) => ({ url: 'about:blank#' + address }), providers: () => [{ id: 'coinbase' }] };
+const XUSERS = { amara: '42', bob: '555', kofi: '43', carol: '777' };
+ctx.fetch = async (url) => { const h = String(url).split('/').pop().toLowerCase(); return XUSERS[h] ? { status: 200, json: async () => ({ user: { id: XUSERS[h], screen_name: h, protected: false } }) } : { status: 302, json: async () => ({}) }; };
+ctx.chain.usdcBalance = async () => 7000000n;
+const { handler } = createApp(ctx);
+
+async function readBody(req) { const c = []; for await (const x of req) c.push(x); return c.length ? JSON.parse(Buffer.concat(c).toString()) : {}; }
+const json = (res, code, o) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(o, (_, v) => (typeof v === 'bigint' ? v.toString() : v))); };
+
+http.createServer(async (req, res) => {
+  const u = new URL(req.url, 'http://localhost');
+  if (u.pathname === '/api/dev/login' && req.method === 'POST') {
+    const { identity, label } = await readBody(req);
+    const user = userFromSession(ctx, identity, { label });
+    if (label) ctx.db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(label, user.id);
+    res.writeHead(200, { 'content-type': 'application/json', 'set-cookie': cookieFor(ctx.sessions.mint(identity), { secure: false }) });
+    return res.end(JSON.stringify({ ok: true, userId: user.id }));
+  }
+  if (u.pathname === '/api/dev/execute' && req.method === 'POST') {
+    const { from, calls } = await readBody(req);
+    for (const c of calls) {
+      if (c.to.toLowerCase() === ctx.cfg.claim.contract.toLowerCase()) {
+        const d = decodeFunctionData({ abi, data: c.data });
+        if (d.functionName === 'createClaim') { const [id, hash, amount, expiry] = d.args; ctx.chain.onchainCreate(id, { sender: from, amount, fee: feeFor(amount, ctx.cfg.claim), expiry, recipientHash: hash }); }
+        if (d.functionName === 'claim') ctx.chain.onchainClaim(d.args[0]);
+        if (d.functionName === 'reclaim') ctx.chain.onchainReclaim(d.args[0]);
+      } else if (c.data.startsWith('0xa9059cbb')) { ctx.chain.found = { txHash: '0x' + crypto.randomBytes(32).toString('hex') }; }
+    }
+    return json(res, 200, { hash: '0x' + crypto.randomBytes(32).toString('hex') });
+  }
+  return handler(req, res);
+}).listen(PORT, '127.0.0.1', () => console.log('DOVI dev server on http://localhost:' + PORT));

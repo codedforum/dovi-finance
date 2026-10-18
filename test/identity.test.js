@@ -99,3 +99,10 @@ test('session cookie round trip is HttpOnly and survives encoding', () => {
   assert.equal(parseCookie('x=1; dovi_sess=' + encodeURIComponent('a.b.c') + '; y=2'), 'a.b.c');
   assert.equal(parseCookie(undefined), null);
 });
+
+test('new users get a friendly display name: the X handle, or the part of the email before the @', () => {
+  const ctx = xCtx();
+  assert.equal(loginWithIdentity(ctx, { kind: 'x', providerId: '555', label: '@bob' }).user.display_name, '@bob');
+  assert.equal(loginWithIdentity(ctx, { kind: 'email', providerId: 'Amara.Obi@Mail.com' }).user.display_name, 'amara.obi');
+  assert.equal(loginWithIdentity(ctx, { kind: 'google', providerId: 'g12345', label: 'kofi@mail.com' }).user.display_name, 'kofi');
+});

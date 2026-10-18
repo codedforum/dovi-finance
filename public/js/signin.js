@@ -1,0 +1,40 @@
+import { api } from './api.js';
+import * as wallet from './wallet.js';
+import { sheet, busy, errorText } from './ui.js';
+import { esc } from './format.js';
+
+export async function signInSheet({ title = 'Sign in to DOVI', lead = 'No wallet to install and no seed phrase. We will make a dollar account for you.', next = '/app' } = {}) {
+  const opts = await wallet.authOptions();
+  return new Promise((resolve) => {
+    let done = false;
+    const s = sheet('<h2>' + esc(title) + '</h2><p class="hint">' + esc(lead) + '</p><div class="signin-opts" id="so"></div><div id="msg" class="err" role="alert" hidden></div>', { label: title, onClose: () => { if (!done) resolve(false); } });
+    const so = s.el.querySelector('#so'); const msg = s.el.querySelector('#msg');
+    const fail = (e) => { msg.hidden = false; msg.textContent = errorText(e); };
+    const ok = () => { done = true; s.close(); resolve(true); };
+    if (opts.x) so.insertAdjacentHTML('beforeend', '<a class="btn block" id="xbtn" href="/api/auth/x/start?return=' + encodeURIComponent(next) + '">Continue with X</a>');
+    so.insertAdjacentHTML('beforeend', '<div id="g"></div>');
+    if (opts.google) wallet.googleButton(so.querySelector('#g'), (e) => (e ? fail(e) : ok())).catch(fail);
+    so.insertAdjacentHTML('beforeend', '<div class="divider">or use your email</div><form id="ef" novalidate><label class="field" for="em">Email</label><input class="input" id="em" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required><button class="btn block mint" type="submit" style="margin-top:12px">Send me a code</button></form>');
+    const ef = so.querySelector('#ef');
+    ef.addEventListener('submit', async (ev) => {
+      ev.preventDefault(); msg.hidden = true;
+      const email = so.querySelector('#em').value.trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(new Error('Enter a valid email address.'));
+      const btn = ef.querySelector('button');
+      try {
+        await busy(btn, () => api('/api/auth/email/start', { method: 'POST', body: { email } }));
+        ef.outerHTML = '<form id="cf" novalidate><p class="hint">We sent a 6 digit code to <b>' + esc(email) + '</b>.</p><label class="field" for="cd">Code</label><input class="input" id="cd" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"><button class="btn block mint" type="submit" style="margin-top:12px">Sign in</button></form>';
+        const cf = so.querySelector('#cf');
+        cf.querySelector('#cd').focus();
+        cf.addEventListener('submit', async (e2) => {
+          e2.preventDefault(); msg.hidden = true;
+          const code = cf.querySelector('#cd').value.trim();
+          try {
+            await busy(cf.querySelector('button'), async () => { await api('/api/auth/email/verify', { method: 'POST', body: { email, code } }); await wallet.start(); });
+            ok();
+          } catch (e3) { fail(e3); }
+        });
+      } catch (e) { fail(e); }
+    });
+  });
+}

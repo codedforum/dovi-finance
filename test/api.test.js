@@ -225,6 +225,12 @@ test('direct send to an existing DOVI user has no fee, and unknown recipients fa
   const dup = await (await s.call('POST', '/api/send/confirmed', { identity: a, body: { txHash: tx, to: ADDR.bob, amount: '3' } })).json();
   assert.equal(dup.duplicate, true);
   assert.equal(s.ctx.db.prepare("SELECT COUNT(*) AS n FROM activity WHERE kind IN ('send','receive')").get().n, 2);
+  const tx2 = '0x' + '8'.repeat(64);
+  const none2 = await s.call('POST', '/api/send/confirmed', { identity: a, body: { address: ADDR.alice, to: ADDR.bob, amount: '3' } });
+  assert.equal(none2.status, 409);
+  s.ctx.chain.found = { txHash: tx2 };
+  const viaLookup = await (await s.call('POST', '/api/send/confirmed', { identity: a, body: { address: ADDR.alice, to: ADDR.bob, amount: '3', label: '@bob' } })).json();
+  assert.equal(viaLookup.txHash, tx2);
   assert.equal(alice.id > 0, true);
   await s.close();
 });

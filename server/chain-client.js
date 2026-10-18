@@ -37,6 +37,13 @@ function makeChainClient(cfg) {
       }
       return { status: r.status, transfers };
     },
+    async findTransfer({ from, to, value, lookback = 400n }) {
+      const { parseAbiItem } = require('viem');
+      const head = await pc.getBlockNumber();
+      const logs = await pc.getLogs({ address: cfg.base.usdc, event: parseAbiItem('event Transfer(address indexed from,address indexed to,uint256 value)'), args: { from, to }, fromBlock: head > lookback ? head - lookback : 0n, toBlock: head });
+      const hit = logs.filter((l) => l.args.value === BigInt(value)).pop();
+      return hit ? { txHash: hit.transactionHash } : null;
+    },
     async blockTime(n) { const b = await pc.getBlock({ blockNumber: BigInt(n) }); return Number(b.timestamp); },
   };
 }

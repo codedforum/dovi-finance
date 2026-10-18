@@ -3,6 +3,21 @@ const { normalizeProviderId } = require('../ids');
 const { findUserByIdentity, linkIdentity, upsertUser, userFromSessionIdentity } = require('../identity');
 const { audit } = require('../audit');
 
+function displayNameFor(kind, providerId, label) {
+  if (kind === 'x') return label || null;
+  const mail = kind === 'email' ? providerId : (label && /@/.test(label) ? label : null);
+  if (mail) return mail.split('@')[0].slice(0, 30);
+  return null;
+}
+
+function ensureName(ctx, user, kind, providerId, label) {
+  if (user.display_name) return user;
+  const n = displayNameFor(kind, providerId, label);
+  if (!n) return user;
+  ctx.db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(n, user.id);
+  return { ...user, display_name: n };
+}
+
 function loginWithIdentity(ctx, { kind, providerId, label = null, linkToUserId = null }) {
   const pid = normalizeProviderId(kind, providerId);
   const now = ctx.now ? ctx.now() : Date.now();
@@ -15,9 +30,9 @@ function loginWithIdentity(ctx, { kind, providerId, label = null, linkToUserId =
   }
   if (existing) {
     if (label) linkIdentity(ctx.db, { userId: existing.id, kind, providerId: pid, label, now });
-    return { user: existing, identity: existing.cdp_sub, linked: false };
+    return { user: ensureName(ctx, existing, kind, pid, label), identity: existing.cdp_sub, linked: false };
   }
-  const user = userFromSessionIdentity(ctx.db, kind + ':' + pid, { label, now });
+  const user = ensureName(ctx, userFromSessionIdentity(ctx.db, kind + ':' + pid, { label, now }), kind, pid, label);
   audit(ctx.db, { actor: 'user:' + user.id, action: 'user.create', subject: kind + ':' + pid });
   return { user, identity: user.cdp_sub, linked: false };
 }

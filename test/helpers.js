@@ -18,6 +18,8 @@ function fakeChain() {
     },
     transfers: new Map(),
     async getTransfer(h) { return this.transfers.get(h) || null; },
+    found: null,
+    async findTransfer() { return this.found; },
     async blockNumber() { return 100; },
     events: [],
     async getEvents() { const e = this.events; this.events = []; return e; },

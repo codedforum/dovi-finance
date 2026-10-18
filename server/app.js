@@ -42,9 +42,9 @@ function createApp(ctx) {
     };
   });
   pub('GET', '/api/public/cdp-config', async () => ({
-    enabled: Boolean(ctx.env.CDP_PROJECT_ID), projectId: ctx.env.DOVI_CDP_PROJECT_ID || ctx.env.CDP_PROJECT_ID || null,
+    enabled: Boolean(ctx.env.CDP_PROJECT_ID) || !!ctx.devMock, projectId: ctx.env.DOVI_CDP_PROJECT_ID || ctx.env.CDP_PROJECT_ID || null,
     sdkUrl: 'https://esm.sh/@coinbase/cdp-core', chains: ctx.registry.listChains().filter((x) => x.status === 'live').map((x) => x.id),
-    googleClientId: ctx.env.GOOGLE_CLIENT_ID || null, emailAuth: true, xAuth: !!(ctx.cfg.x.clientId && ctx.cfg.x.redirectUri),
+    googleClientId: ctx.env.GOOGLE_CLIENT_ID || null, emailAuth: true, xAuth: !!(ctx.cfg.x.clientId && ctx.cfg.x.redirectUri), mock: !!ctx.devMock,
   }));
 
   /* auth */
@@ -133,7 +133,7 @@ function createApp(ctx) {
   authed('POST', '/api/claims/:id/reclaimed', async ({ user, params, body }) => claims.confirmReclaimed(ctx, { claimId: params.id, userId: user.id, txHash: body.txHash }), { rl: ['money', 60] });
   authed('GET', '/api/claims', async ({ user }) => ({ claims: claims.listForSender(ctx, user.id) }));
   authed('POST', '/api/send/prepare', async ({ user, body }) => send.prepareDirect(ctx, { userId: user.id, senderAddress: body.address, text: body.to, amountMicro: parseUsd(body.amount) }), { rl: ['money', 30] });
-  authed('POST', '/api/send/confirmed', async ({ user, body }) => send.confirmDirect(ctx, { userId: user.id, txHash: body.txHash, to: parseAddress(body.to), amountMicro: parseUsd(body.amount), label: body.label }), { rl: ['money', 60] });
+  authed('POST', '/api/send/confirmed', async ({ user, body }) => send.confirmDirect(ctx, { userId: user.id, txHash: body.txHash || null, from: body.address || null, to: parseAddress(body.to), amountMicro: parseUsd(body.amount), label: body.label }), { rl: ['money', 60] });
   authed('POST', '/api/requests', async ({ user, body }) => requests.createRequest(ctx, { userId: user.id, text: body.to, amountMicro: parseUsd(body.amount), note: body.note }), { rl: ['money', 20] });
   authed('GET', '/api/requests', async ({ user }) => requests.listRequests(ctx, user.id));
   authed('POST', '/api/requests/:id/decline', async ({ user, params }) => requests.decline(ctx, { userId: user.id, id: params.id }));
