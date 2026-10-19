@@ -18,3 +18,4 @@ contracts/out/
 contracts/cache/
 contracts/broadcast/
 .superpowers/
+logs/
