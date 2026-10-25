@@ -55,17 +55,19 @@ export async function address() { return (await account()).address; }
 
 export async function sendCalls(calls) {
   const a = await account();
+  const pc = await api('/api/public/cdp-config');
+  const network = pc.network || 'base'; const chainId = pc.chainId || 8453;
   if (a.mock) {
     const r = await api('/api/dev/execute', { method: 'POST', body: { from: a.address, calls: calls.map((c) => ({ to: c.to, data: c.data })) } });
     return { hash: r.hash };
   }
   if (a.smart) {
-    const r = await sdk.sendUserOperation({ evmSmartAccount: a.smart, network: 'base', calls: calls.map((c) => ({ to: c.to, value: 0n, data: c.data })), useCdpPaymaster: true });
+    const r = await sdk.sendUserOperation({ evmSmartAccount: a.smart, network, calls: calls.map((c) => ({ to: c.to, value: 0n, data: c.data })), useCdpPaymaster: true });
     return { hash: r.userOperationHash || null };
   }
   let last = null;
   for (const c of calls) {
-    const r = await sdk.sendEvmTransaction({ evmAccount: a.eoa, network: 'base', transaction: { to: c.to, value: 0n, data: c.data, chainId: 8453, type: 'eip1559' } });
+    const r = await sdk.sendEvmTransaction({ evmAccount: a.eoa, network, transaction: { to: c.to, value: 0n, data: c.data, chainId, type: 'eip1559' } });
     last = r && (r.transactionHash || r.hash);
   }
   return { hash: last };

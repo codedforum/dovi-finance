@@ -3,7 +3,7 @@ const http = require('node:http');
 require('dotenv').config({ path: require('node:path').join(__dirname, '..', '.env'), quiet: true });
 const { loadConfig } = require('./config');
 const { openDb } = require('./db');
-const { makeRegistry } = require('./chains');
+const { makeRegistry, applyNetwork } = require('./chains');
 const rows = require('./chains.json');
 const { defaultSessions } = require('./auth/session');
 const { makeAttester } = require('./attester');
@@ -17,7 +17,7 @@ const { audit } = require('./audit');
 function buildCtx(env = process.env) {
   const cfg = loadConfig(env);
   const db = openDb(cfg.dbPath);
-  const registry = makeRegistry(rows, { onChange: (e) => audit(db, { actor: e.actor, action: 'chain.status', subject: e.id, data: e }) });
+  const registry = makeRegistry(applyNetwork(rows, cfg), { allowTestnet: cfg.network === 'sepolia', onChange: (e) => audit(db, { actor: e.actor, action: 'chain.status', subject: e.id, data: e }) });
   for (const r of db.prepare('SELECT id, status FROM chain_status').all()) { try { registry.setStatus(r.id, r.status, 'boot'); } catch (e) { console.error('[dovi] ignored stored chain status', r.id, r.status, e.message); } }
   const hub = makeHub();
   const ctx = {

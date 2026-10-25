@@ -8,8 +8,8 @@ const ERC20_ABI = [
 
 function makeChainClient(cfg) {
   const { createPublicClient, http, parseAbiItem } = require('viem');
-  const { base } = require('viem/chains');
-  const pc = createPublicClient({ chain: base, transport: http(cfg.base.rpc) });
+  const { base, baseSepolia } = require('viem/chains');
+  const pc = createPublicClient({ chain: cfg.base.chainId === 84532 ? baseSepolia : base, transport: http(cfg.base.rpc) });
   const address = cfg.claim.contract;
   return {
     async readClaim(id) {
@@ -50,8 +50,8 @@ function makeChainClient(cfg) {
 
 function makeReader(cfg) {
   const { createPublicClient, http } = require('viem');
-  const { base } = require('viem/chains');
-  const pc = createPublicClient({ chain: base, transport: http(cfg.base.rpc) });
+  const { base, baseSepolia } = require('viem/chains');
+  const pc = createPublicClient({ chain: cfg.base.chainId === 84532 ? baseSepolia : base, transport: http(cfg.base.rpc) });
   return { async usdcBalance(owner) { return pc.readContract({ address: cfg.base.usdc, abi: ERC20_ABI, functionName: 'balanceOf', args: [owner] }); } };
 }
 

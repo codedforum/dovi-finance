@@ -44,6 +44,7 @@ function createApp(ctx) {
   pub('GET', '/api/public/cdp-config', async () => ({
     enabled: Boolean(ctx.env.CDP_PROJECT_ID) || !!ctx.devMock, projectId: ctx.env.DOVI_CDP_PROJECT_ID || ctx.env.CDP_PROJECT_ID || null,
     sdkUrl: 'https://esm.sh/@coinbase/cdp-core', chains: ctx.registry.listChains().filter((x) => x.status === 'live').map((x) => x.id),
+    network: ctx.cfg.base.cdpNetwork, chainId: ctx.cfg.base.chainId, testnet: !!ctx.cfg.base.testnet,
     googleClientId: ctx.env.GOOGLE_CLIENT_ID || null, emailAuth: true, xAuth: !!(ctx.cfg.x.clientId && ctx.cfg.x.redirectUri), mock: !!ctx.devMock,
   }));
 
@@ -111,6 +112,7 @@ function createApp(ctx) {
   }, { rl: ['money', 60] });
   authed('POST', '/api/onramp/url', async ({ body }) => {
     ctx.registry.assertLive('base');
+    if (ctx.cfg.base.testnet) return { url: 'https://faucet.circle.com/', faucet: true };
     return ctx.onramp.onrampUrl({ chain: 'base', address: parseAddress(body.address), provider: body.provider });
   }, { rl: ['money', 20] });
   pub('GET', '/api/onramp/providers', async () => { try { return { providers: ctx.onramp.providers() }; } catch { return { providers: [] }; } });

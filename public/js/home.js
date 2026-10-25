@@ -45,7 +45,7 @@ export async function renderHome(root, session, { go }) {
     if (k === 'agent') return go('agent');
     if (k === 'request') return requestSheet();
     if (k === 'receive') return receiveSheet(session);
-    if (k === 'add') { try { const r = await busy(a, () => api('/api/onramp/url', { method: 'POST', body: { address: session.address } })); window.open(r.url, '_blank', 'noopener'); } catch (e) { toast({ title: 'Could not open Add money', body: errorText(e), tone: 'bad', icon: '!' }); } }
+    if (k === 'add') { try { const r = await busy(a, () => api('/api/onramp/url', { method: 'POST', body: { address: session.address } })); window.open(r.url, '_blank', 'noopener'); if (r.faucet) toast({ title: 'Test USDC', body: 'Paste your address into the Circle faucet, choose Base Sepolia. Copy it from Receive.', ms: 9000 }); } catch (e) { toast({ title: 'Could not open Add money', body: errorText(e), tone: 'bad', icon: '!' }); } }
   });
 }
 

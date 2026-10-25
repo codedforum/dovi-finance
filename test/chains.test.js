@@ -53,3 +53,16 @@ test('the public view hides internals and the status line is generated from the 
   assert.ok(v.every((c) => !('chainId' in c) && !('network' in c) && !('verified' in c)));
   assert.equal(reg.statusLine(), 'Live on Base. Solana, Sui, Arc, Robinhood Chain coming soon.');
 });
+
+test('a test network can be live only when testnet mode is switched on, and only for Base', () => {
+  const { makeRegistry, applyNetwork } = require('../server/chains');
+  const rows = require('../server/chains.json');
+  const cfg = { network: 'sepolia', base: { usdc: '0x036CbD53842c5426634e7929541eC2318f3dCF7e' } };
+  const test = applyNetwork(rows, cfg);
+  assert.throws(() => makeRegistry(test), /registry_dishonest/);
+  const reg = makeRegistry(test, { allowTestnet: true });
+  assert.equal(reg.getChain('base').chainId, 84532);
+  assert.ok(!('chainId' in reg.publicView().find((x) => x.id === 'base')));
+  assert.throws(() => reg.setStatus('arc', 'live', 't'), /refused/);
+  assert.equal(applyNetwork(rows, { network: 'mainnet' }), rows);
+});

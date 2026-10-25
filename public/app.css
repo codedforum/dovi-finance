@@ -220,3 +220,5 @@ body:has(.shell[data-screen=welcome]) .shell{padding-bottom:40px}
 
 .hero-card .bal.err{font-size:26px;letter-spacing:-.01em;text-shadow:none;font-weight:700;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .linkbtn{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);color:var(--paper);border-radius:99px;padding:6px 14px;font-weight:800;font-size:13px;cursor:pointer;min-height:36px}
+
+.chip.test{background:rgba(255,229,155,.6);border-color:rgba(138,90,0,.35);color:#6b4b00}

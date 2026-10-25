@@ -20,10 +20,19 @@ function loadConfig(env = process.env) {
     doviEnv: env.DOVI_ENV || 'preview',
     dbPath: env.DOVI_DB_PATH || path.join(root, 'data', 'dovi.db'),
     publicDir: path.join(root, 'public'),
-    base: {
+    network: env.DOVI_NETWORK === 'sepolia' ? 'sepolia' : 'mainnet',
+    base: env.DOVI_NETWORK === 'sepolia' ? {
+      chainId: 84532,
+      rpc: env.BASE_RPC_URL || 'https://sepolia.base.org',
+      usdc: env.BASE_USDC || '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
+      cdpNetwork: 'base-sepolia',
+      testnet: true,
+    } : {
       chainId: 8453,
       rpc: env.BASE_RPC_URL || 'https://mainnet.base.org',
       usdc: env.BASE_USDC || BASE_USDC,
+      cdpNetwork: 'base',
+      testnet: false,
     },
     claim: {
       contract: env.DOVI_CLAIM_CONTRACT || '',

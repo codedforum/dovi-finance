@@ -52,6 +52,7 @@ async function boot() {
     if (me.user.address !== session.address) await api('/api/me/address', { method: 'POST', body: { address: session.address } });
   } catch (e) { $('#view').innerHTML = '<div class="empty"><div class="big" aria-hidden="true">!</div><h3>Your wallet is not ready</h3><p>' + errorText(e) + '</p><button class="btn" id="rt" type="button">Try again</button></div>'; $('#rt').addEventListener('click', boot); return; }
   startNotifications($('#bell'));
+  api('/api/public/cdp-config').then((c) => { const n = $('#net'); if (c && c.testnet && n) { n.lastChild.textContent = 'Test network, no real money'; n.classList.add('test'); } }).catch(() => {});
   show();
 }
 
