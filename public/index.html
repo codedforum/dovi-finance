@@ -242,6 +242,33 @@
     .faq details[open] summary:after{transform:rotate(45deg)}
     .faq summary:focus-visible{outline:3px solid rgba(36,228,125,.5);outline-offset:2px;border-radius:8px}
     .faq p{margin:0 0 18px;color:var(--muted);line-height:1.6;font-size:15px;max-width:38em}
+    /* people + engine motion */
+    .people{background:var(--paper)}
+    .pfig{position:relative;border-radius:var(--radius);overflow:hidden;background:#f7f3e6;box-shadow:var(--shadow);max-width:420px;justify-self:center;width:100%}
+    .pfig img{width:100%;height:auto;display:block;animation:sway 9s ease-in-out infinite;will-change:transform}
+    @keyframes sway{0%,100%{transform:translateY(0) scale(1.02)}50%{transform:translateY(-10px) scale(1.045)}}
+    .orb{position:absolute;border-radius:50%;animation:odrift 10s ease-in-out infinite;transition:transform .3s ease-out}
+    .o1{width:46px;height:46px;right:10%;top:24%;background:radial-gradient(circle at 30% 30%,#fff,#9be8c0 60%,#4fcf93)}
+    .o2{width:30px;height:30px;right:28%;top:58%;background:radial-gradient(circle at 30% 30%,#fff,#d9ccff 60%,#a58df0);animation-delay:-3s}
+    .o3{width:24px;height:24px;right:8%;top:72%;background:radial-gradient(circle at 30% 30%,#fff,#ffe59b 60%,#f1c24b);animation-delay:-6s}
+    .o4{width:20px;height:20px;left:10%;top:18%;background:radial-gradient(circle at 30% 30%,#fff,#cde9ff 60%,#78b9ee);animation-delay:-8s}
+    @keyframes odrift{0%,100%{translate:0 0}33%{translate:-12px -16px}66%{translate:8px -6px}}
+    .engine{background:var(--ink);padding:0}
+    .enginestage{position:relative;overflow:hidden;min-height:min(78vh,620px);display:flex;align-items:flex-end}
+    .enginestage>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;animation:kb 28s ease-in-out infinite alternate;transform-origin:50% 55%}
+    @keyframes kb{from{transform:scale(1)}to{transform:scale(1.09) translate(-1.2%,-1%)}}
+    .enginestage:before{content:"";position:absolute;inset:0;z-index:2;background:linear-gradient(to top,rgba(7,19,15,.92),rgba(7,19,15,.35) 55%,transparent)}
+    .pulse{position:absolute;left:50%;top:52%;width:22%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,rgba(36,228,125,.6),transparent 65%);mix-blend-mode:screen;animation:epulse 4.2s ease-in-out infinite;z-index:1}
+    @keyframes epulse{0%,100%{opacity:.25;transform:translate(-50%,-50%) scale(.8)}50%{opacity:.95;transform:translate(-50%,-50%) scale(1.2)}}
+    .sheen{position:absolute;inset:0;z-index:1;background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.12) 50%,transparent 65%);background-size:250% 100%;mix-blend-mode:screen;animation:esheen 8s ease-in-out infinite}
+    @keyframes esheen{0%{background-position:150% 0}60%,100%{background-position:-60% 0}}
+    .fxp{position:absolute;inset:0;z-index:1;pointer-events:none}
+    .pt{position:absolute;bottom:-10px;left:var(--x);width:var(--s);height:var(--s);border-radius:50%;background:var(--c);opacity:0;box-shadow:0 0 10px var(--c);animation:ptrise var(--d) linear var(--l) infinite}
+    @keyframes ptrise{0%{opacity:0;transform:translateY(0)}12%{opacity:.9}85%{opacity:.6}100%{opacity:0;transform:translateY(-420px) translateX(16px)}}
+    .engine-copy{position:relative;z-index:3;padding:0 24px 56px;max-width:1180px;margin:0 auto;width:100%}
+    .engine-copy .head{max-width:15em}
+    @media(max-width:860px){.pfig{max-width:320px}.enginestage{min-height:520px}.enginestage>img{object-position:50% 40%}}
+    @media(prefers-reduced-motion:reduce){.pfig img,.orb,.enginestage>img,.pulse,.sheen,.pt{animation:none!important}}
     @media(max-width:860px){.road{grid-template-columns:1fr}.cc-amt{font-size:42px}.band .chains{gap:8px}}
   .clogo{width:19px;height:19px;flex:0 0 auto;display:block}.clogo.sm{width:13px;height:13px}
 .mobile-bar{display:none}
@@ -272,6 +299,7 @@
         <div class="nav-links">
           <a href="#how">How it works</a>
           <a href="#demo">Try it</a>
+          <a href="#engine">Platform</a>
           <a href="#roadmap">Roadmap</a>
           <a href="#faq">FAQ</a>
         </div>
@@ -382,6 +410,25 @@
     </div>
   </section>
 
+  <section class="block people" id="people">
+    <div class="wrap split">
+      <div class="pfig reveal" id="pfig">
+        <img src="/brand/dovi-person-20261025.webp" alt="A person walking out of a glowing doorway, phone in hand" loading="lazy" width="1024" height="1536">
+        <span class="orb o1"></span><span class="orb o2"></span><span class="orb o3"></span><span class="orb o4"></span>
+      </div>
+      <div class="reveal">
+        <span class="kicker">Made for people, not wallets</span>
+        <h2 class="head">Money that feels like sending a message.</h2>
+        <p class="sub">No extension, no seed phrase, no gas to top up. You sign in the way you already do and DOVI handles the chain work out of sight.</p>
+        <ul class="feature-list">
+          <li><span class="tick">&#10003;</span><span><b>One login for both sides</b>The sender and the person claiming use the same simple sign in.</span></li>
+          <li><span class="tick">&#10003;</span><span><b>Gas handled for you</b>Sponsored on Base, so a new account can send and claim with no ETH.</span></li>
+          <li><span class="tick">&#10003;</span><span><b>Always reversible until claimed</b>See the status live and take it back if plans change.</span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
   <section class="block" id="send" style="background:var(--white)">
     <div class="wrap split">
       <div class="imgframe reveal dark-img"><img src="/brand/dovi-claim-20261025.jpg" alt="A glass envelope with a coin dropping in" loading="lazy" width="1100" height="825"></div>
@@ -440,6 +487,18 @@
           <li><span class="tick st-dot-next">&#8250;</span><span><b>Send from your AI chat <em class="st st-next">Next</em></b>A small connector for AI assistants with a hard dollar cap and approval above a limit.</span></li>
           <li><span class="tick st-dot-later">&#8250;</span><span><b>Telegram and pay links <em class="st st-later">Later</em></b>The same actions in a bot, plus links and QR codes to get paid.</span></li>
         </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="engine" id="engine" aria-labelledby="engh">
+    <div class="enginestage" id="estage">
+      <img src="/brand/dovi-platform-20261025.webp" alt="Glass platforms for the app, agent, X, chat and AI connectors, all feeding one protected core" loading="lazy" width="1659" height="948">
+      <span class="pulse"></span><span class="sheen"></span><span class="fxp"></span>
+      <div class="engine-copy reveal">
+        <span class="kicker" style="color:var(--gold)">One engine</span>
+        <h2 class="head" id="engh" style="color:var(--paper)">Every surface runs through one protected core.</h2>
+        <p class="sub" style="color:var(--muted-d)">The app, the agent, replies on X and chat connectors all prepare the action. Approval and signing happen in one place, on DOVI.</p>
       </div>
     </div>
   </section>
@@ -587,6 +646,30 @@
         document.getElementById('cTot').textContent = usd(n + fee);
       }
       h.addEventListener('input', render); a.addEventListener('input', render);
+    })();
+
+    (function () {
+      var fx = document.querySelector('#estage .fxp');
+      if (fx && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        var cols = ['#24e47d', '#ffe59b', '#ded5ff', '#cde9ff'];
+        for (var i = 0; i < 22; i++) {
+          var p = document.createElement('i'); p.className = 'pt';
+          p.style.setProperty('--x', (Math.random() * 100).toFixed(1) + '%');
+          p.style.setProperty('--s', (3 + Math.random() * 5).toFixed(1) + 'px');
+          p.style.setProperty('--d', (8 + Math.random() * 10).toFixed(1) + 's');
+          p.style.setProperty('--l', (-Math.random() * 16).toFixed(1) + 's');
+          p.style.setProperty('--c', cols[i % 4]);
+          fx.appendChild(p);
+        }
+      }
+      var pf = document.getElementById('pfig');
+      if (pf && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        window.addEventListener('scroll', function () {
+          var r = pf.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight) return;
+          var k = (r.top + r.height / 2 - innerHeight / 2) / innerHeight;
+          pf.querySelectorAll('.orb').forEach(function (o, i) { o.style.transform = 'translateY(' + (k * (20 + i * 14)).toFixed(1) + 'px)'; });
+        }, { passive: true });
+      }
     })();
 
     var phone = document.getElementById('phone');

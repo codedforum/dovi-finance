@@ -3,13 +3,31 @@ import * as wallet from './wallet.js';
 import { esc, usd, timeAgo } from './format.js';
 import { sheet, copy, toast, errorText, busy } from './ui.js';
 import { chipsHtml } from './chains.js';
+import { particles, countUp } from './fx.js';
 
 export async function renderHome(root, session, { go }) {
-  root.innerHTML = '<div class="hero-card"><div class="lbl">Your dollars on Base</div><div class="bal" id="bal"><span class="skeleton" style="display:inline-block;width:150px;height:44px;background:rgba(255,255,255,.15)"></span></div><div class="sub">USDC. Not a bank deposit.</div></div><div class="acts"><button class="act" data-a="send" type="button"><span class="ai" aria-hidden="true">↗</span>Send</button><button class="act" data-a="request" type="button"><span class="ai" aria-hidden="true">↙</span>Request</button><button class="act" data-a="add" type="button"><span class="ai" aria-hidden="true">＋</span>Add money</button><button class="act" data-a="receive" type="button"><span class="ai" aria-hidden="true">⌗</span>Receive</button></div><div class="chips" id="ch" aria-label="Networks"></div><h2 class="sec">Recent <a href="#activity">See all</a></h2><div class="list" id="rc"><div class="skeleton" style="height:60px"></div></div>';
+  root.innerHTML = [
+    '<section class="home-top">',
+    '<div class="hero-card"><div class="lbl"><span>Your dollars</span><span class="chip live sm"><span class="dot" aria-hidden="true"></span>Base</span></div><div class="bal" id="bal"><span class="skeleton" style="display:inline-block;width:190px;height:56px;background:rgba(255,255,255,.15)"></span></div><div class="sub">USDC. Not a bank deposit.</div><div class="acts"><button class="act" data-a="add" type="button"><span class="ai" aria-hidden="true">＋</span>Add money</button><button class="act" data-a="send" type="button"><span class="ai" aria-hidden="true">↗</span>Send</button><button class="act" data-a="request" type="button"><span class="ai" aria-hidden="true">↙</span>Request</button><button class="act" data-a="receive" type="button"><span class="ai" aria-hidden="true">⌗</span>Receive</button></div></div>',
+    '<form class="agent-card" id="ag"><span class="ag-ic" aria-hidden="true">◎</span><span class="kick">DOVI agent</span><h1>Money should understand you.</h1><p>Send, request or check in plain English. You approve every move.</p><div class="ag-in"><label class="sr" for="agq">Ask DOVI</label><input id="agq" class="ag-field" maxlength="200" autocomplete="off" placeholder="Try &quot;send $20 to @ada&quot;"><button type="submit" aria-label="Ask">↑</button></div></form>',
+    '</section>',
+    '<h2 class="sec">Everything your dollars can do</h2>',
+    '<div class="tiles">',
+    '<button class="tile t-mint" data-a="send" type="button"><span class="ti2" aria-hidden="true">↗</span><b>Send to a handle</b><small>X handle or email. They claim with one login.</small></button>',
+    '<button class="tile t-gold" data-a="request" type="button"><span class="ti2" aria-hidden="true">↙</span><b>Request money</b><small>Ask anyone, they see it in DOVI.</small></button>',
+    '<button class="tile t-lilac" data-a="activity" type="button"><span class="ti2" aria-hidden="true">≡</span><b>Activity</b><small>Receipts, claims and returns.</small></button>',
+    '<button class="tile t-blue" data-a="agent" type="button"><span class="ti2" aria-hidden="true">✦</span><b>Ask the agent</b><small>Plain words in, exact preview out.</small></button>',
+    '</div>',
+    '<section class="coming" aria-labelledby="cmh"><div class="stage" aria-hidden="true"><img src="/brand/dovi-platform-20261025.webp" alt="" width="1659" height="948" decoding="async" loading="lazy"><span class="pulse"></span><span class="sheen"></span><span class="fxp"></span></div><div class="cm-body"><h2 id="cmh">Coming to your account</h2><div class="cm-list"><span class="soonpill"><em class="st st-next">Next</em>Reply on X</span><span class="soonpill"><em class="st st-next">Next</em>Naira value</span><span class="soonpill"><em class="st st-next">Next</em>Savings pot</span><span class="soonpill"><em class="st st-next">Next</em>Send from AI chat</span><span class="soonpill"><em class="st st-next">Next</em>Private send</span><span class="soonpill"><em class="st st-later">Later</em>Telegram</span><span class="soonpill"><em class="st st-later">Later</em>Pay links</span></div></div></section>',
+    '<div class="chips" id="ch" aria-label="Networks"></div>',
+    '<h2 class="sec">Recent <a href="#activity">See all</a></h2><div class="list" id="rc"><div class="skeleton" style="height:60px"></div></div>'
+  ].join('');
+  particles(root.querySelector('.fxp'), 18);
+  root.querySelector('#ag').addEventListener('submit', (e) => { e.preventDefault(); const q = root.querySelector('#agq').value.trim(); if (q) sessionStorage.setItem('dovi.ask', q); go('agent'); });
   chipsHtml().then((h) => { const el = root.querySelector('#ch'); if (el) el.innerHTML = h; }).catch(() => {});
   const bal = root.querySelector('#bal');
   async function refreshBalance() {
-    try { const b = await api('/api/wallet/balance?address=' + encodeURIComponent(session.address)); bal.textContent = usd(b.micro); session.balanceMicro = b.micro; }
+    try { const b = await api('/api/wallet/balance?address=' + encodeURIComponent(session.address)); session.balanceMicro = b.micro; countUp(bal, Number(b.micro), (v) => usd(Math.round(v / 10000) * 10000)); }
     catch (e) { bal.textContent = 'Unavailable'; bal.title = errorText(e); }
   }
   refreshBalance();
@@ -23,6 +41,8 @@ export async function renderHome(root, session, { go }) {
     const a = ev.target.closest('[data-a]'); if (!a) return;
     const k = a.dataset.a;
     if (k === 'send') return go('send');
+    if (k === 'activity') return go('activity');
+    if (k === 'agent') return go('agent');
     if (k === 'request') return requestSheet();
     if (k === 'receive') return receiveSheet(session);
     if (k === 'add') { try { const r = await busy(a, () => api('/api/onramp/url', { method: 'POST', body: { address: session.address } })); window.open(r.url, '_blank', 'noopener'); } catch (e) { toast({ title: 'Could not open Add money', body: errorText(e), tone: 'bad', icon: '!' }); } }
