@@ -71,7 +71,12 @@ function makeLimiter(now = Date.now) {
 function originOk(req, publicUrl) {
   const o = req.headers.origin;
   if (!o) return false;
-  try { return new URL(o).origin === new URL(publicUrl).origin; } catch { return false; }
+  try {
+    const a = new URL(o); const b = new URL(publicUrl);
+    if (a.origin === b.origin) return true;
+    const loop = (h) => h === 'localhost' || h === '127.0.0.1';
+    return loop(a.hostname) && loop(b.hostname) && a.protocol === b.protocol && a.port === b.port;
+  } catch { return false; }
 }
 
 const CSP = [

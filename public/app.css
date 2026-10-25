@@ -181,3 +181,7 @@ body:has(.shell[data-screen=welcome]) .shell{padding-bottom:40px}
 .hero-card .sub .lg{width:14px;height:14px;vertical-align:-3px}
 .soonpill .lg{width:16px;height:16px}
 #xbtn{gap:10px}
+
+.w-copy .btn.lg{white-space:nowrap;flex:none;width:auto;min-width:160px}
+.w-copy{display:flex;flex-direction:column;align-items:flex-start}
+@media(max-width:860px){.w-copy{align-items:center}}
