@@ -15,3 +15,17 @@ h1.title .g{color:#5cf0a0;text-shadow:0 1px 0 #b8f7d6,0 2px 0 #7fe9b2,0 3px 0 #3
   h1.title{text-shadow:0 1px 0 #d8f7e6,0 2px 0 #aee9c9,0 3px 0 #7fd8ab,0 4px 0 #4fc189,0 5px 0 #2a9e68,0 6px 0 #0c6f45,0 8px 6px rgba(0,0,0,.35),0 14px 22px rgba(0,0,0,.4)}
 }
 @media(max-width:860px){.hero{padding-top:108px}}
+/* mobile image sizing: explicit heights so no browser feature is needed */
+@media(max-width:860px){
+  .w-art{height:clamp(280px,48vh,440px);max-height:none;min-height:0;aspect-ratio:auto;width:100%;max-width:100%}
+  .w-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 20%}
+  .pfig{height:clamp(300px,52vh,460px);max-width:100%;width:100%}
+  .pfig img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 22%;animation:none}
+  .pfig{position:relative}
+}
+@media(max-width:860px) and (max-height:640px){.w-art{height:clamp(220px,40vh,300px)}.pfig{height:clamp(240px,44vh,320px)}}
+@media(max-width:860px){
+  .imgframe{position:relative;width:100%;height:clamp(210px,32vh,300px)}
+  .imgframe img,.dark-img img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 50%}
+}
+@media(max-width:860px) and (max-height:640px){.imgframe{height:clamp(180px,30vh,240px)}}
