@@ -13,7 +13,7 @@
   <meta property="og:title" content="DOVI. Send dollars to anyone, by handle.">
   <meta property="og:description" content="Type an X handle or an email, send dollars on Base, and they claim with one login.">
   <meta property="og:image" content="https://dovi.corvoedge.xyz/brand/dovi-og-background-20260828.png">
-  <title>DOVI. Send dollars to anyone, by handle</title>
+  <title>DOVI. Your handle is your payment address</title>
   <link rel="icon" href="/brand/dovi-app-icon-192.png">
   <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -189,6 +189,60 @@
       .reveal{opacity:1;transform:none;transition:none}
       .phone{transition:none}
     }
+  /* status chips, demo, roadmap */
+    .st{display:inline-flex;align-items:center;font-style:normal;font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;border-radius:99px;padding:3px 9px;margin-left:8px;vertical-align:middle}
+    .chain .st{margin:0 2px 0 0}
+    .st-now{background:rgba(36,228,125,.2);color:var(--mint-dark)}
+    .st-next{background:rgba(255,229,155,.55);color:#7a5b00}
+    .st-later{background:rgba(222,213,255,.6);color:#4b3a99}
+    .band .st-now{color:var(--mint-2);background:rgba(36,228,125,.16)}
+    .band .st-next{color:var(--gold);background:rgba(255,229,155,.14)}
+    .band .st-later{color:var(--lilac);background:rgba(222,213,255,.14)}
+    .tick.st-dot-next{background:rgba(255,229,155,.55);color:#7a5b00}
+    .tick.st-dot-later{background:rgba(222,213,255,.6);color:#4b3a99}
+    .dark-img img{width:100%;height:auto;background:var(--ink)}
+    .demo{background:var(--paper-2)}
+    .demo-form{display:grid;gap:14px;margin-top:26px;max-width:26em}
+    .demo-form label{display:grid;gap:6px;font-size:13px;font-weight:700;color:var(--muted)}
+    .demo-form input{font:inherit;font-size:17px;font-weight:600;color:var(--ink);background:var(--white);border:1.5px solid var(--line);border-radius:14px;padding:14px 16px;min-height:48px}
+    .demo-form input:focus{outline:3px solid rgba(36,228,125,.4);border-color:var(--mint-dark)}
+    .hint{min-height:1.4em;margin:10px 0 0;font-size:13px;color:#9a3412}
+    .claimcard{background:var(--ink);color:var(--paper);border-radius:var(--radius);padding:26px;box-shadow:var(--shadow);position:relative;overflow:hidden}
+    .claimcard:after{content:"";position:absolute;width:260px;height:260px;border-radius:50%;right:-110px;top:-120px;background:radial-gradient(circle,var(--mint),transparent 66%);opacity:.3;pointer-events:none}
+    .cc-top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;position:relative;z-index:1}
+    .cc-tag{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--gold)}
+    .cc-chain{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--muted-d)}
+    .cc-to{margin-top:22px;color:var(--muted-d);font-size:15px;position:relative;z-index:1;overflow-wrap:anywhere}
+    .cc-to b{color:var(--paper)}
+    .cc-amt{font-size:52px;font-weight:800;letter-spacing:-.04em;margin:4px 0 14px;font-variant-numeric:tabular-nums;position:relative;z-index:1;overflow-wrap:anywhere}
+    .cc-rows{margin:0;position:relative;z-index:1}
+    .cc-rows div{display:flex;justify-content:space-between;gap:16px;padding:11px 0;border-top:1px solid var(--line-2);font-size:14px}
+    .cc-rows dt{color:var(--muted-d)}
+    .cc-rows dd{margin:0;font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+    .cc-btn{margin-top:18px;background:var(--mint);color:var(--ink);font-weight:800;text-align:center;border-radius:99px;padding:14px;font-size:14px;position:relative;z-index:1}
+    .road{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:48px}
+    .lane{background:var(--white);border:1px solid var(--line);border-radius:var(--radius);padding:26px}
+    .lane-h{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+    .lane-h .st{margin:0}
+    .lane h3{margin:0;font-size:19px;letter-spacing:-.01em}
+    .lane ul{list-style:none;margin:0;padding:0}
+    .lane li{padding:11px 0;border-top:1px solid var(--line);font-size:14.5px;line-height:1.5;color:var(--muted)}
+    .lane li:first-child{border-top:0}
+    .raise .feature-list li{border-color:var(--line-2)}
+    .raise .feature-list span{color:var(--muted-d)}
+    .raise .feature-list b{color:var(--paper)}
+    .raise .tick{background:rgba(36,228,125,.2);color:var(--mint-2)}
+    .raise .imgframe{box-shadow:0 30px 80px rgba(0,0,0,.4)}
+    .faq{margin-top:40px;max-width:46em}
+    .faq details{border-top:1px solid var(--line);padding:4px 0}
+    .faq details:last-child{border-bottom:1px solid var(--line)}
+    .faq summary{cursor:pointer;list-style:none;font-weight:700;font-size:17px;padding:18px 34px 18px 0;position:relative;min-height:48px}
+    .faq summary::-webkit-details-marker{display:none}
+    .faq summary:after{content:"+";position:absolute;right:4px;top:14px;font-size:24px;font-weight:500;color:var(--mint-dark);transition:transform .2s}
+    .faq details[open] summary:after{transform:rotate(45deg)}
+    .faq summary:focus-visible{outline:3px solid rgba(36,228,125,.5);outline-offset:2px;border-radius:8px}
+    .faq p{margin:0 0 18px;color:var(--muted);line-height:1.6;font-size:15px;max-width:38em}
+    @media(max-width:860px){.road{grid-template-columns:1fr}.cc-amt{font-size:42px}.band .chains{gap:8px}}
   .clogo{width:19px;height:19px;flex:0 0 auto;display:block}.clogo.sm{width:13px;height:13px}
 .mobile-bar{display:none}
 @media(max-width:860px){
@@ -208,7 +262,7 @@
 
 
   <header class="hero">
-    <div class="aurora a1"></div><div class="aurora a2"></div><div class="aurora a3"></div>
+    <div class="aurora a1"></div><div class="aurora a2"></div>
     <nav class="nav">
       <div class="wrap">
         <a class="logo" href="/">
@@ -217,8 +271,9 @@
         </a>
         <div class="nav-links">
           <a href="#how">How it works</a>
-          <a href="#send">Send</a>
-          <a href="#security">Security</a>
+          <a href="#demo">Try it</a>
+          <a href="#roadmap">Roadmap</a>
+          <a href="#faq">FAQ</a>
         </div>
         <a class="btn btn-mint" href="/app">Open DOVI</a>
       </div>
@@ -227,10 +282,10 @@
     <div class="wrap hero-grid">
       <div>
         <h1 class="title">Send dollars to <span class="g">anyone</span>.<br>They claim with <span class="g">one login</span>.</h1>
-        <p class="lead">Type an X handle or an email, send dollars on Base, and they claim them by signing in. No seed phrase, no wallet extension, and you approve every move.</p>
+        <p class="lead">Your X handle is your payment address. Send dollars to a handle or an email on Base, and they claim with one login. No seed phrase, no wallet extension, you approve every move, and unclaimed money comes back to you.</p>
         <div class="cta-row">
           <a class="btn btn-mint" href="/app">Open DOVI</a>
-          <a class="btn btn-ghost" href="#how">See how it works</a>
+          <a class="btn btn-ghost" href="#demo">Try the demo</a>
         </div>
         <div class="assur">
           <span><b>No</b> seed phrase</span>
@@ -289,13 +344,13 @@
 
   <div class="band">
     <div class="wrap">
-      <h4>Live on Base. More chains coming soon.</h4>
+      <h4>What is live, and what is coming.</h4>
       <div class="chains">
-        <span class="chain"><svg class="clogo"><use href="#lg-base"/></svg>Base</span>
-        <span class="chain" style="opacity:.45"><svg class="clogo"><use href="#lg-solana"/></svg>Solana, soon</span>
-        <span class="chain" style="opacity:.45"><svg class="clogo"><use href="#lg-sui"/></svg>Sui, soon</span>
-        <span class="chain" style="opacity:.45"><svg class="clogo"><use href="#lg-arc"/></svg>Arc, soon</span>
-        <span class="chain" style="opacity:.45"><svg class="clogo"><use href="#lg-robinhood"/></svg>Robinhood, soon</span>
+        <span class="chain"><span class="st st-now">Now</span>Claim links on Base</span>
+        <span class="chain"><span class="st st-now">Now</span>Money agent</span>
+        <span class="chain"><span class="st st-next">Next</span>Reply on X</span>
+        <span class="chain"><span class="st st-next">Next</span>Naira</span>
+        <span class="chain"><span class="st st-later">Later</span>Telegram</span>
       </div>
     </div>
   </div>
@@ -309,19 +364,16 @@
       </div>
       <div class="steps">
         <div class="step reveal">
-          <div class="ic" style="background:rgba(36,228,125,.14)">&#128274;</div>
           <div class="n">1</div>
           <h3>Sign in, get a wallet</h3>
           <p>Continue with a login you already have. DOVI creates a walletless account behind it. There is no seed phrase to write down and nothing to install.</p>
         </div>
         <div class="step reveal">
-          <div class="ic" style="background:rgba(205,233,255,.6)">&#128176;</div>
           <div class="n">2</div>
           <h3>Send to a handle</h3>
           <p>Type an X handle or an email, review the amount and the fee, and approve. The money waits safely until they claim it, and you can take it back.</p>
         </div>
         <div class="step reveal">
-          <div class="ic" style="background:rgba(255,229,155,.6)">&#127793;</div>
           <div class="n">3</div>
           <h3>They claim with one login</h3>
           <p>They open your link, sign in with X or email, and the dollars land in their new DOVI account. They never need a wallet first.</p>
@@ -332,7 +384,7 @@
 
   <section class="block" id="send" style="background:var(--white)">
     <div class="wrap split">
-      <div class="imgframe reveal"><img src="/brand/dovi-onboarding-20260828.png" alt="DOVI onboarding" loading="lazy"></div>
+      <div class="imgframe reveal dark-img"><img src="/brand/dovi-claim-20261025.jpg" alt="A glass envelope with a coin dropping in" loading="lazy" width="1100" height="825"></div>
       <div class="reveal">
         <span class="kicker">Send</span>
         <h2 class="head">Review everything before it moves.</h2>
@@ -347,6 +399,111 @@
     </div>
   </section>
 
+  <section class="block demo" id="demo">
+    <div class="wrap split">
+      <div class="reveal">
+        <span class="kicker">Try it</span>
+        <h2 class="head">Type a handle. See the claim.</h2>
+        <p class="sub">This is a preview on this page only. Nothing is sent and nothing is stored. The fee shown is the real one.</p>
+        <form class="demo-form" id="demoForm" autocomplete="off">
+          <label>Send to<input id="dHandle" type="text" inputmode="email" placeholder="@handle or name@email.com" maxlength="60" value="@amara"></label>
+          <label>Amount in dollars<input id="dAmt" type="number" min="1" max="10000" step="1" value="50"></label>
+        </form>
+        <p class="hint" id="dErr" role="status" aria-live="polite"></p>
+      </div>
+      <div class="claimcard reveal" aria-live="polite">
+        <div class="cc-top"><span class="cc-tag">Preview, nothing is sent</span><span class="cc-chain"><svg class="clogo sm"><use href="#lg-base"/></svg>Base</span></div>
+        <div class="cc-to">Claim link for <b id="cTo">@amara</b></div>
+        <div class="cc-amt" id="cAmt">$50.00</div>
+        <dl class="cc-rows">
+          <div><dt>They receive</dt><dd id="cGet">$50.00</dd></div>
+          <div><dt>DOVI fee, only if claimed</dt><dd id="cFee">$0.50</dd></div>
+          <div><dt>You pay in total</dt><dd id="cTot">$50.50</dd></div>
+          <div><dt>Expires</dt><dd>7 days, you can reclaim any time</dd></div>
+        </dl>
+        <div class="cc-btn">They sign in with X or email to claim</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="surfaces" style="background:var(--white)">
+    <div class="wrap split">
+      <div class="imgframe reveal dark-img"><img src="/brand/dovi-social-20261025.jpg" alt="Two chat bubbles linked through a coin" loading="lazy" width="1100" height="825"></div>
+      <div class="reveal">
+        <span class="kicker">Anywhere you talk</span>
+        <h2 class="head">Pay from the app, the agent, or a reply.</h2>
+        <p class="sub">One money engine behind every surface. Approval always happens on DOVI, never inside a social app.</p>
+        <ul class="feature-list">
+          <li><span class="tick">&#10003;</span><span><b>Money agent <em class="st st-now">Now</em></b>Say what you want in plain words. DOVI shows an exact preview and waits for your approval. Money never depends on a model being online.</span></li>
+          <li><span class="tick">&#10003;</span><span><b>Requests and receipts <em class="st st-now">Now</em></b>Ask a handle for money, follow every payment in one activity feed, and get a live bell and toast the moment something moves.</span></li>
+          <li><span class="tick st-dot-next">&#8250;</span><span><b>Reply on X <em class="st st-next">Next</em></b>Post a command, get a reply with an approval link. You approve on DOVI.</span></li>
+          <li><span class="tick st-dot-next">&#8250;</span><span><b>Send from your AI chat <em class="st st-next">Next</em></b>A small connector for AI assistants with a hard dollar cap and approval above a limit.</span></li>
+          <li><span class="tick st-dot-later">&#8250;</span><span><b>Telegram and pay links <em class="st st-later">Later</em></b>The same actions in a bot, plus links and QR codes to get paid.</span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="roadmap">
+    <div class="wrap">
+      <div class="reveal">
+        <span class="kicker">Roadmap</span>
+        <h2 class="head">Built in the open, in this order.</h2>
+        <p class="sub">We finish one stage before starting the next. Dates move, the order does not.</p>
+      </div>
+      <div class="road">
+        <div class="lane reveal">
+          <div class="lane-h"><span class="st st-now">Now</span><h3>The spine</h3></div>
+          <ul>
+            <li>Send to a handle or email, they claim with one login</li>
+            <li>Expiry and reclaim, nothing is lost if unclaimed</li>
+            <li>Sign in with X to prove a handle</li>
+            <li>Requests, activity feed and live notifications</li>
+            <li>Typed money agent with approval</li>
+            <li>Invite codes for the beta</li>
+          </ul>
+        </div>
+        <div class="lane reveal">
+          <div class="lane-h"><span class="st st-next">Next</span><h3>More ways in and out</h3></div>
+          <ul>
+            <li>Reply on X to send and request</li>
+            <li>Naira value and a naira dollar swap, subject to liquidity</li>
+            <li>One simple savings pot with a goal</li>
+            <li>Send from AI chat with a hard cap</li>
+            <li>Creator fees paid to an X handle</li>
+            <li>Passkey claim, where the wallet supports it</li>
+            <li>Optional private send, see below</li>
+          </ul>
+        </div>
+        <div class="lane reveal">
+          <div class="lane-h"><span class="st st-later">Later</span><h3>Wider reach</h3></div>
+          <ul>
+            <li>Telegram bot</li>
+            <li>Pay links and QR codes</li>
+            <li>More chains, each only after a real mainnet send is proven</li>
+            <li>Bank funding and cash out through a licensed partner</li>
+            <li>Statements, recurring payments, business tools</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block raise" id="private">
+    <div class="wrap split">
+      <div class="reveal">
+        <span class="kicker">Next, optional</span>
+        <h2 class="head">Private send, when you want it.</h2>
+        <p class="sub">Plain claims are public on chain, simple to audit, and show the fee up front. For people who do not want a wallet linked to a balance, we are adding an optional private send. It is off by default and only ships after we test what an outside observer can and cannot see.</p>
+        <ul class="feature-list">
+          <li><span class="tick">&#10003;</span><span><b>Hidden on chain, never claimed as untraceable</b>We will say exactly what is hidden and what is not.</span></li>
+          <li><span class="tick">&#10003;</span><span><b>Separate switch and lower limits</b>It can never slow down or break normal claims.</span></li>
+        </ul>
+      </div>
+      <div class="imgframe reveal dark-img"><img src="/brand/dovi-private-20261025.jpg" alt="A frosted glass shield with a keyhole" loading="lazy" width="1100" height="825"></div>
+    </div>
+  </section>
+
   <section class="secure" id="security">
     <div class="wrap">
       <div class="reveal">
@@ -354,9 +511,26 @@
         <h2 class="head">Custody you can feel, control you can see.</h2>
       </div>
       <div class="secure-grid">
-        <div class="secure-card reveal"><div class="ic">&#129521;</div><h3>Walletless by design</h3><p>Your account is created from a familiar login. There is no seed phrase to lose and no extension to install.</p></div>
-        <div class="secure-card reveal"><div class="ic">&#9995;</div><h3>You approve every move</h3><p>Nothing leaves your account without a review and a confirmation from you, on every chain.</p></div>
-        <div class="secure-card reveal"><div class="ic">&#128273;</div><h3>Keys stay protected</h3><p>Signing happens inside a secure vault. Private keys are never exported into the app.</p></div>
+        <div class="secure-card reveal"><h3>Walletless by design</h3><p>Your account is created from a familiar login. There is no seed phrase to lose and no extension to install.</p></div>
+        <div class="secure-card reveal"><h3>You approve every move</h3><p>Nothing leaves your account without a review and a confirmation from you, on every chain.</p></div>
+        <div class="secure-card reveal"><h3>Keys stay protected</h3><p>Signing happens inside a secure vault. Private keys are never exported into the app.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="faq" style="background:var(--white)">
+    <div class="wrap">
+      <div class="reveal">
+        <span class="kicker">Questions</span>
+        <h2 class="head">What people ask first.</h2>
+      </div>
+      <div class="faq">
+        <details class="reveal"><summary>What if they never claim it?</summary><p>The claim expires after 7 days and the money returns to you in full, with no fee. You can also reclaim it yourself at any time before it is claimed.</p></details>
+        <details class="reveal"><summary>What does it cost?</summary><p>Sending to someone already on DOVI has no DOVI fee. Sending to a new handle or email costs 1 percent, minimum $0.10, paid by you on top, and only if they claim. The review screen shows the exact total before you approve.</p></details>
+        <details class="reveal"><summary>Do I need a crypto wallet?</summary><p>No. You sign in with email, Google or X and DOVI creates the account. There is no seed phrase and nothing to install. The person you pay does not need one either.</p></details>
+        <details class="reveal"><summary>Can DOVI move my money without me?</summary><p>No. Every send needs your approval on DOVI. The agent, X and chat surfaces only prepare an action, they never sign it.</p></details>
+        <details class="reveal"><summary>Is my balance insured?</summary><p>No. Balances are dollar stablecoins on Base, not bank deposits, and they are not insured. The beta has low limits.</p></details>
+        <details class="reveal"><summary>Which chains and currencies?</summary><p>USDC on Base today. Other chains and local currencies appear only after a real small mainnet send is proven.</p></details>
       </div>
     </div>
   </section>
@@ -381,7 +555,7 @@
         </div>
         <div class="foot-links">
           <div class="foot-col"><b>Product</b><a href="/app">Open DOVI</a><a href="#send">Send</a><a href="/help">Help</a></div>
-          <div class="foot-col"><b>Learn</b><a href="#how">How it works</a><a href="#security">Security</a></div>
+          <div class="foot-col"><b>Learn</b><a href="#how">How it works</a><a href="#demo">Try the demo</a><a href="#roadmap">Roadmap</a><a href="#security">Security</a></div>
         </div>
       </div>
       <p class="fineprint">DOVI runs on Base. It is in beta with low limits. Balances are not insured deposits. A fee of 1 percent, minimum $0.10, applies when someone claims a payment. <a href="/terms">Terms</a> and <a href="/privacy">Privacy</a>.</p>
@@ -393,6 +567,27 @@
       es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
     }, { threshold: 0.14 });
     document.querySelectorAll('.reveal').forEach(function (el, i) { el.style.transitionDelay = (i % 3 * 70) + 'ms'; io.observe(el); });
+
+
+    (function () {
+      var h = document.getElementById('dHandle'), a = document.getElementById('dAmt'), err = document.getElementById('dErr');
+      function usd(n) { return '$' + n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+      function render() {
+        var raw = h.value.trim(), to = '', ok = false;
+        if (/^@?[A-Za-z0-9_]{1,15}$/.test(raw)) { to = '@' + raw.replace(/^@/, ''); ok = true; }
+        else if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(raw)) { to = raw; ok = true; }
+        var n = parseFloat(a.value), good = isFinite(n) && n >= 1 && n <= 10000;
+        err.textContent = !ok ? 'Enter an X handle or an email.' : (!good ? 'Enter an amount from 1 to 10000.' : '');
+        if (!ok || !good) return;
+        var fee = Math.max(Math.round(n * 1) / 100, 0.10);
+        document.getElementById('cTo').textContent = to;
+        document.getElementById('cAmt').textContent = usd(n);
+        document.getElementById('cGet').textContent = usd(n);
+        document.getElementById('cFee').textContent = usd(fee);
+        document.getElementById('cTot').textContent = usd(n + fee);
+      }
+      h.addEventListener('input', render); a.addEventListener('input', render);
+    })();
 
     var phone = document.getElementById('phone');
     var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
