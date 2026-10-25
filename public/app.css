@@ -331,3 +331,8 @@ body:has(.shell[data-screen=welcome]) .shell{padding-bottom:40px}
 .item .d{overflow-wrap:anywhere}
 
 .item .amt.neutral{color:var(--muted);font-weight:700}
+
+.shell.claimshell{max-width:520px;padding-top:18px}
+.topbar .in>.chip{justify-self:center}
+.claimhero{aspect-ratio:auto}
+@media(min-width:700px){.claimhero{height:clamp(220px,34vh,300px)}}
