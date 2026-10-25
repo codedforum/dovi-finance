@@ -29,3 +29,15 @@ console.log('check ok');
   const r = spawnSync(process.execPath, [new URL('./build-assets.mjs', import.meta.url).pathname, '--check'], { encoding: 'utf8' });
   if (r.status !== 0) { console.error('generated assets are stale, run node tools/build-assets.mjs\n' + (r.stderr || '')); process.exit(1); }
 }
+
+{
+  const { spawnSync } = await import('node:child_process');
+  const bad = [];
+  for (const dir of ['deploy', 'tools', 'tools/ops']) {
+    for (const f of fs.readdirSync(path.join(root, dir)).filter((x) => /\.(js|cjs)$/.test(x))) {
+      const r = spawnSync(process.execPath, ['--check', path.join(root, dir, f)], { encoding: 'utf8' });
+      if (r.status !== 0) bad.push(dir + '/' + f);
+    }
+  }
+  if (bad.length) { console.error('node --check failed for: ' + bad.join(', ')); process.exit(1); }
+}

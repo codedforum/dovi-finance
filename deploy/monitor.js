@@ -8,7 +8,7 @@ const { DatabaseSync } = require('node:sqlite');
 const problems = [];
 const base = process.env.DOVI_LOCAL || 'http://127.0.0.1:3226';
 
-function get(p) { return new Promise((res) => http.get(base + p, { timeout: 5000 }, (r) => { let d = ''; r.on('data', (c) => (d += c)); r.on('end', () => res({ status: r.statusCode, body: d })); }).on('error', (e) => res({ status: 0, body: String(e.message) })).on('timeout', function () { this.destroy(); }); }
+function get(p) { return new Promise((res) => http.get(base + p, { timeout: 5000 }, (r) => { let d = ''; r.on('data', (c) => (d += c)); r.on('end', () => res({ status: r.statusCode, body: d })); }).on('error', (e) => res({ status: 0, body: String(e.message) })).on('timeout', function () { this.destroy(); })); }
 
 (async () => {
   const h = await get('/healthz');
