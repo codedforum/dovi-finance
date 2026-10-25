@@ -1,7 +1,7 @@
-import { api } from './api.js';
-import * as wallet from './wallet.js';
-import { sheet, busy, errorText, logo } from './ui.js';
-import { esc } from './format.js';
+import { api } from './api.js?v=dev';
+import * as wallet from './wallet.js?v=dev';
+import { sheet, busy, errorText, logo } from './ui.js?v=dev';
+import { esc } from './format.js?v=dev';
 
 export async function signInSheet({ title = 'Sign in to DOVI', lead = 'No wallet to install and no seed phrase. We will make a dollar account for you.', next = '/app' } = {}) {
   const opts = await wallet.authOptions();

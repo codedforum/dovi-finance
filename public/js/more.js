@@ -1,7 +1,7 @@
-import { api } from './api.js';
-import * as wallet from './wallet.js';
-import { esc } from './format.js';
-import { sheet, busy, errorText, toast } from './ui.js';
+import { api } from './api.js?v=dev';
+import * as wallet from './wallet.js?v=dev';
+import { esc } from './format.js?v=dev';
+import { sheet, busy, errorText, toast } from './ui.js?v=dev';
 
 export async function renderMore(root, session) {
   const me = await api('/api/me');

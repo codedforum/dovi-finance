@@ -1,7 +1,7 @@
-import { api } from './api.js';
-import { esc } from './format.js';
-import { renderItem } from './notify.js';
-import { toast, errorText, $, $$ } from './ui.js';
+import { api } from './api.js?v=dev';
+import { esc } from './format.js?v=dev';
+import { renderItem } from './notify.js?v=dev';
+import { toast, errorText, $, $$ } from './ui.js?v=dev';
 
 let group = ''; let before = null; let loading = false;
 const nl = $('#nl'); const moreBtn = $('#more');

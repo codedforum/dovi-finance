@@ -16,9 +16,9 @@
   <title>DOVI. Your handle is your payment address</title>
   <link rel="icon" href="/brand/dovi-app-icon-192.png">
   <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700;800;900&display=swap">
+  <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/fonts.css?v=dev">
   <style>
     :root{
       --ink:#07130f;--ink-2:#0c1c16;--ink-3:#12241c;
@@ -28,8 +28,8 @@
       --line:rgba(7,19,15,.12);--line-2:rgba(255,255,255,.14);
       --muted:#64716b;--muted-d:#9fb0a8;
       --shadow:0 30px 80px rgba(5,25,16,.16);--radius:26px;
-      --display:"Fraunces",Georgia,"Times New Roman",serif;
-      --body:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+      --display:"Fraunces","Fraunces Fallback",Georgia,"Times New Roman",serif;
+      --body:"Inter","Inter Fallback",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
     }
     *{box-sizing:border-box}
     html{scroll-behavior:smooth}
@@ -286,7 +286,7 @@
 <link rel="stylesheet" href="/depth.css?v=dev">
 </head>
 <body>
-  <div class="grain"></div>
+  
 
 
   <header class="hero">
@@ -414,7 +414,7 @@
   <section class="block people" id="people">
     <div class="wrap split">
       <div class="pfig reveal" id="pfig">
-        <img src="/brand/dovi-person-20261025.webp" alt="A person walking out of a glowing doorway, phone in hand" loading="lazy" width="1024" height="1536">
+        <img src="/brand/dovi-person-20261025-1024.webp" srcset="/brand/dovi-person-20261025-480.webp 480w, /brand/dovi-person-20261025-720.webp 720w, /brand/dovi-person-20261025-1024.webp 1024w" sizes="(max-width:860px) 92vw, 420px" alt="A person walking out of a glowing doorway, phone in hand" loading="lazy" decoding="async" width="1024" height="1536">
         <span class="orb o1"></span><span class="orb o2"></span><span class="orb o3"></span><span class="orb o4"></span>
       </div>
       <div class="reveal">
@@ -432,7 +432,7 @@
 
   <section class="block" id="send" style="background:var(--white)">
     <div class="wrap split">
-      <div class="imgframe reveal dark-img"><img src="/brand/dovi-claim-20261025.jpg" alt="A glass envelope with a coin dropping in" loading="lazy" width="1100" height="825"></div>
+      <div class="imgframe reveal dark-img"><img src="/brand/dovi-claim-20261025-800.webp" srcset="/brand/dovi-claim-20261025-480.webp 480w, /brand/dovi-claim-20261025-800.webp 800w" sizes="(max-width:860px) 92vw, 520px" alt="A glass envelope with a coin dropping in" loading="lazy" decoding="async" width="800" height="602"></div>
       <div class="reveal">
         <span class="kicker">Send</span>
         <h2 class="head">Review everything before it moves.</h2>
@@ -476,7 +476,7 @@
 
   <section class="block" id="surfaces" style="background:var(--white)">
     <div class="wrap split">
-      <div class="imgframe reveal dark-img"><img src="/brand/dovi-social-20261025.jpg" alt="Two chat bubbles linked through a coin" loading="lazy" width="1100" height="825"></div>
+      <div class="imgframe reveal dark-img"><img src="/brand/dovi-social-20261025-800.webp" srcset="/brand/dovi-social-20261025-480.webp 480w, /brand/dovi-social-20261025-800.webp 800w" sizes="(max-width:860px) 92vw, 520px" alt="Two chat bubbles linked through a coin" loading="lazy" decoding="async" width="800" height="602"></div>
       <div class="reveal">
         <span class="kicker">Anywhere you talk</span>
         <h2 class="head">Pay from the app, the agent, or a reply.</h2>
@@ -494,7 +494,7 @@
 
   <section class="engine" id="engine" aria-labelledby="engh">
     <div class="enginestage" id="estage">
-      <img src="/brand/dovi-platform-20261025.webp" alt="Glass platforms for the app, agent, X, chat and AI connectors, all feeding one protected core" loading="lazy" width="1659" height="948">
+      <img src="/brand/dovi-platform-20261025-1659.webp" srcset="/brand/dovi-platform-20261025-800.webp 800w, /brand/dovi-platform-20261025-1200.webp 1200w, /brand/dovi-platform-20261025-1659.webp 1659w" sizes="100vw" alt="Glass platforms for the app, agent, X, chat and AI connectors, all feeding one protected core" loading="lazy" decoding="async" width="1659" height="948">
       <span class="pulse"></span><span class="sheen"></span><span class="fxp"></span>
       <div class="engine-copy reveal">
         <span class="kicker" style="color:var(--gold)">One engine</span>
@@ -560,7 +560,7 @@
           <li><span class="tick">&#10003;</span><span><b>Separate switch and lower limits</b>It can never slow down or break normal claims.</span></li>
         </ul>
       </div>
-      <div class="imgframe reveal dark-img"><img src="/brand/dovi-private-20261025.jpg" alt="A frosted glass shield with a keyhole" loading="lazy" width="1100" height="825"></div>
+      <div class="imgframe reveal dark-img"><img src="/brand/dovi-private-20261025-800.webp" srcset="/brand/dovi-private-20261025-480.webp 480w, /brand/dovi-private-20261025-800.webp 800w" sizes="(max-width:860px) 92vw, 520px" alt="A frosted glass shield with a keyhole" loading="lazy" decoding="async" width="800" height="602"></div>
     </div>
   </section>
 
@@ -671,6 +671,12 @@
           pf.querySelectorAll('.orb').forEach(function (o, i) { o.style.transform = 'translateY(' + (k * (20 + i * 14)).toFixed(1) + 'px)'; });
         }, { passive: true });
       }
+    })();
+
+    (function () {
+      if (!('IntersectionObserver' in window)) return;
+      var po = new IntersectionObserver(function (es) { es.forEach(function (e) { e.target.classList.toggle('off', !e.isIntersecting); }); }, { rootMargin: '120px' });
+      ['.enginestage', '.pfig', '.hero'].forEach(function (q) { var el = document.querySelector(q); if (el) po.observe(el); });
     })();
 
     var phone = document.getElementById('phone');

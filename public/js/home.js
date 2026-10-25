@@ -1,9 +1,9 @@
-import { api } from './api.js';
-import * as wallet from './wallet.js';
-import { esc, usd, timeAgo } from './format.js';
-import { sheet, copy, toast, errorText, busy, logo } from './ui.js';
-import { chipsHtml } from './chains.js';
-import { particles, countUp } from './fx.js';
+import { api } from './api.js?v=dev';
+import * as wallet from './wallet.js?v=dev';
+import { esc, usd, timeAgo } from './format.js?v=dev';
+import { sheet, copy, toast, errorText, busy, logo } from './ui.js?v=dev';
+import { chipsHtml } from './chains.js?v=dev';
+import { particles, countUp } from './fx.js?v=dev';
 
 export async function renderHome(root, session, { go }) {
   root.innerHTML = [
@@ -18,7 +18,7 @@ export async function renderHome(root, session, { go }) {
     '<button class="tile t-lilac" data-a="activity" type="button"><span class="ti2" aria-hidden="true">≡</span><b>Activity</b><small>Receipts, claims and returns.</small></button>',
     '<button class="tile t-blue" data-a="agent" type="button"><span class="ti2" aria-hidden="true">✦</span><b>Ask the agent</b><small>Plain words in, exact preview out.</small></button>',
     '</div>',
-    '<section class="coming" aria-labelledby="cmh"><div class="stage" aria-hidden="true"><img src="/brand/dovi-platform-20261025.webp" alt="" width="1659" height="948" decoding="async"><span class="pulse"></span><span class="sheen"></span><span class="fxp"></span></div><div class="cm-body"><h2 id="cmh">Coming to your account</h2><div class="cm-list"><span class="soonpill"><em class="st st-next">Next</em>' + logo('x') + 'Reply on X</span><span class="soonpill"><em class="st st-next">Next</em>' + logo('ngn') + 'Naira value</span><span class="soonpill"><em class="st st-next">Next</em>Savings pot</span><span class="soonpill"><em class="st st-next">Next</em>Send from AI chat</span><span class="soonpill"><em class="st st-next">Next</em>Private send</span><span class="soonpill"><em class="st st-later">Later</em>' + logo('telegram') + 'Telegram</span><span class="soonpill"><em class="st st-later">Later</em>Pay links</span></div></div></section>',
+    '<section class="coming" aria-labelledby="cmh"><div class="stage" aria-hidden="true"><img src="/brand/dovi-platform-20261025-1200.webp" srcset="/brand/dovi-platform-20261025-800.webp 800w, /brand/dovi-platform-20261025-1200.webp 1200w, /brand/dovi-platform-20261025-1659.webp 1659w" sizes="(max-width:860px) 92vw, 640px" alt="" width="1659" height="948" decoding="async" loading="lazy"><span class="pulse"></span><span class="sheen"></span><span class="fxp"></span></div><div class="cm-body"><h2 id="cmh">Coming to your account</h2><div class="cm-list"><span class="soonpill"><em class="st st-next">Next</em>' + logo('x') + 'Reply on X</span><span class="soonpill"><em class="st st-next">Next</em>' + logo('ngn') + 'Naira value</span><span class="soonpill"><em class="st st-next">Next</em>Savings pot</span><span class="soonpill"><em class="st st-next">Next</em>Send from AI chat</span><span class="soonpill"><em class="st st-next">Next</em>Private send</span><span class="soonpill"><em class="st st-later">Later</em>' + logo('telegram') + 'Telegram</span><span class="soonpill"><em class="st st-later">Later</em>Pay links</span></div></div></section>',
     '<div class="chips" id="ch" aria-label="Networks"></div>',
     '<h2 class="sec">Recent <a href="#activity">See all</a></h2><div class="list" id="rc"><div class="skeleton" style="height:60px"></div></div>'
   ].join('');

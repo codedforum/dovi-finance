@@ -1,4 +1,4 @@
-import { api } from './api.js';
+import { api } from './api.js?v=dev';
 
 let sdk = null; let cfg = null; let ready = null; let mock = false;
 
@@ -16,7 +16,7 @@ async function init() {
     const c = await config();
     if (c.mock) { mock = true; return; }
     if (!c.enabled) throw new Error('The wallet is not switched on yet.');
-    await import('./cdp-shim.js');
+    await import('./cdp-shim.js?v=dev');
     sdk = await import(/* @vite-ignore */ c.sdkUrl);
     await sdk.initialize({
       projectId: c.projectId,

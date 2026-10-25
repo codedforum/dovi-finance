@@ -1,4 +1,4 @@
-import { esc } from './format.js';
+import { esc } from './format.js?v=dev';
 
 export function fmtCount(n) {
   if (n == null) return '';

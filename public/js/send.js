@@ -1,9 +1,9 @@
-import { api, idem, until } from './api.js';
-import * as wallet from './wallet.js';
-import { esc, usd, validAmount } from './format.js';
-import { busy, copy, errorText, toast, sheet } from './ui.js';
-import { recipientCard, wireAvatars, avatarHtml } from './people.js';
-import { particles } from './fx.js';
+import { api, idem, until } from './api.js?v=dev';
+import * as wallet from './wallet.js?v=dev';
+import { esc, usd, validAmount } from './format.js?v=dev';
+import { busy, copy, errorText, toast, sheet } from './ui.js?v=dev';
+import { recipientCard, wireAvatars, avatarHtml } from './people.js?v=dev';
+import { particles } from './fx.js?v=dev';
 
 export function microToDecimal(micro) {
   const m = BigInt(micro); const w = m / 1000000n; const f = String(m % 1000000n).padStart(6, '0').replace(/0+$/, '');

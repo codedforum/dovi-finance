@@ -23,3 +23,9 @@ const sol = fs.readFileSync(path.join(root, 'contracts/src/DoviClaim.sol'), 'utf
 if (sol.length) fail('the contract must have no comments, found ' + sol.length);
 if (bad) { console.error(bad + ' problem(s)'); process.exit(1); }
 console.log('check ok');
+
+{
+  const { spawnSync } = await import('node:child_process');
+  const r = spawnSync(process.execPath, [new URL('./build-assets.mjs', import.meta.url).pathname, '--check'], { encoding: 'utf8' });
+  if (r.status !== 0) { console.error('generated assets are stale, run node tools/build-assets.mjs\n' + (r.stderr || '')); process.exit(1); }
+}

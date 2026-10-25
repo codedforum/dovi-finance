@@ -107,7 +107,13 @@ function serveStatic(publicDir, urlPath, req, res, aliases = {}) {
   if (!st.isFile()) return false;
   const ext = path.extname(abs).toLowerCase();
   const versioned = /[?&]v=/.test(req.url || '');
-  res.writeHead(200, { 'content-type': TYPES[ext] || 'application/octet-stream', 'cache-control': versioned ? 'public, max-age=31536000, immutable' : 'no-cache', ...secHeaders() });
+  const rel = abs.slice(publicDir.length);
+  let cache = 'no-cache';
+  if (versioned || rel.startsWith(path.sep + 'fonts' + path.sep) || /-2026\d{4}[-.]/.test(rel)) cache = 'public, max-age=31536000, immutable';
+  else if (rel.startsWith(path.sep + 'brand' + path.sep) || /\.(svg|png|webp|jpg|woff2)$/.test(ext) || ext === '.json') cache = 'public, max-age=86400, stale-while-revalidate=604800';
+  const etag = 'W/"' + st.size.toString(16) + '-' + Math.round(st.mtimeMs).toString(16) + '"';
+  if (cache === 'no-cache' && req.headers && req.headers['if-none-match'] === etag) { res.writeHead(304, { etag, 'cache-control': cache, ...secHeaders() }); res.end(); return true; }
+  res.writeHead(200, { 'content-type': TYPES[ext] || 'application/octet-stream', 'cache-control': cache, 'content-length': st.size, ...(cache === 'no-cache' ? { etag } : {}), ...secHeaders() });
   if (req.method === 'HEAD') { res.end(); return true; }
   fs.createReadStream(abs).pipe(res);
   return true;

@@ -1,9 +1,9 @@
-import { api, until } from './api.js';
-import * as wallet from './wallet.js';
-import { esc, usd, timeAgo, inTime, fmtDateTime } from './format.js';
-import { busy, copy, errorText, toast, sheet } from './ui.js';
-import { recipientCard, wireAvatars } from './people.js';
-import { particles } from './fx.js';
+import { api, until } from './api.js?v=dev';
+import * as wallet from './wallet.js?v=dev';
+import { esc, usd, timeAgo, inTime, fmtDateTime } from './format.js?v=dev';
+import { busy, copy, errorText, toast, sheet } from './ui.js?v=dev';
+import { recipientCard, wireAvatars } from './people.js?v=dev';
+import { particles } from './fx.js?v=dev';
 
 const STATUS = { funded: 'Waiting to be claimed', expired: 'Expired', claimed: 'Claimed', returned: 'Taken back', draft: 'Not sent' };
 const KIND = {

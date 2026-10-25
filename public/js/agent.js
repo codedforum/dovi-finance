@@ -1,7 +1,7 @@
-import { api } from './api.js';
-import { esc, usd } from './format.js';
-import { approve as approveSend, review, previewHtml, successHtml, microToDecimal } from './send.js';
-import { busy, copy, errorText, toast } from './ui.js';
+import { api } from './api.js?v=dev';
+import { esc, usd } from './format.js?v=dev';
+import { approve as approveSend, review, previewHtml, successHtml, microToDecimal } from './send.js?v=dev';
+import { busy, copy, errorText, toast } from './ui.js?v=dev';
 
 export function renderAgent(root, session) {
   root.innerHTML = '<h2 class="sec">Ask DOVI</h2><div class="chat" id="chat" aria-live="polite"><div class="bubble bot">Hi. I can check your balance, show your history, send money to an X handle or an email, and request money. I never move money until you approve it.</div></div><div class="quick"><button class="chip" type="button" data-q="how much do I have">Balance</button><button class="chip" type="button" data-q="show my history">History</button><button class="chip" type="button" data-q="send 5 to @">Send 5 to...</button></div><form class="chat-form" id="cf"><input class="input" id="ci" placeholder="Try: send 5 to @amara" autocomplete="off" aria-label="Message DOVI"><button class="btn mint" type="submit">Send</button></form>';

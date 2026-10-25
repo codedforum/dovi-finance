@@ -41,3 +41,7 @@ h2.sec a{display:inline-flex;align-items:center;min-height:44px;padding:0 6px}
   .sendform button[type=submit]{position:sticky;bottom:calc(92px + env(safe-area-inset-bottom));z-index:3;box-shadow:0 12px 30px rgba(7,19,15,.22)}
 }
 .fineprint a{display:inline-block;padding:10px 6px}
+
+/* paint cost: skip off-screen work */
+.grain{display:none}
+.off,.off *{animation-play-state:paused!important}

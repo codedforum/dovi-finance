@@ -19,7 +19,7 @@ async function inspect(page, name, vp) {
       if (['A', 'BUTTON'].includes(el.tagName) && (r.height < 32 || r.width < 32) && !el.closest('.mobile-bar') && !el.classList.contains('sr') && cs.position !== 'absolute') out.small.push((el.innerText || el.getAttribute('aria-label') || el.className || '').trim().slice(0, 24) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height));
       if (el.tagName === 'IMG' && el.complete && el.naturalWidth === 0) out.broken.push(el.getAttribute('src'));
     });
-    document.querySelectorAll('button,a,input').forEach((el) => { if (!(el.innerText || '').trim() && !el.getAttribute('aria-label') && !el.getAttribute('title') && !el.labels?.length && el.type !== 'hidden' && !el.closest('.sr') && !(el.querySelector && el.querySelector('img[alt]'))) out.noname++; });
+    document.querySelectorAll('button,a,input').forEach((el) => { if (!(el.innerText || el.textContent || '').trim() && !el.getAttribute('aria-label') && !el.getAttribute('title') && !el.labels?.length && el.type !== 'hidden' && !el.closest('.sr') && !(el.querySelector && el.querySelector('img[alt]'))) out.noname++; });
     out.clipped = [...new Set(out.clipped)].slice(0, 6); out.small = [...new Set(out.small)].slice(0, 6); out.broken = [...new Set(out.broken)].slice(0, 4);
     return out;
   });

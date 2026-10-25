@@ -1,10 +1,10 @@
-import { api, until } from './api.js';
-import * as wallet from './wallet.js';
-import { signInSheet } from './signin.js';
-import { esc, usd, inTime, fmtDateTime } from './format.js';
-import { busy, errorText, $ } from './ui.js';
-import { avatarHtml, wireAvatars, recipientCard } from './people.js';
-import { particles, countUp } from './fx.js';
+import { api, until } from './api.js?v=dev';
+import * as wallet from './wallet.js?v=dev';
+import { signInSheet } from './signin.js?v=dev';
+import { esc, usd, inTime, fmtDateTime } from './format.js?v=dev';
+import { busy, errorText, $ } from './ui.js?v=dev';
+import { avatarHtml, wireAvatars, recipientCard } from './people.js?v=dev';
+import { particles, countUp } from './fx.js?v=dev';
 
 const id = (location.pathname.match(/\/claim\/(0x[0-9a-f]{64})/) || location.pathname.match(/\/c\/([2-9a-hj-km-np-zA-HJ-NP-Z]{8})$/) || [])[1];
 let fullId = id;
@@ -14,7 +14,7 @@ const ART = { ready: 'claim', pending: 'claim', claimed: 'claimed', returned: 'r
 const SAFE = '<p class="note" style="text-align:center">DOVI never asks for your password or a seed phrase. Payments are held safely until the right person claims them.</p>';
 
 function art(kind) {
-  return '<div class="claimhero ' + kind + '"><img src="/brand/dovi-' + ART[kind] + '-20261025.jpg" alt="" width="900" height="675" decoding="async"><span class="sheen"></span><span class="fxp"></span></div>';
+  return '<div class="claimhero ' + kind + '"><img src="/brand/dovi-' + ART[kind] + '-20261025-800.webp" srcset="/brand/dovi-' + ART[kind] + '-20261025-480.webp 480w, /brand/dovi-' + ART[kind] + '-20261025-800.webp 800w" sizes="(max-width:560px) 92vw, 520px" alt="" width="800" height="602" decoding="async" fetchpriority="high"><span class="sheen"></span><span class="fxp"></span></div>';
 }
 
 function card(inner, kind = 'ready', burst = 0) {

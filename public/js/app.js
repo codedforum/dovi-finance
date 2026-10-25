@@ -1,13 +1,13 @@
-import { api } from './api.js';
-import * as wallet from './wallet.js';
-import { signInSheet } from './signin.js';
-import { renderHome } from './home.js';
-import { renderSend } from './send.js';
-import { renderActivity } from './activity.js';
-import { renderAgent } from './agent.js';
-import { renderMore } from './more.js';
-import { startNotifications, openPanel } from './notify.js';
-import { $, $$, toast, errorText } from './ui.js';
+import { api } from './api.js?v=dev';
+import * as wallet from './wallet.js?v=dev';
+import { signInSheet } from './signin.js?v=dev';
+import { renderHome } from './home.js?v=dev';
+import { renderSend } from './send.js?v=dev';
+import { renderActivity } from './activity.js?v=dev';
+import { renderAgent } from './agent.js?v=dev';
+import { renderMore } from './more.js?v=dev';
+import { startNotifications, openPanel } from './notify.js?v=dev';
+import { $, $$, toast, errorText } from './ui.js?v=dev';
 
 const SCREENS = { home: renderHome, send: renderSend, activity: renderActivity, agent: renderAgent, more: renderMore };
 const session = { address: null, user: null };
@@ -34,9 +34,10 @@ async function gate() {
   if (who.identity) me = await api('/api/me');
   if (!me) {
     $('#view').dataset.screen = 'welcome';
-    $('#view').innerHTML = '<div class="welcome"><div class="w-art"><img src="/brand/dovi-person-20261025.webp" alt="" width="1024" height="1536" decoding="async"><span class="orb o1"></span><span class="orb o2"></span><span class="orb o3"></span></div><div class="w-copy"><span class="kick">DOVI</span><h1>Your handle is your <em>payment address.</em></h1><p>Send dollars to anyone on X or email. They claim with one login. No seed phrase, and you approve every move.</p><button class="btn mint lg" id="si" type="button">Sign in</button><p class="hint">Live on Base. Balances are not insured deposits.</p></div></div>';
+    $('#view').innerHTML = '<div class="welcome"><div class="w-art"><img src="/brand/dovi-person-20261025-720.webp" srcset="/brand/dovi-person-20261025-480.webp 480w, /brand/dovi-person-20261025-720.webp 720w, /brand/dovi-person-20261025-1024.webp 1024w" sizes="(max-width:860px) 92vw, 420px" alt="" width="1024" height="1536" decoding="async" fetchpriority="high"><span class="orb o1"></span><span class="orb o2"></span><span class="orb o3"></span></div><div class="w-copy"><span class="kick">DOVI</span><h1>Your handle is your <em>payment address.</em></h1><p>Send dollars to anyone on X or email. They claim with one login. No seed phrase, and you approve every move.</p><button class="btn mint lg" id="si" type="button">Sign in</button><p class="hint">Live on Base. Balances are not insured deposits.</p></div></div>';
     $('#si').addEventListener('click', async () => { if (await signInSheet({ next: '/app' })) boot(); });
     if (params.get('autosignin')) $('#si').click();
+    (window.requestIdleCallback || ((f) => setTimeout(f, 1500)))(() => api('/api/public/cdp-config').then((c) => { if (c && c.sdkUrl) { const l = document.createElement('link'); l.rel = 'modulepreload'; l.href = c.sdkUrl; document.head.appendChild(l); } }).catch(() => {}));
     return false;
   }
   return me;
