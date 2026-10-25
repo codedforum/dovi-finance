@@ -1,6 +1,7 @@
 'use strict';
 
-const STEP = 2000;
+const MAX_STEP = 2000;
+const MAX_CALLS = 60;
 
 async function syncEvents(ctx, { startBlock = 0 } = {}) {
   const get = (k) => { const r = ctx.db.prepare('SELECT v FROM kv WHERE k = ?').get(k); return r ? r.v : null; };
@@ -9,9 +10,18 @@ async function syncEvents(ctx, { startBlock = 0 } = {}) {
   let from = get('idx:block') != null ? Number(get('idx:block')) + 1 : Number(startBlock);
   let inserted = 0;
   const ins = ctx.db.prepare('INSERT OR IGNORE INTO chain_events (tx_hash, log_index, kind, claim_id, amount_micro, fee_micro, block_time) VALUES (?, ?, ?, ?, ?, ?, ?)');
-  while (from <= head) {
-    const to = Math.min(head, from + STEP - 1);
-    const events = await ctx.chain.getEvents(BigInt(from), BigInt(to));
+  let step = Number(get('idx:step')) || MAX_STEP;
+  let calls = 0;
+  while (from <= head && calls < MAX_CALLS) {
+    const to = Math.min(head, from + step - 1);
+    let events;
+    try { events = await ctx.chain.getEvents(BigInt(from), BigInt(to)); calls++; }
+    catch (err) {
+      const m = /limited to a (\d+) range|range (?:is )?(?:too large|limited)[^0-9]*(\d+)/i.exec(String(err && (err.details || err.message) || ''));
+      const lim = m ? Number(m[1] || m[2]) : 0;
+      if (lim >= 10 && lim < step) { step = lim; set('idx:step', step); continue; }
+      throw err;
+    }
     ctx.db.exec('BEGIN');
     try {
       for (const e of events) {
