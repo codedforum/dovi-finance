@@ -5,11 +5,11 @@ import { renderHome } from './home.js?v=dev';
 import { renderSend } from './send.js?v=dev';
 import { renderActivity } from './activity.js?v=dev';
 import { renderAgent } from './agent.js?v=dev';
-import { renderMore } from './more.js?v=dev';
+import { renderAccount, openAccountSheet, loadAccount, setTopAvatar } from './account.js?v=dev';
 import { startNotifications, openPanel } from './notify.js?v=dev';
 import { $, $$, toast, errorText } from './ui.js?v=dev';
 
-const SCREENS = { home: renderHome, send: renderSend, activity: renderActivity, agent: renderAgent, more: renderMore };
+const SCREENS = { home: renderHome, send: renderSend, activity: renderActivity, agent: renderAgent, account: renderAccount };
 const session = { address: null, user: null };
 
 function current() { const h = (location.hash || '#home').slice(1); return SCREENS[h] ? h : 'home'; }
@@ -53,6 +53,8 @@ async function boot() {
     if (me.user.address !== session.address) await api('/api/me/address', { method: 'POST', body: { address: session.address } });
   } catch (e) { $('#view').innerHTML = '<div class="empty"><div class="big" aria-hidden="true">!</div><h3>Your wallet is not ready</h3><p>' + errorText(e) + '</p><button class="btn" id="rt" type="button">Try again</button></div>'; $('#rt').addEventListener('click', boot); return; }
   startNotifications($('#bell'));
+  const meBtn = $('#me'); meBtn.hidden = false; meBtn.addEventListener('click', () => openAccountSheet(session, { go }));
+  loadAccount().then(setTopAvatar).catch(() => { meBtn.textContent = '•'; });
   api('/api/public/cdp-config').then((c) => { const n = $('#net'); if (c && c.testnet && n) { n.lastChild.textContent = 'Test network, no real money'; n.classList.add('test'); } }).catch(() => {});
   show();
 }

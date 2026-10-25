@@ -131,6 +131,17 @@ const text = (page) => page.evaluate(() => document.body.innerText);
   await alicePage.screenshot({ path: SHOTS + '/13-detail.png' });
   await alicePage.click('#c'); await sleep(300);
 
+  // 8b account sheet and dashboard
+  await alicePage.goto(BASE + '/app', { waitUntil: 'networkidle2' }); await sleep(900);
+  await alicePage.click('#me'); await sleep(1200);
+  t = await text(alicePage);
+  ok('account sheet shows profile, stats, linked accounts, limits and sign out', /Linked accounts/i.test(t) && /Sent today/i.test(t) && /Sign out/i.test(t) && /Link X/i.test(t));
+  await alicePage.screenshot({ path: SHOTS + '/14-account-sheet.png' });
+  await alicePage.click('#dash'); await sleep(1200);
+  t = await text(alicePage);
+  ok('dashboard page shows stats, limits and wallet', /Linked accounts/i.test(t) && /Limits/i.test(t) && /Wallet/i.test(t) && /DOVI fees paid/i.test(t) && /#account$/.test(alicePage.url()));
+  await alicePage.screenshot({ path: SHOTS + '/15-dashboard.png', fullPage: true });
+
   // 9 agent
   await alicePage.goto(BASE + '/app#agent', { waitUntil: 'networkidle2' }); await sleep(400);
   await alicePage.type('#ci', 'send 3 to @kofi'); await alicePage.keyboard.press('Enter'); await sleep(1500);

@@ -43,6 +43,8 @@ async function inspect(page, name, vp) {
     await page.evaluate(async () => { await fetch('/api/dev/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ identity: 'email:aud@x.com', label: 'Audit' }) }); });
     await page.goto(BASE + '/app', { waitUntil: 'networkidle2' }); await sleep(900); await shot('home', true);
     for (const t of ['send', 'activity', 'agent']) { await page.click('.tab[data-t="' + t + '"]'); await shot(t); }
+    await page.click('#me'); await sleep(1300); await shot('account-sheet'); await page.keyboard.press('Escape'); await sleep(300);
+    await page.goto(BASE + '/app#account', { waitUntil: 'networkidle2' }); await sleep(1200); await shot('dashboard', true);
     await page.click('.tab[data-t="send"]'); await sleep(300);
     await page.type('#to', '@amara'); await sleep(1200); await page.type('#am', '8'); await page.type('#nt', 'for lunch and the long walk home');
     await shot('send-filled');

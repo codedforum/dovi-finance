@@ -74,7 +74,7 @@ body{background:var(--paper)}
 .chip.live .dot{animation:blink 2.4s ease-in-out infinite}
 @keyframes blink{0%,100%{opacity:1}50%{opacity:.35}}
 .shell{max-width:1120px;padding:20px 20px 120px}
-.shell[data-screen]:not([data-screen=home]):not([data-screen=welcome]){max-width:560px}
+.shell[data-screen]:not([data-screen=home]):not([data-screen=welcome]):not([data-screen=account]){max-width:560px}
 .shell>*{animation:enter .5s cubic-bezier(.2,.8,.2,1) both}
 .shell>*:nth-child(2){animation-delay:.06s}.shell>*:nth-child(3){animation-delay:.12s}.shell>*:nth-child(4){animation-delay:.18s}.shell>*:nth-child(5){animation-delay:.24s}.shell>*:nth-child(6){animation-delay:.3s}
 @keyframes enter{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
@@ -336,3 +336,48 @@ body:has(.shell[data-screen=welcome]) .shell{padding-bottom:40px}
 .topbar .in>.chip{justify-self:center}
 .claimhero{aspect-ratio:auto}
 @media(min-width:700px){.claimhero{height:clamp(220px,34vh,300px)}}
+
+/* account */
+.tr{justify-self:end;display:flex;align-items:center;gap:8px}
+.iconbtn.me{padding:0;overflow:visible}
+.iconbtn.me .pfp{box-shadow:0 0 0 2px #fff,0 0 0 3.5px rgba(36,228,125,.6)}
+.pfp.xl{width:84px;height:84px;font-size:28px}
+.ph-card{display:flex;gap:16px;align-items:center;background:var(--ink);color:var(--paper);border-radius:26px;padding:20px;position:relative;overflow:hidden}
+.ph-card:after{content:"";position:absolute;right:-60px;top:-70px;width:220px;height:220px;border-radius:50%;background:radial-gradient(circle,rgba(36,228,125,.35),transparent 65%);pointer-events:none}
+.ph-card>*{position:relative;z-index:1}
+.ph-card .pfp{box-shadow:0 0 0 3px var(--ink),0 0 0 5px var(--green)}
+.ph-b{min-width:0;flex:1}
+.ph-n{font-family:var(--serif);font-size:24px;line-height:1.1;letter-spacing:-.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ph-h{color:#9db0a6;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ph-c{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.ph-c .chip{background:rgba(255,255,255,.1);color:#fff;border-color:rgba(255,255,255,.2)}
+.ph-c .chip.test{background:rgba(255,229,155,.2);color:var(--gold);border-color:rgba(255,229,155,.4)}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:12px 0}
+.stat{border-radius:20px;padding:14px 16px;color:var(--ink);display:flex;flex-direction:column;gap:2px}
+.stat small{font-weight:800;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:rgba(7,19,15,.6)}
+.stat b{font-size:26px;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.stat span{font-size:12.5px;color:rgba(7,19,15,.6)}
+.stat.t-mint{background:#bff3d6}.stat.t-blue{background:var(--blue)}.stat.t-gold{background:var(--gold)}.stat.t-lilac{background:var(--lilac)}
+.meter .mh{display:flex;justify-content:space-between;gap:10px;font-size:14px}
+.meter .mh span{color:var(--muted);font-weight:700}
+.bar{height:10px;border-radius:99px;background:rgba(7,19,15,.08);margin-top:8px;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--green),#5cf0a0);transition:width .6s cubic-bezier(.2,.8,.2,1)}
+.mini{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:18px 2px 8px}
+.llist{padding:4px 14px}
+.lrow{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.lrow:last-child{border-bottom:0}
+.lrow.dim{opacity:.6}
+.lic{flex:none;width:38px;height:38px;border-radius:12px;background:var(--paper);display:grid;place-items:center}
+.lic .lg{width:22px;height:22px}
+.lb{flex:1;min-width:0}
+.lb b{display:block;font-size:15px}
+.lb small{display:block;color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.wal{margin-top:12px}
+.wal .note{display:inline-block;padding:8px 2px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sheet-back.acct .rv>.card{margin-top:12px}
+.dash{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}.dcol{min-width:0}
+.shell[data-screen=account]{max-width:980px}
+@media(max-width:860px){.dash{grid-template-columns:minmax(0,1fr)}.shell[data-screen=account]{max-width:560px}}
+@media(max-width:420px){.ph-card{padding:16px;gap:12px}.pfp.xl{width:68px;height:68px;font-size:22px}.stat b{font-size:22px}}

@@ -99,6 +99,13 @@ function createApp(ctx) {
     user: { id: user.id, name: user.display_name, identities: userIdentities(ctx.db, user.id).map((i) => ({ kind: i.kind, label: i.label || i.provider_id })), address: getAddress(ctx.db, user.id, 'base') },
     unread: notifications.unreadCount(ctx.db, user.id),
   }));
+  authed('GET', '/api/me/summary', async ({ user }) => {
+    const out = require('./me').summary(ctx, user);
+    const x = userIdentities(ctx.db, user.id).find((i) => i.kind === 'x');
+    out.profile = null;
+    if (x) { try { out.profile = (await lookupXHandle(ctx, String(x.label || '').replace(/^@/, ''))).profile; } catch { out.profile = null; } }
+    return out;
+  }, { rl: ['money', 30] });
   authed('POST', '/api/me/address', async ({ user, body }) => {
     ctx.registry.assertLive('base');
     const a = parseAddress(body.address);
