@@ -36,6 +36,11 @@ for (const [page, entry] of Object.entries(PAGES)) {
   outputs.set(f, html);
 }
 
+{
+  const f = path.join(pub, 'index.html'); const html = fs.readFileSync(f, 'utf8');
+  outputs.set(f, html.replace(/\/\*fonts\*\/[\s\S]*?\/\*\/fonts\*\//, () => '/*fonts*/' + minify(fs.readFileSync(path.join(pub, 'fonts.css'), 'utf8')) + '/*/fonts*/'));
+}
+
 let stale = 0;
 for (const [f, content] of outputs) {
   const cur = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
