@@ -34,7 +34,7 @@ async function gate() {
   if (who.identity) me = await api('/api/me');
   if (!me) {
     $('#view').dataset.screen = 'welcome';
-    $('#view').innerHTML = '<div class="welcome"><div class="w-art"><img src="/brand/dovi-person-20261025.webp" alt="" width="1024" height="1536" decoding="async"><span class="orb o1"></span><span class="orb o2"></span><span class="orb o3"></span></div><div class="w-copy"><span class="kick">DOVI</span><h1>Your handle is your payment address.</h1><p>Send dollars to anyone on X or email. They claim with one login. No seed phrase, and you approve every move.</p><button class="btn mint lg" id="si" type="button">Sign in</button><p class="hint">Live on Base. Balances are not insured deposits.</p></div></div>';
+    $('#view').innerHTML = '<div class="welcome"><div class="w-art"><img src="/brand/dovi-person-20261025.webp" alt="" width="1024" height="1536" decoding="async"><span class="orb o1"></span><span class="orb o2"></span><span class="orb o3"></span></div><div class="w-copy"><span class="kick">DOVI</span><h1>Your handle is your <em>payment address.</em></h1><p>Send dollars to anyone on X or email. They claim with one login. No seed phrase, and you approve every move.</p><button class="btn mint lg" id="si" type="button">Sign in</button><p class="hint">Live on Base. Balances are not insured deposits.</p></div></div>';
     $('#si').addEventListener('click', async () => { if (await signInSheet({ next: '/app' })) boot(); });
     if (params.get('autosignin')) $('#si').click();
     return false;
