@@ -296,3 +296,6 @@ body:has(.shell[data-screen=welcome]) .shell{padding-bottom:40px}
 .claim-card .steps{text-align:left;margin-top:10px}
 .claim-card .okmark{margin-top:0}
 @media(prefers-reduced-motion:reduce){.claimhero img,.claimhero .sheen,.claim-card .amt{animation:none!important}}
+
+.hero-card .chip{background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.25)}
+.coming+.chips{margin-top:14px}
