@@ -106,3 +106,16 @@ test('new users get a friendly display name: the X handle, or the part of the em
   assert.equal(loginWithIdentity(ctx, { kind: 'email', providerId: 'Amara.Obi@Mail.com' }).user.display_name, 'amara.obi');
   assert.equal(loginWithIdentity(ctx, { kind: 'google', providerId: 'g12345', label: 'kofi@mail.com' }).user.display_name, 'kofi');
 });
+
+test('resolveRecipient retries a flaky 404 and still reports a real miss', async () => {
+  const ctx = xCtx(); ctx.lookupDelayMs = 0;
+  let n = 0;
+  ctx.fetch = async () => (++n < 3 ? { status: 404, json: async () => ({}) } : { status: 200, json: async () => ({ user: { id: '7', screen_name: 'flaky', protected: false } }) });
+  assert.equal((await resolveRecipient(ctx, '@flaky')).providerId, '7');
+  assert.equal(n, 3);
+  n = 0; ctx.fetch = async () => { n++; return { status: 404, json: async () => ({}) }; };
+  await assert.rejects(resolveRecipient(ctx, '@ghost'), (e) => e.code === 'x_not_found');
+  assert.equal(n, 4);
+  ctx.fetch = async () => ({ status: 429, json: async () => ({}) });
+  await assert.rejects(resolveRecipient(ctx, '@busy'), (e) => e.code === 'x_lookup_failed');
+});

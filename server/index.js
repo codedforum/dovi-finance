@@ -7,7 +7,7 @@ const { makeRegistry } = require('./chains');
 const rows = require('./chains.json');
 const { defaultSessions } = require('./auth/session');
 const { makeAttester } = require('./attester');
-const { makeChainClient } = require('./chain-client');
+const { makeChainClient, makeReader } = require('./chain-client');
 const { makeHub, makeNotifier } = require('./notifications');
 const { createApp } = require('./app');
 const claims = require('./claims');
@@ -25,6 +25,7 @@ function buildCtx(env = process.env) {
     sessions: defaultSessions(), cdpAuth: require('../lib/cdp-auth'), cdpProxy: require('../lib/cdp-proxy').cdpProxy,
     emailOtp: require('../lib/email-otp'), googleAuth: require('../lib/google-auth'), onramp: require('../lib/onramp'),
     chain: cfg.claim.contract ? makeChainClient(cfg) : null,
+    reader: makeReader(cfg),
     attester: null,
   };
   ctx.notify = makeNotifier(db, hub, ctx.now);

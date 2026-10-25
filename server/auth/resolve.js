@@ -5,8 +5,14 @@ const { findUserByIdentity } = require('../identity');
 async function lookupXHandle(ctx, handle) {
   const f = ctx.fetch || fetch;
   let r;
-  try { r = await f('https://api.fxtwitter.com/' + encodeURIComponent(handle), { redirect: 'manual', headers: { 'user-agent': 'dovi/1.0' } }); }
-  catch { throw new IdError('x_lookup_failed', 'Could not look up that X account right now. Try again in a moment.'); }
+  for (let i = 0; i < 4; i++) {
+    try { r = await f('https://api.fxtwitter.com/' + encodeURIComponent(handle), { redirect: 'manual', headers: { 'user-agent': 'dovi/1.0' } }); }
+    catch { throw new IdError('x_lookup_failed', 'Could not look up that X account right now. Try again in a moment.'); }
+    if (r.status === 200) break;
+    if (r.status !== 404 || i === 3) break;
+    await new Promise((res) => setTimeout(res, ctx.lookupDelayMs == null ? 350 : ctx.lookupDelayMs));
+  }
+  if (r.status === 429 || r.status >= 500) throw new IdError('x_lookup_failed', 'Could not look up that X account right now. Try again in a moment.');
   if (r.status !== 200) throw new IdError('x_not_found', 'We could not find an X account called @' + handle + '.');
   const j = await r.json();
   const u = j && j.user;

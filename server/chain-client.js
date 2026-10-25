@@ -48,4 +48,11 @@ function makeChainClient(cfg) {
   };
 }
 
-module.exports = { makeChainClient, ERC20_ABI, abi };
+function makeReader(cfg) {
+  const { createPublicClient, http } = require('viem');
+  const { base } = require('viem/chains');
+  const pc = createPublicClient({ chain: base, transport: http(cfg.base.rpc) });
+  return { async usdcBalance(owner) { return pc.readContract({ address: cfg.base.usdc, abi: ERC20_ABI, functionName: 'balanceOf', args: [owner] }); } };
+}
+
+module.exports = { makeReader, makeChainClient, ERC20_ABI, abi };

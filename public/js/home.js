@@ -28,7 +28,7 @@ export async function renderHome(root, session, { go }) {
   const bal = root.querySelector('#bal');
   async function refreshBalance() {
     try { const b = await api('/api/wallet/balance?address=' + encodeURIComponent(session.address)); session.balanceMicro = b.micro; countUp(bal, Number(b.micro), (v) => usd(Math.round(v / 10000) * 10000)); }
-    catch (e) { bal.textContent = 'Unavailable'; bal.title = errorText(e); }
+    catch (e) { bal.classList.add('err'); bal.innerHTML = 'Balance unavailable <button class="linkbtn" type="button" id="rb">Retry</button>'; bal.title = errorText(e); const rb = bal.querySelector('#rb'); if (rb) rb.addEventListener('click', () => { bal.classList.remove('err'); bal.textContent = '...'; refreshBalance(); }); }
   }
   refreshBalance();
   api('/api/activity?limit=3').then((a) => {

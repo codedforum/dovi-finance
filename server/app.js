@@ -107,7 +107,7 @@ function createApp(ctx) {
   authed('GET', '/api/wallet/balance', async ({ query }) => {
     ctx.registry.assertLive('base');
     const a = parseAddress(query.get('address'));
-    return { chain: 'base', symbol: 'USDC', micro: String(await ctx.chain.usdcBalance(a)) };
+    return { chain: 'base', symbol: 'USDC', micro: String(await (ctx.chain || ctx.reader).usdcBalance(a)) };
   }, { rl: ['money', 60] });
   authed('POST', '/api/onramp/url', async ({ body }) => {
     ctx.registry.assertLive('base');
