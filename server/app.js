@@ -110,6 +110,13 @@ function createApp(ctx) {
     const a = parseAddress(query.get('address'));
     return { chain: 'base', symbol: 'USDC', micro: String(await (ctx.chain || ctx.reader).usdcBalance(a)) };
   }, { rl: ['money', 60] });
+  authed('POST', '/api/faucet/usdc', async ({ body }) => {
+    if (!ctx.cfg.base.testnet) throw new HttpError(404, 'not_found', 'Not found.');
+    const a = parseAddress(body.address);
+    const r = await (ctx.faucet || require('../lib/faucet')).requestTestUsdc(a);
+    if (!r.granted) throw new HttpError(429, 'faucet_limit', 'The test faucet has given this wallet its daily amount. Try again tomorrow, or use the Circle faucet for 20 more.');
+    return { ok: true, usdc: r.granted };
+  }, { rl: ['money', 3] });
   authed('POST', '/api/onramp/url', async ({ body }) => {
     ctx.registry.assertLive('base');
     if (ctx.cfg.base.testnet) return { url: 'https://faucet.circle.com/', faucet: true };

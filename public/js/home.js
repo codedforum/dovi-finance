@@ -45,7 +45,17 @@ export async function renderHome(root, session, { go }) {
     if (k === 'agent') return go('agent');
     if (k === 'request') return requestSheet();
     if (k === 'receive') return receiveSheet(session);
-    if (k === 'add') { try { const r = await busy(a, () => api('/api/onramp/url', { method: 'POST', body: { address: session.address } })); window.open(r.url, '_blank', 'noopener'); if (r.faucet) toast({ title: 'Test USDC', body: 'Paste your address into the Circle faucet, choose Base Sepolia. Copy it from Receive.', ms: 9000 }); } catch (e) { toast({ title: 'Could not open Add money', body: errorText(e), tone: 'bad', icon: '!' }); } }
+    if (k === 'add') {
+      const cfgc = await api('/api/public/cdp-config').catch(() => ({}));
+      if (cfgc.testnet) {
+        const s = sheet('<h2>Get test USDC</h2><p class="hint">This is a test network. The money is not real. The Coinbase faucet gives up to 10 test USDC a day to your wallet.</p><button class="btn block mint" id="gf" type="button" style="margin-top:14px">Get 10 test USDC</button><a class="btn block ghost" style="margin-top:10px" href="https://faucet.circle.com/" target="_blank" rel="noopener">Need more? Circle faucet, 20 USDC</a><div id="gm" class="err" role="alert" hidden></div>', { label: 'Get test USDC' });
+        s.el.querySelector('#gf').addEventListener('click', async (ev) => {
+          const gm = s.el.querySelector('#gm'); gm.hidden = true;
+          try { const r = await busy(ev.currentTarget, () => api('/api/faucet/usdc', { method: 'POST', body: { address: session.address } })); s.close(); toast({ title: r.usdc + ' test USDC on the way', body: 'It arrives in a few seconds.' }); setTimeout(refreshBalance, 6000); }
+          catch (e) { gm.hidden = false; gm.textContent = errorText(e); }
+        });
+        return;
+      } try { const r = await busy(a, () => api('/api/onramp/url', { method: 'POST', body: { address: session.address } })); window.open(r.url, '_blank', 'noopener'); if (r.faucet) toast({ title: 'Test USDC', body: 'Paste your address into the Circle faucet, choose Base Sepolia. Copy it from Receive.', ms: 9000 }); } catch (e) { toast({ title: 'Could not open Add money', body: errorText(e), tone: 'bad', icon: '!' }); } }
   });
 }
 

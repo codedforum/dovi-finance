@@ -261,3 +261,18 @@ test('the agent route returns a preview then an approvable action over HTTP', as
   assert.equal(nope.ok, false);
   await s.close();
 });
+
+test('the test USDC faucet exists only on the test network and reports a spent daily limit', async () => {
+  const main = await boot();
+  const id = 'email:a@x.co'; userFromSession(main.ctx, id);
+  assert.equal((await main.call('POST', '/api/faucet/usdc', { identity: id, body: { address: ADDR.alice } })).status, 404);
+  const tn = await boot();
+  tn.ctx.cfg.base.testnet = true;
+  userFromSession(tn.ctx, id);
+  tn.ctx.faucet = { requestTestUsdc: async () => ({ granted: 10, reason: '' }) };
+  const ok = await tn.call('POST', '/api/faucet/usdc', { identity: id, body: { address: ADDR.alice } });
+  assert.equal(ok.status, 200); assert.equal((await ok.json()).usdc, 10);
+  tn.ctx.faucet = { requestTestUsdc: async () => ({ granted: 0, reason: 'rate limit' }) };
+  assert.equal((await tn.call('POST', '/api/faucet/usdc', { identity: id, body: { address: ADDR.alice } })).status, 429);
+  assert.equal((await tn.call('POST', '/api/faucet/usdc', { body: { address: ADDR.alice } })).status, 401);
+});
