@@ -103,6 +103,11 @@ function view(ctx, row, { includeTxs = false } = {}) {
     totalMicro: (amount + fee).toString(),
     expiry: row.expiry,
     to: row.recipient_label,
+    createdAt: row.created_at,
+    fundedAt: row.funded_at || null,
+    claimedAt: row.claimed_at || null,
+    returnedAt: row.returned_at || null,
+    expiredAt: row.expired_at || null,
     link: claimLink(ctx, row),
     preview: {
       lines: [
@@ -133,7 +138,8 @@ async function confirmFunded(ctx, { claimId, userId, txHash }) {
     audit(ctx.db, { actor: 'system', action: 'claim.fund_mismatch', subject: claimId, data: { on } });
     throw new ClaimError('mismatch', 'The confirmed payment does not match what was prepared.', 409);
   }
-  ctx.db.prepare("UPDATE claims SET status = 'funded', fund_tx = ?, updated_at = ? WHERE id = ?").run(txHash || null, nowMs(ctx), claimId);
+  ctx.db.prepare("UPDATE claims SET status = 'funded', fund_tx = ?, funded_at = ?, updated_at = ? WHERE id = ?").run(txHash || null, nowMs(ctx), nowMs(ctx), claimId);
+  ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, 'claim_funded', claimId, row.recipient_label, row.amount_micro, 'pending', nowMs(ctx));
   recordSpend(ctx.db, userId, BigInt(row.amount_micro), nowMs(ctx));
   audit(ctx.db, { actor: 'user:' + userId, action: 'claim.funded', subject: claimId, data: { txHash } });
   const sender = ctx.db.prepare('SELECT display_name FROM users WHERE id = ?').get(userId);
@@ -155,6 +161,9 @@ function publicView(ctx, claimId) {
     expiry: v.expiry,
     to: v.to,
     kind: row.recipient_kind,
+    sentAt: v.fundedAt,
+    claimedAt: v.claimedAt,
+    returnedAt: v.returnedAt,
     from: (sender && sender.display_name) || 'Someone',
     note: row.note || null,
   };
@@ -191,7 +200,7 @@ async function confirmClaimed(ctx, { claimId, userId, txHash }) {
   if (row.status !== 'funded') throw new ClaimError('bad_state', 'That payment cannot be completed now.');
   const on = await ctx.chain.readClaim(claimId);
   if (on.status !== ON.CLAIMED) throw new ClaimError('not_claimed_yet', 'The claim is not confirmed on Base yet.', 409);
-  ctx.db.prepare("UPDATE claims SET status = 'claimed', claim_tx = ?, claimed_by_user_id = ?, updated_at = ? WHERE id = ?").run(txHash || null, userId, nowMs(ctx), claimId);
+  ctx.db.prepare("UPDATE claims SET status = 'claimed', claim_tx = ?, claimed_by_user_id = ?, claimed_at = ?, updated_at = ? WHERE id = ?").run(txHash || null, userId, nowMs(ctx), nowMs(ctx), claimId);
   audit(ctx.db, { actor: 'user:' + userId, action: 'claim.claimed', subject: claimId, data: { txHash } });
   const amt = BigInt(row.amount_micro);
   ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, 'claim_received', claimId, null, amt.toString(), 'done', nowMs(ctx));
@@ -215,11 +224,28 @@ async function confirmReclaimed(ctx, { claimId, userId, txHash }) {
   if (row.status === 'returned') return view(ctx, row);
   const on = await ctx.chain.readClaim(claimId);
   if (on.status !== ON.RECLAIMED) throw new ClaimError('not_returned_yet', 'The refund is not confirmed on Base yet.', 409);
-  ctx.db.prepare("UPDATE claims SET status = 'returned', reclaim_tx = ?, updated_at = ? WHERE id = ?").run(txHash || null, nowMs(ctx), claimId);
+  ctx.db.prepare("UPDATE claims SET status = 'returned', reclaim_tx = ?, returned_at = ?, updated_at = ? WHERE id = ?").run(txHash || null, nowMs(ctx), nowMs(ctx), claimId);
   audit(ctx.db, { actor: 'user:' + userId, action: 'claim.reclaimed', subject: claimId, data: { txHash } });
   ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, 'claim_returned', claimId, row.recipient_label, row.amount_micro, 'done', nowMs(ctx));
   notify(ctx, userId, { type: 'claim_returned', title: 'Payment returned to you', privateTitle: 'A payment was returned to you', body: 'You got back the full amount. No fee was charged.', amountMicro: row.amount_micro, action: { label: 'View', href: '/app#activity' } });
   return view(ctx, ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(claimId));
+}
+
+function detailFor(ctx, claimId, userId) {
+  const row = load(ctx, claimId);
+  if (row.sender_user_id !== userId && row.claimed_by_user_id !== userId) throw new ClaimError('claim_not_found', 'That payment link is not valid.', 404);
+  const v = view(ctx, row);
+  const mine = row.sender_user_id === userId;
+  return {
+    ...v,
+    role: mine ? 'sender' : 'recipient',
+    kind: row.recipient_kind,
+    note: row.note || null,
+    chargedFeeMicro: row.status === 'claimed' ? row.fee_micro : '0',
+    txs: { send: row.fund_tx || null, claim: row.claim_tx || null, reclaim: row.reclaim_tx || null },
+    explorerTx: ctx.registry.publicView().find((x) => x.id === 'base').explorerTx || '',
+    link: mine && ['funded', 'expired'].includes(v.status) ? v.link : null,
+  };
 }
 
 function listForSender(ctx, userId) {
@@ -238,8 +264,9 @@ function sweep(ctx) {
     notify(ctx, r.sender_user_id, { type: 'claim_expiring', title: 'A payment expires soon', privateTitle: 'A payment expires soon', body: r.recipient_label + ' has not claimed ' + formatUsd(BigInt(r.amount_micro)) + ' yet. You can remind them or take it back.', amountMicro: r.amount_micro, action: { label: 'Review', href: '/app#activity' } });
     expiring++;
   }
-  const done = ctx.db.prepare("UPDATE claims SET status = 'expired', updated_at = ? WHERE status = 'funded' AND expiry < ?").run(nowMs(ctx), t);
+  for (const r of ctx.db.prepare("SELECT * FROM claims WHERE status = 'funded' AND expiry < ?").all(t)) ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(r.sender_user_id, 'claim_expired', r.id, r.recipient_label, r.amount_micro, 'pending', nowMs(ctx));
+  const done = ctx.db.prepare("UPDATE claims SET status = 'expired', expired_at = ?, updated_at = ? WHERE status = 'funded' AND expiry < ?").run(nowMs(ctx), nowMs(ctx), t);
   return { expiring, expired: Number(done.changes) };
 }
 
-module.exports = { ClaimError, createDraft, confirmFunded, publicView, prepareClaim, confirmClaimed, prepareReclaim, confirmReclaimed, listForSender, sweep, effectiveStatus, view, ON };
+module.exports = { detailFor, ClaimError, createDraft, confirmFunded, publicView, prepareClaim, confirmClaimed, prepareReclaim, confirmReclaimed, listForSender, sweep, effectiveStatus, view, ON };

@@ -1,7 +1,7 @@
 import { api, until } from './api.js';
 import * as wallet from './wallet.js';
 import { signInSheet } from './signin.js';
-import { esc, usd, inTime } from './format.js';
+import { esc, usd, inTime, fmtDateTime } from './format.js';
 import { busy, errorText, $ } from './ui.js';
 import { avatarHtml, wireAvatars, recipientCard } from './people.js';
 import { particles, countUp } from './fx.js';
@@ -34,8 +34,8 @@ async function main() {
   const amt = usd(c.amountMicro);
   const who = '<div class="from"><span class="fromrow">' + avatarHtml(null, c.from, 'sm') + '<span>' + esc(c.from) + '</span></span></div>';
   if (c.status === 'pending') return card(who + '<div class="amt">' + esc(amt) + '</div><p>is on the way. This payment is not ready yet, check back in a minute.</p>', 'pending');
-  if (c.status === 'claimed') return card('<h2>Already claimed</h2><div class="amt">' + esc(amt) + '</div><p>This payment was claimed. If that was you, open DOVI to see it.</p><a class="btn mint" href="/app">Open DOVI</a>', 'claimed');
-  if (c.status === 'returned') return card('<h2>Payment returned</h2><p>The sender took this payment back.</p>', 'returned');
+  if (c.status === 'claimed') return card('<h2>Already claimed</h2><div class="amt">' + esc(amt) + '</div><p>This payment was claimed' + (c.claimedAt ? ' on ' + esc(fmtDateTime(c.claimedAt)) : '') + '. If that was you, open DOVI to see it.</p><a class="btn mint" href="/app">Open DOVI</a>', 'claimed');
+  if (c.status === 'returned') return card('<h2>Payment taken back</h2><div class="amt">' + esc(amt) + '</div><p>' + esc(c.from) + ' took this payment back, so it can no longer be claimed.</p><div class="rows facts"><div class="r"><span>Sent by</span><b>' + esc(c.from) + '</b></div><div class="r"><span>Sent</span><b>' + esc(fmtDateTime(c.sentAt)) + '</b></div><div class="r"><span>Taken back</span><b>' + esc(fmtDateTime(c.returnedAt)) + '</b></div></div><a class="btn" href="/">Go to DOVI</a>', 'returned');
   if (c.status === 'expired') return card('<h2>This payment expired</h2><p>It was not claimed in time. The sender can take it back, or send it again.</p>', 'expired');
   const forX = c.kind === 'x';
   card(who + '<div class="sent">sent you</div><div class="amt" id="amt">' + esc(amt) + '</div>' + recipientCard({ profile: c.toProfile, label: c.to, hasAccount: false }, { compact: true }) + '<p class="exp">' + esc(inTime(c.expiry)) + '</p>' + (c.note ? '<p class="cnote">&ldquo;' + esc(c.note) + '&rdquo;</p>' : '') + '<div id="act"><button class="btn block mint lg" id="cl" type="button">Claim ' + esc(amt) + '</button><p class="hint">' + (forX ? 'Sign in as ' + esc(c.to) + ' on X to claim.' : 'Sign in with ' + esc(c.to) + ' to claim.') + '</p></div><div id="m" class="err" role="alert" hidden></div>');

@@ -145,7 +145,7 @@ test('completed claim records activity and notifies both sides, and cannot be cl
   w.ctx.chain.onchainClaim(d.claimId);
   const done = await claims.confirmClaimed(w.ctx, { claimId: d.claimId, userId: w.bob.id, txHash: '0x2' });
   assert.equal(done.status, 'claimed');
-  assert.equal(w.ctx.db.prepare('SELECT COUNT(*) AS n FROM activity').get().n, 2);
+  assert.equal(w.ctx.db.prepare('SELECT COUNT(*) AS n FROM activity').get().n, 3);
   const types = w.ctx.events.map((e) => e.type);
   assert.ok(types.includes('claim_completed') && types.includes('payment_received'));
   await assert.rejects(claims.prepareClaim(w.ctx, { claimId: d.claimId, userId: w.bob.id, recipientAddress: ADDR.bob }), (e) => e.code === 'not_claimable');
@@ -167,7 +167,7 @@ test('public view hides the sender address and the recipient hash', async () => 
   const w = world();
   const d = draft(w);
   const v = claims.publicView(w.ctx, d.claimId);
-  assert.deepEqual(Object.keys(v).sort(), ['amountMicro', 'claimId', 'expiry', 'from', 'kind', 'note', 'status', 'to']);
+  assert.deepEqual(Object.keys(v).sort(), ['amountMicro', 'claimId', 'claimedAt', 'expiry', 'from', 'kind', 'note', 'returnedAt', 'sentAt', 'status', 'to']);
   assert.throws(() => claims.publicView(w.ctx, '0x' + '12'.repeat(32)), (e) => e.code === 'claim_not_found');
   assert.throws(() => claims.publicView(w.ctx, 'nonsense'), (e) => e.code === 'claim_not_found');
 });
@@ -183,4 +183,26 @@ test('sweep warns once before expiry and marks old claims expired', async () => 
   assert.equal(claims.sweep(w.ctx).expiring, 0);
   w.ctx.clock.t = (row.expiry + 10) * 1000;
   assert.equal(claims.sweep(w.ctx).expired, 1);
+});
+
+test('send then take back is fully recorded with times, and only the parties can read the detail', async () => {
+  const w = world();
+  const d = draft(w);
+  fund(w, d);
+  await claims.confirmFunded(w.ctx, { claimId: d.claimId, userId: w.alice.id, txHash: '0xaa' });
+  const kinds = () => w.ctx.db.prepare('SELECT kind FROM activity WHERE user_id = ? ORDER BY id').all(w.alice.id).map((r) => r.kind);
+  assert.deepEqual(kinds(), ['claim_funded']);
+  w.ctx.chain.onchainReclaim(d.claimId);
+  await claims.confirmReclaimed(w.ctx, { claimId: d.claimId, userId: w.alice.id, txHash: '0xbb' });
+  assert.deepEqual(kinds(), ['claim_funded', 'claim_returned']);
+  const det = claims.detailFor(w.ctx, d.claimId, w.alice.id);
+  assert.equal(det.status, 'returned');
+  assert.equal(det.role, 'sender');
+  assert.ok(det.fundedAt > 0 && det.returnedAt >= det.fundedAt);
+  assert.equal(det.chargedFeeMicro, '0');
+  assert.deepEqual(det.txs, { send: '0xaa', claim: null, reclaim: '0xbb' });
+  assert.equal(det.link, null);
+  assert.throws(() => claims.detailFor(w.ctx, d.claimId, w.bob.id), (e) => e.code === 'claim_not_found');
+  const pub = claims.publicView(w.ctx, d.claimId);
+  assert.equal(pub.status, 'returned'); assert.equal(pub.returnedAt, det.returnedAt);
 });

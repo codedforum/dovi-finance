@@ -299,3 +299,35 @@ body:has(.shell[data-screen=welcome]) .shell{padding-bottom:40px}
 
 .hero-card .chip{background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.25)}
 .coming+.chips{margin-top:14px}
+
+/* activity detail, timeline, take back */
+.item.tap{cursor:pointer;transition:transform .15s,box-shadow .15s}
+.item.tap:hover{transform:translateY(-2px);box-shadow:0 10px 26px rgba(5,25,16,.08)}
+.item.tap:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+.btn.danger-solid{background:#b3261e;border-color:#b3261e;color:#fff}
+.btn.danger-solid:hover{background:#9a1f19}
+.status.returned{background:rgba(255,229,155,.7);color:#6b4b00}
+.dh{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-right:36px}
+.tl{list-style:none;margin:14px 0 12px;padding:0}
+.tl li{display:flex;gap:14px;position:relative;padding:0 0 18px}
+.tl li:last-child{padding-bottom:2px}
+.tl li:not(:last-child):after{content:"";position:absolute;left:7px;top:18px;bottom:2px;width:2px;background:var(--line)}
+.tl .dot{flex:none;width:16px;height:16px;border-radius:50%;margin-top:3px;background:var(--green);box-shadow:0 0 0 4px rgba(36,228,125,.2)}
+.tl .ret .dot{background:#e0a100;box-shadow:0 0 0 4px rgba(224,161,0,.2)}
+.tl .wait .dot{background:var(--white);border:2px solid var(--line);box-shadow:none}
+.tl b{display:block;font-size:15px}
+.tl time{display:block;font-size:13px;font-weight:700;color:var(--green-d)}
+.tl .ret time{color:#8a5a00}
+.tl small{display:block;color:var(--muted);font-size:13.5px;line-height:1.4}
+.rv-rows a{color:inherit;text-decoration:none}
+.rv-rows a b{text-decoration:underline;text-decoration-color:rgba(12,111,69,.4)}
+.claim-card .facts{text-align:left;margin:12px 0;background:var(--paper);border-radius:16px;padding:4px 14px}
+@media(max-width:699px){body:has(.sheet-back) .toasts{top:calc(10px + env(safe-area-inset-top));bottom:auto}}
+.sheet-back{overflow:hidden}
+.sheet{overflow-x:hidden}
+.rv.ok .burst{overflow:hidden}
+.list{grid-template-columns:minmax(0,1fr)}
+.item .mid{min-width:0}
+.item .d{overflow-wrap:anywhere}
+
+.item .amt.neutral{color:var(--muted);font-weight:700}

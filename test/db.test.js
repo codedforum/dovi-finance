@@ -7,7 +7,7 @@ const { audit, recentAudit } = require('../server/audit');
 test('migrations apply once and are idempotent', () => {
   const db = openDb(':memory:');
   const n1 = db.prepare('SELECT COUNT(*) AS n FROM schema_version').get().n;
-  assert.equal(n1, 2);
+  assert.equal(n1, 3);
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name);
   for (const t of ['users', 'identities', 'claims', 'notifications', 'audit', 'chain_events', 'limits_usage']) assert.ok(tables.includes(t), t);
 });

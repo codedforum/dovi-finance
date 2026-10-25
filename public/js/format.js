@@ -33,3 +33,11 @@ export function inTime(sec, now = Date.now()) {
 }
 
 export function safeHref(h) { return typeof h === 'string' && h.startsWith('/') && !h.startsWith('//') ? h : '/app'; }
+
+export function fmtDateTime(ms) {
+  if (!ms) return '';
+  const d = new Date(Number(ms)); const now = new Date();
+  const o = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' };
+  if (d.getFullYear() !== now.getFullYear()) o.year = 'numeric';
+  try { return d.toLocaleString(undefined, o); } catch { return d.toISOString().replace('T', ' ').slice(0, 16); }
+}

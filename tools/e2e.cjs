@@ -112,10 +112,24 @@ const text = (page) => page.evaluate(() => document.body.innerText);
   await alicePage.goto(BASE + '/app#activity', { waitUntil: 'networkidle2' }); await sleep(800);
   t = await text(alicePage);
   ok('a waiting payment shows with Take it back', /Waiting to be claimed/.test(t) && /Take it back/.test(t));
-  alicePage.on('dialog', (d) => d.accept());
-  await alicePage.evaluate(() => document.querySelector('[data-reclaim]').click()); await sleep(4500);
+  await alicePage.evaluate(() => document.querySelector('[data-reclaim]').click()); await sleep(900);
   t = await text(alicePage);
-  ok('taking it back returns it and says no fee', /returned|Nothing waiting/i.test(t));
+  ok('take back asks in a styled modal, not a browser dialog', /Take it back\?/.test(t) && /DOVI fee/.test(t) && /Keep waiting/.test(t));
+  await alicePage.screenshot({ path: SHOTS + '/11-takeback-modal.png' });
+  await alicePage.click('#yes'); await sleep(4500);
+  t = await text(alicePage);
+  ok('taking it back shows who, when, how much and no fee', /Taken back/.test(t) && /Taken back by\s+You/.test(t) && /No fee was charged/.test(t) && /\$2\.00/.test(t));
+  await alicePage.screenshot({ path: SHOTS + '/12-takeback-done.png' });
+  await alicePage.click('#done'); await sleep(900);
+  t = await text(alicePage);
+  ok('history records the send and the take back with dates', /Sent to\s+zed@mail\.com/.test(t) && /Taken back from\s+zed@mail\.com/.test(t) && /(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}/.test(t));
+  await alicePage.evaluate(() => { const r = [...document.querySelectorAll('[data-kind="claim_returned"]')][0]; r.click(); }); await sleep(900);
+  t = await text(alicePage);
+  ok('detail shows a timeline with both times and the refund', /Sent/.test(t) && /Taken back/.test(t) && /You got back/.test(t) && /returned in full, no fee/.test(t));
+  const off = await alicePage.evaluate(() => [innerWidth, document.documentElement.scrollWidth, ...[...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > document.documentElement.clientWidth + 1 && !e.closest('.toasts')).slice(0, 8).map((e) => e.tagName + '.' + String(e.className).slice(0, 24) + ':' + Math.round(e.getBoundingClientRect().right))]);
+  console.log('sheet overflow', JSON.stringify(off));
+  await alicePage.screenshot({ path: SHOTS + '/13-detail.png' });
+  await alicePage.click('#c'); await sleep(300);
 
   // 9 agent
   await alicePage.goto(BASE + '/app#agent', { waitUntil: 'networkidle2' }); await sleep(400);

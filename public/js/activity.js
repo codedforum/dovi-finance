@@ -1,39 +1,131 @@
 import { api, until } from './api.js';
 import * as wallet from './wallet.js';
-import { esc, usd, timeAgo, inTime } from './format.js';
-import { busy, copy, errorText, toast } from './ui.js';
+import { esc, usd, timeAgo, inTime, fmtDateTime } from './format.js';
+import { busy, copy, errorText, toast, sheet } from './ui.js';
+import { recipientCard, wireAvatars } from './people.js';
+import { particles } from './fx.js';
 
-const KIND = { claim_sent: ['↗', 'Sent'], claim_received: ['↙', 'Received'], claim_returned: ['↩', 'Returned'], send: ['↗', 'Sent'], receive: ['↙', 'Received'] };
+const STATUS = { funded: 'Waiting to be claimed', expired: 'Expired', claimed: 'Claimed', returned: 'Taken back', draft: 'Not sent' };
+const KIND = {
+  claim_funded: ['↗', 'Sent to', false], claim_sent: ['✓', 'Claimed by', false], claim_expired: ['⏱', 'Expired, sent to', false],
+  claim_returned: ['↩', 'Taken back from', true], claim_received: ['↙', 'Received', true], send: ['↗', 'Sent to', false], receive: ['↙', 'Received', true],
+};
 
-export async function reclaim(claimId) {
+export async function reclaim(claimId, onStep = () => {}) {
+  onStep('prep', 'active', 'Preparing your refund');
   const p = await api('/api/claims/' + claimId + '/prepare-reclaim', { method: 'POST', body: {} });
+  onStep('prep', 'done');
+  onStep('send', 'active', 'Approve in your wallet. Network fees are covered.');
   await wallet.sendCalls([{ to: p.tx.to, data: p.tx.data }]);
-  return until(() => api('/api/claims/' + claimId + '/reclaimed', { method: 'POST', body: {} }), { tries: 40, delay: 2000 });
+  onStep('send', 'done');
+  let n = 0;
+  onStep('confirm', 'active', 'Waiting for the network');
+  const v = await until(() => { n++; if (n > 1) onStep('confirm', 'active', 'Still confirming, check ' + n); return api('/api/claims/' + claimId + '/reclaimed', { method: 'POST', body: {} }); }, { tries: 40, delay: 2000 });
+  onStep('confirm', 'done'); onStep('done', 'done');
+  return v;
 }
 
 function claimRow(c) {
   const open = ['funded', 'expired'].includes(c.status);
-  return '<div class="item" data-claim="' + esc(c.claimId) + '"><div class="ico" aria-hidden="true">✉</div><div class="mid"><div class="t">To ' + esc(c.to) + '</div><div class="d"><span class="status ' + esc(c.status) + '">' + esc({ funded: 'Waiting to be claimed', expired: 'Expired', claimed: 'Claimed', returned: 'Returned', draft: 'Not sent' }[c.status] || c.status) + '</span>' + (c.status === 'funded' ? ' ' + esc(inTime(c.expiry)) : '') + '</div>' + (open ? '<div class="row-acts"><button class="btn sm ghost" data-copy="' + esc(c.link) + '" type="button">Copy link</button><button class="btn sm danger" data-reclaim="' + esc(c.claimId) + '" type="button">Take it back</button></div>' : '') + '</div><div class="amt">' + esc(usd(c.amountMicro)) + '</div></div>';
+  return '<div class="item tap" role="button" tabindex="0" data-claim="' + esc(c.claimId) + '"><div class="ico" aria-hidden="true">✉</div><div class="mid"><div class="t">To ' + esc(c.to) + '</div><div class="d"><span class="status ' + esc(c.status) + '">' + esc(STATUS[c.status] || c.status) + '</span> ' + (c.status === 'funded' ? esc(inTime(c.expiry)) : '') + '</div><div class="d">Sent ' + esc(fmtDateTime(c.fundedAt || c.createdAt)) + '</div>' + (open ? '<div class="row-acts"><button class="btn sm ghost" data-copy="' + esc(c.link) + '" type="button">Copy link</button><button class="btn sm danger" data-reclaim="' + esc(c.claimId) + '" type="button">Take it back</button></div>' : '') + '</div><div class="amt">' + esc(usd(c.amountMicro)) + '</div></div>';
+}
+
+function histRow(x) {
+  const k = KIND[x.kind] || ['•', x.kind, false];
+  const inb = k[2];
+  const neutral = ['claim_sent', 'claim_expired'].includes(x.kind);
+  const who = x.counterparty ? ' ' + esc(x.counterparty) : '';
+  const tail = x.kind === 'claim_returned' ? ', you got it back in full' : '';
+  return '<div class="item tap" role="button" tabindex="0" data-act="' + esc(x.id) + '" data-ref="' + esc(x.ref || '') + '" data-kind="' + esc(x.kind) + '"><div class="ico' + (inb ? ' in' : '') + '" aria-hidden="true">' + esc(k[0]) + '</div><div class="mid"><div class="t">' + esc(k[1]) + who + '</div><div class="d">' + esc(fmtDateTime(x.createdAt)) + ', ' + esc(timeAgo(x.createdAt)) + esc(tail) + '</div></div><div class="amt' + (inb ? ' pos' : '') + '">' + (inb ? '+' : '-') + esc(usd(x.amountMicro).replace('-', '')) + '</div></div>';
+}
+
+const STEPS = [['prep', 'Refund prepared'], ['send', 'Sending your refund'], ['confirm', 'Confirming on the network'], ['done', 'Money back in your account']];
+
+export async function confirmTakeBack(claim, { onDone } = {}) {
+  const prof = claim.kind === 'x' ? await api('/api/recipient/preview', { method: 'POST', body: { to: claim.to } }).catch(() => null) : null;
+  const person = { profile: prof && prof.profile, label: claim.to, hasAccount: !!(prof && prof.hasAccount) };
+  const s = sheet('<div class="rv"></div>', { label: 'Take this payment back', cls: 'rvback' });
+  const body = () => s.el.querySelector('.rv');
+  const ask = () => {
+    body().innerHTML = '<h2>Take it back?</h2>' + recipientCard(person, { compact: true }) + '<div class="rv-amt" aria-label="' + esc(usd(claim.amountMicro)) + '"><span class="cur">$</span><span class="w">' + esc(usd(claim.amountMicro).replace('$', '').split('.')[0]) + '</span><span class="f">.' + esc(usd(claim.amountMicro).split('.')[1] || '00') + '</span></div><div class="card rv-rows"><div class="rows"><div class="r"><span>Sent</span><b>' + esc(fmtDateTime(claim.fundedAt || claim.createdAt)) + '</b></div><div class="r"><span>You get back</span><b>' + esc(usd(claim.amountMicro)) + '</b></div><div class="r"><span>DOVI fee</span><b>$0.00, none charged</b></div></div></div><p class="note">The link stops working right away. If they already opened it, they will see that the payment was taken back.</p><div class="rv-actions"><button class="btn block danger-solid lg" id="yes" type="button">Take it back</button><button class="btn block ghost" id="no" type="button">Keep waiting</button></div>';
+    wireAvatars(body());
+    body().querySelector('#no').addEventListener('click', s.close);
+    body().querySelector('#yes').addEventListener('click', run);
+  };
+  const setStep = (id, state, detail) => { const li = body().querySelector('li[data-s="' + id + '"]'); if (!li) return; li.className = state; const sm = li.querySelector('small'); if (sm) sm.textContent = detail || ''; };
+  async function run() {
+    body().innerHTML = '<h2>Taking it back</h2>' + recipientCard(person, { compact: true }) + '<ol class="steps" aria-live="polite">' + STEPS.map((x) => '<li data-s="' + x[0] + '" class="todo"><span class="si" aria-hidden="true"></span><div><b>' + esc(x[1]) + '</b><small></small></div></li>').join('') + '</ol><div class="rv-foot" id="rf">Keep this window open.</div>';
+    wireAvatars(body()); s.lock(true);
+    let last = 'prep';
+    try {
+      const v = await reclaim(claim.claimId, (id, st, d) => { last = id; setStep(id, st, d); });
+      s.lock(false);
+      const when = fmtDateTime((v && v.returnedAt) || Date.now());
+      body().className = 'rv ok';
+      body().innerHTML = '<div class="burst" id="bu" aria-hidden="true"></div><div class="okmark" aria-hidden="true"><svg viewBox="0 0 52 52" width="64" height="64"><circle cx="26" cy="26" r="24" fill="none" stroke="currentColor" stroke-width="3" class="oc"/><path d="M15 27l8 8 14-16" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" class="op"/></svg></div><h2>Taken back</h2><p class="rv-sub">' + esc(usd(claim.amountMicro)) + ' is back in your account. No fee was charged.</p><div class="card rv-rows"><div class="rows"><div class="r"><span>Sent to</span><b>' + esc(claim.to) + '</b></div><div class="r"><span>Sent</span><b>' + esc(fmtDateTime(claim.fundedAt || claim.createdAt)) + '</b></div><div class="r"><span>Taken back</span><b>' + esc(when) + '</b></div><div class="r"><span>Taken back by</span><b>You</b></div></div></div><button class="btn block ghost" id="done" type="button" style="margin-top:14px">Done</button>';
+      particles(body().querySelector('#bu'), 18);
+      body().querySelector('#done').addEventListener('click', s.close);
+      if (onDone) onDone();
+    } catch (e) {
+      s.lock(false); setStep(last, 'fail', '');
+      const safe = last === 'prep' || last === 'send';
+      const rf = body().querySelector('#rf');
+      rf.innerHTML = '<p class="err" role="alert">' + esc(errorText(e)) + '</p>' + (safe ? '<button class="btn block mint" id="retry" type="button">Try again</button>' : '<p class="note">If your wallet already approved this, the refund may still arrive. Check Activity in a minute.</p>') + '<button class="btn block ghost" id="cl" type="button" style="margin-top:10px">Close</button>';
+      const rt = rf.querySelector('#retry'); if (rt) rt.addEventListener('click', run);
+      rf.querySelector('#cl').addEventListener('click', s.close);
+    }
+  }
+  ask();
+}
+
+function timeline(d) {
+  const ev = [{ t: d.fundedAt || d.createdAt, h: 'Sent', s: 'You sent ' + usd(d.amountMicro) + ' to ' + d.to, tone: 'ok' }];
+  if (d.status === 'claimed') ev.push({ t: d.claimedAt, h: 'Claimed', s: d.to + ' claimed it. DOVI fee ' + usd(d.chargedFeeMicro), tone: 'ok' });
+  else if (d.status === 'returned') ev.push({ t: d.returnedAt, h: 'Taken back', s: (d.role === 'sender' ? 'You' : 'The sender') + ' took it back. ' + usd(d.amountMicro) + ' returned in full, no fee', tone: 'ret' });
+  else if (d.status === 'expired') ev.push({ t: d.expiredAt || d.expiry * 1000, h: 'Expired', s: 'Not claimed in time. You can still take it back.', tone: 'ret' });
+  else ev.push({ t: null, h: 'Waiting', s: 'Not claimed yet, ' + inTime(d.expiry), tone: 'wait' });
+  return '<ol class="tl">' + ev.map((e) => '<li class="' + e.tone + '"><span class="dot" aria-hidden="true"></span><div><b>' + esc(e.h) + '</b>' + (e.t ? '<time>' + esc(fmtDateTime(e.t)) + '</time>' : '') + '<small>' + esc(e.s) + '</small></div></li>').join('') + '</ol>';
+}
+
+async function openDetail(claimId, { reload }) {
+  const s = sheet('<div class="rv"><div class="skeleton" style="height:240px"></div></div>', { label: 'Payment details', cls: 'rvback' });
+  let d;
+  try { d = await api('/api/claims/' + claimId + '/detail'); } catch (e) { s.set('<div class="rv"><h2>Not available</h2><p class="err">' + esc(errorText(e)) + '</p><button class="btn block" id="c" type="button">Close</button></div>'); s.el.querySelector('#c').addEventListener('click', s.close); return; }
+  const prof = d.kind === 'x' ? await api('/api/recipient/preview', { method: 'POST', body: { to: d.to } }).catch(() => null) : null;
+  const person = { profile: prof && prof.profile, label: d.to, hasAccount: !!(prof && prof.hasAccount) };
+  const tx = (h, label) => (h ? '<div class="r"><span>' + esc(label) + '</span>' + (d.explorerTx ? '<a href="' + esc(d.explorerTx + h) + '" target="_blank" rel="noopener"><b>' + esc(h.slice(0, 8) + '…' + h.slice(-6)) + '</b></a>' : '<b>' + esc(h.slice(0, 8) + '…' + h.slice(-6)) + '</b>') + '</div>' : '');
+  const open = ['funded', 'expired'].includes(d.status) && d.role === 'sender';
+  const paid = d.status === 'claimed' ? BigInt(d.amountMicro) + BigInt(d.chargedFeeMicro) : BigInt(d.amountMicro);
+  s.set('<div class="rv"><div class="dh"><h2>Payment</h2><span class="status ' + esc(d.status) + '">' + esc(STATUS[d.status] || d.status) + '</span></div>' + recipientCard(person, { compact: true }) + '<div class="rv-amt" aria-label="' + esc(usd(d.amountMicro)) + '"><span class="cur">$</span><span class="w">' + esc(usd(d.amountMicro).replace('$', '').split('.')[0]) + '</span><span class="f">.' + esc(usd(d.amountMicro).split('.')[1] || '00') + '</span></div>' + (d.note ? '<div class="rv-note">&ldquo;' + esc(d.note) + '&rdquo;</div>' : '') + timeline(d) + '<div class="card rv-rows"><div class="rows"><div class="r"><span>Amount</span><b>' + esc(usd(d.amountMicro)) + '</b></div><div class="r"><span>DOVI fee</span><b>' + (d.status === 'claimed' ? esc(usd(d.chargedFeeMicro)) : '$0.00, not charged') + '</b></div><div class="r total"><span>' + (d.status === 'returned' ? 'You got back' : d.status === 'claimed' ? 'You paid' : 'Held for you') + '</span><b>' + esc(usd(d.status === 'returned' ? d.amountMicro : paid.toString())) + '</b></div>' + tx(d.txs.send, 'Send transaction') + tx(d.txs.claim, 'Claim transaction') + tx(d.txs.reclaim, 'Take back transaction') + '</div></div>' + (open ? '<div class="rv-actions">' + (d.link ? '<button class="btn block ghost" id="cp" type="button">Copy link</button>' : '') + '<button class="btn block danger-solid" id="tb" type="button">Take it back</button></div>' : '') + '<button class="btn block ghost" id="c" type="button" style="margin-top:10px">Close</button></div>');
+  wireAvatars(s.el);
+  s.el.querySelector('#c').addEventListener('click', s.close);
+  const cp = s.el.querySelector('#cp'); if (cp) cp.addEventListener('click', async () => { if (await copy(d.link)) toast({ title: 'Link copied', ms: 2000 }); });
+  const tb = s.el.querySelector('#tb'); if (tb) tb.addEventListener('click', () => { s.close(); confirmTakeBack(d, { onDone: reload }); });
 }
 
 export async function renderActivity(root) {
   root.innerHTML = '<h2 class="sec">Waiting to be claimed</h2><div class="list" id="cl"><div class="skeleton" style="height:70px"></div></div><h2 class="sec">History</h2><div class="list" id="al"><div class="skeleton" style="height:60px"></div><div class="skeleton" style="height:60px"></div></div>';
   const cl = root.querySelector('#cl'); const al = root.querySelector('#al');
+  let claims = [];
   async function load() {
     try {
-      const [c, a] = await Promise.all([api('/api/claims'), api('/api/activity?limit=30')]);
+      const [c, a] = await Promise.all([api('/api/claims'), api('/api/activity?limit=50')]);
+      claims = c.claims;
       const waiting = c.claims.filter((x) => ['funded', 'expired'].includes(x.status));
       cl.innerHTML = waiting.length ? waiting.map(claimRow).join('') : '<div class="empty"><div class="big" aria-hidden="true">✉</div><h3>Nothing waiting</h3><p>Payments you send to someone new show up here until they claim them.</p></div>';
-      al.innerHTML = a.activity.length ? a.activity.map((x) => { const k = KIND[x.kind] || ['•', x.kind]; const inb = ['claim_received', 'receive', 'claim_returned'].includes(x.kind); return '<div class="item"><div class="ico' + (inb ? ' in' : '') + '" aria-hidden="true">' + esc(k[0]) + '</div><div class="mid"><div class="t">' + esc(k[1]) + (x.counterparty && x.kind !== 'claim_returned' ? ' to ' + esc(x.counterparty) : '') + '</div><div class="d">' + esc(timeAgo(x.createdAt)) + '</div></div><div class="amt' + (inb ? ' pos' : '') + '">' + (inb ? '+' : '-') + esc(usd(x.amountMicro).replace('-', '')) + '</div></div>'; }).join('') : '<div class="empty"><div class="big" aria-hidden="true">🕘</div><h3>No activity yet</h3><p>Send your first dollars to see them here.</p></div>';
+      al.innerHTML = a.activity.length ? a.activity.map(histRow).join('') : '<div class="empty"><div class="big" aria-hidden="true">🕘</div><h3>No activity yet</h3><p>Send your first dollars to see them here.</p></div>';
     } catch (e) { cl.innerHTML = '<p class="err">' + esc(errorText(e)) + '</p>'; al.innerHTML = ''; }
   }
-  root.addEventListener('click', async (ev) => {
-    const cp = ev.target.closest('[data-copy]'); if (cp) { if (await copy(cp.dataset.copy)) toast({ title: 'Link copied', ms: 2000 }); return; }
+  const act = (ev) => {
+    const cp = ev.target.closest('[data-copy]'); if (cp) { copy(cp.dataset.copy).then((ok) => { if (ok) toast({ title: 'Link copied', ms: 2000 }); }); return; }
     const rc = ev.target.closest('[data-reclaim]');
-    if (rc && window.confirm('Take this payment back? You will get the full amount and pay no fee.')) {
-      try { await busy(rc, () => reclaim(rc.dataset.reclaim)); toast({ title: 'Payment returned to you', body: 'No fee was charged.' }); load(); } catch (e) { toast({ title: 'Could not take it back', body: errorText(e), tone: 'bad', icon: '!' }); }
-    }
-  });
+    if (rc) { const c = claims.find((x) => x.claimId === rc.dataset.reclaim); if (c) confirmTakeBack(c, { onDone: load }); return; }
+    const row = ev.target.closest('[data-claim],[data-act]'); if (!row) return;
+    const id = row.dataset.claim || (/^0x[0-9a-f]{64}$/.test(row.dataset.ref) && !['send', 'receive'].includes(row.dataset.kind) ? row.dataset.ref : null);
+    if (id) openDetail(id, { reload: load });
+  };
+  root.addEventListener('click', act);
+  root.addEventListener('keydown', (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('.item.tap')) { ev.preventDefault(); act(ev); } });
   document.addEventListener('dovi:notification', load);
   await load();
 }
