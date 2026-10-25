@@ -174,3 +174,10 @@ h2.sec{margin:34px 2px 14px}
 @media(prefers-reduced-motion:reduce){.stage img,.pulse,.sheen,.pt,.w-art img,.orb,.hero-card:after,.agent-card:before{animation:none!important}.shell>*{animation:none}}
 body:has(.shell[data-screen=welcome]) .tabbar{display:none}
 body:has(.shell[data-screen=welcome]) .shell{padding-bottom:40px}
+
+.lg{width:1.15em;height:1.15em;flex:none;vertical-align:-.2em;display:inline-block}
+.chip .lg{width:15px;height:15px;vertical-align:middle}
+.chip.sm .lg{width:12px;height:12px}
+.hero-card .sub .lg{width:14px;height:14px;vertical-align:-3px}
+.soonpill .lg{width:16px;height:16px}
+#xbtn{gap:10px}

@@ -69,3 +69,5 @@ export async function copy(text) {
 }
 
 export function errorText(e) { return e && e.message ? e.message : 'Something went wrong. Please try again.'; }
+
+export function logo(name, cls = 'lg') { return '<svg class="' + cls + '" width="16" height="16" aria-hidden="true"><use href="/brand/logos.svg#lg-' + name + '"/></svg>'; }

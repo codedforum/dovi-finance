@@ -1,6 +1,6 @@
 import { api } from './api.js';
 import * as wallet from './wallet.js';
-import { sheet, busy, errorText } from './ui.js';
+import { sheet, busy, errorText, logo } from './ui.js';
 import { esc } from './format.js';
 
 export async function signInSheet({ title = 'Sign in to DOVI', lead = 'No wallet to install and no seed phrase. We will make a dollar account for you.', next = '/app' } = {}) {
@@ -11,7 +11,7 @@ export async function signInSheet({ title = 'Sign in to DOVI', lead = 'No wallet
     const so = s.el.querySelector('#so'); const msg = s.el.querySelector('#msg');
     const fail = (e) => { msg.hidden = false; msg.textContent = errorText(e); };
     const ok = () => { done = true; s.close(); resolve(true); };
-    if (opts.x) so.insertAdjacentHTML('beforeend', '<a class="btn block" id="xbtn" href="/api/auth/x/start?return=' + encodeURIComponent(next) + '">Continue with X</a>');
+    if (opts.x) so.insertAdjacentHTML('beforeend', '<a class="btn block" id="xbtn" href="/api/auth/x/start?return=' + encodeURIComponent(next) + '">' + logo('xmark') + ' Continue with X</a>');
     so.insertAdjacentHTML('beforeend', '<div id="g"></div>');
     if (opts.google) wallet.googleButton(so.querySelector('#g'), (e) => (e ? fail(e) : ok())).catch(fail);
     so.insertAdjacentHTML('beforeend', '<div class="divider">or use your email</div><form id="ef" novalidate><label class="field" for="em">Email</label><input class="input" id="em" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required><button class="btn block mint" type="submit" style="margin-top:12px">Send me a code</button></form>');
