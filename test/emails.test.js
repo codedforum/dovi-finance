@@ -49,7 +49,7 @@ test('funding a claim to an email sends the invite exactly once to that mailbox,
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(sent.length, 1);
   assert.equal(sent[0].to, 'zed@mail.com');
-  assert.ok(sent[0].html.includes('/claim/' + d.claimId));
+  assert.ok(sent[0].html.includes(d.link));
 
   const ctx2 = makeCtx();
   ctx2.mailer = { send: async () => { throw new Error('smtp down'); } };

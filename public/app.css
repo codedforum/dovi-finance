@@ -222,3 +222,77 @@ body:has(.shell[data-screen=welcome]) .shell{padding-bottom:40px}
 .linkbtn{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);color:var(--paper);border-radius:99px;padding:6px 14px;font-weight:800;font-size:13px;cursor:pointer;min-height:36px}
 
 .chip.test{background:rgba(255,229,155,.6);border-color:rgba(138,90,0,.35);color:#6b4b00}
+
+/* people, review modal, progress */
+.pfp{position:relative;display:inline-grid;place-items:center;flex:none;border-radius:50%;overflow:hidden;background:linear-gradient(145deg,#bff3d6,#ded5ff);color:var(--ink);font-weight:800;box-shadow:0 0 0 3px #fff,0 0 0 5px rgba(36,228,125,.55),0 10px 24px rgba(5,25,16,.18)}
+.pfp.sm{width:36px;height:36px;font-size:13px;box-shadow:0 0 0 2px #fff,0 0 0 3.5px rgba(36,228,125,.55)}
+.pfp.md{width:48px;height:48px;font-size:16px}
+.pfp.lg{width:68px;height:68px;font-size:22px}
+.pfp .ph{display:grid;place-items:center;width:100%;height:100%}
+.pfp img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .35s}
+.pfp img.ok{opacity:1}
+.rcard{display:flex;align-items:center;gap:14px;background:var(--white);border:1px solid var(--line);border-radius:22px;padding:14px 16px;margin:14px 0 4px}
+.rcard.compact{padding:8px 12px;border-radius:16px;margin:10px 0 0;gap:10px}
+.rc-b{flex:1;min-width:0}
+.rc-n{font-weight:800;font-size:17px;display:flex;align-items:center;gap:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:-.01em}
+.rcard.compact .rc-n{font-size:14.5px}
+.rc-h{color:var(--muted);font-size:14px}
+.rc-m{color:var(--muted);font-size:13px;margin-top:2px}
+.rc-m b{color:var(--ink)}
+.rc-bio{margin:8px 4px 0;color:#3d4a44;font-size:14px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.vbadge{flex:none}
+.rp{min-height:0}
+.rv h2{font-family:var(--serif);font-size:28px;margin:0 0 2px;letter-spacing:-.02em}
+.rv-amt{display:flex;align-items:flex-start;justify-content:center;gap:2px;margin:22px 0 2px;font-weight:800;letter-spacing:-.045em;font-variant-numeric:tabular-nums;line-height:1}
+.rv-amt .cur{font-size:30px;margin-top:8px;color:var(--green-d)}
+.rv-amt .w{font-size:68px;text-shadow:0 1px 0 #d8f7e6,0 2px 0 #9fe3bf,0 3px 0 #5fc690,0 4px 0 #2a9e68,0 5px 0 #0c6f45,0 12px 16px rgba(5,25,16,.28)}
+.rv-amt .f{font-size:34px;margin-top:28px;color:var(--muted)}
+.rv-sub{text-align:center;color:var(--muted);font-weight:700;font-size:14px;margin-bottom:14px}
+.rv-note{text-align:center;background:rgba(255,229,155,.55);border-radius:14px;padding:9px 14px;font-size:14px;margin:0 0 14px;overflow-wrap:anywhere}
+.rv-rows{padding:6px 16px}
+.rv-actions{display:grid;gap:10px;margin-top:16px}
+.rv .btn.lg{min-height:56px;font-size:17px}
+.steps{list-style:none;margin:18px 0 0;padding:0;display:grid;gap:4px}
+.steps li{display:flex;gap:14px;align-items:flex-start;padding:10px 4px;position:relative;opacity:.45;transition:opacity .3s}
+.steps li:not(:last-child):after{content:"";position:absolute;left:15px;top:38px;bottom:-6px;width:2px;background:var(--line)}
+.steps li.active,.steps li.done,.steps li.fail{opacity:1}
+.steps .si{flex:none;width:32px;height:32px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;background:var(--white);font-size:15px;font-weight:900;transition:all .3s}
+.steps li.active .si{border-color:var(--green);border-right-color:transparent;animation:spin .8s linear infinite}
+.steps li.done .si{background:var(--green);border-color:var(--green);color:var(--ink);animation:pop .4s cubic-bezier(.2,1.6,.4,1)}
+.steps li.done .si:before{content:"\2713"}
+.steps li.fail .si{background:#fde7e5;border-color:var(--red);color:var(--red)}
+.steps li.fail .si:before{content:"!"}
+.steps li.done:not(:last-child):after{background:var(--green)}
+.steps b{display:block;font-size:15.5px;line-height:32px}
+.steps small{display:block;color:var(--muted);font-size:13px;margin-top:-4px}
+@keyframes pop{0%{transform:scale(.6)}100%{transform:scale(1)}}
+.rv-foot{margin-top:14px;font-size:13px;color:var(--muted);text-align:center}
+.rv-foot .err{text-align:left}
+.rv.ok{text-align:center;position:relative}
+.rv.ok .burst{position:absolute;left:0;right:0;top:0;height:200px;overflow:visible;pointer-events:none}
+.okmark{width:76px;height:76px;margin:6px auto 8px;border-radius:50%;display:grid;place-items:center;background:rgba(36,228,125,.18);color:var(--green-d);animation:pop .5s cubic-bezier(.2,1.6,.4,1)}
+.okmark .oc{stroke-dasharray:152;stroke-dashoffset:152;animation:draw .6s .1s ease forwards}
+.okmark .op{stroke-dasharray:40;stroke-dashoffset:40;animation:draw .4s .55s ease forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+.sheet-back.locked .x{display:none}
+.sheet-back.rvback .sheet{max-width:460px}
+@media(max-width:420px){.rv-amt .w{font-size:58px}}
+
+/* claim page */
+.claimhero{position:relative;overflow:hidden;border-radius:30px;background:var(--ink);height:clamp(190px,32vh,300px);margin-bottom:14px;box-shadow:var(--shadow)}
+.claimhero img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;animation:kb 22s ease-in-out infinite alternate,floaty2 6s ease-in-out infinite}
+.claimhero.pending img{filter:saturate(.6) brightness(.8)}
+.claimhero.expired img,.claimhero.returned img{animation:kb 30s ease-in-out infinite alternate}
+.claimhero .sheen{position:absolute;inset:0;background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.14) 50%,transparent 65%);background-size:250% 100%;mix-blend-mode:screen;animation:sheen 7s ease-in-out infinite}
+.claimhero .fxp{position:absolute;inset:0;pointer-events:none}
+@keyframes floaty2{0%,100%{translate:0 0}50%{translate:0 -6px}}
+.claim-card .fromrow{display:inline-flex;align-items:center;gap:10px;font-weight:800;font-size:17px}
+.claim-card .sent{color:var(--muted);font-weight:700;margin-top:2px}
+.claim-card .amt{font-size:clamp(52px,16vw,76px);font-family:var(--font);font-weight:800;letter-spacing:-.045em;font-variant-numeric:tabular-nums;margin:2px 0 6px;animation:pop .6s cubic-bezier(.2,1.4,.4,1)}
+.claim-card .rcard{text-align:left;margin:10px 0}
+.claim-card .exp{color:var(--muted);font-size:14px;font-weight:700;margin:6px 0}
+.claim-card .cnote{background:rgba(255,229,155,.55);border-radius:14px;padding:9px 14px;margin:8px 0;overflow-wrap:anywhere}
+.claim-card .btn.lg{min-height:58px;font-size:18px;margin-top:8px}
+.claim-card .steps{text-align:left;margin-top:10px}
+.claim-card .okmark{margin-top:0}
+@media(prefers-reduced-motion:reduce){.claimhero img,.claimhero .sheen,.claim-card .amt{animation:none!important}}

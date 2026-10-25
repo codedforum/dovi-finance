@@ -4,7 +4,7 @@ const { HttpError, makeRouter, json, readJson, clientIp, makeLimiter, originOk, 
 const { sessionIdentity, cookieFor, clearCookie, COOKIE } = require('./auth/session');
 const { loginWithIdentity, userFromSession } = require('./auth/login');
 const { startXLogin, finishXLogin, XLoginError } = require('./auth/xlogin');
-const { resolveRecipient } = require('./auth/resolve');
+const { resolveRecipient, lookupXHandle } = require('./auth/resolve');
 const { parseUsd, MoneyError } = require('./money');
 const { IdError, parseAddress } = require('./ids');
 const { ChainNotLive } = require('./chains');
@@ -129,13 +129,21 @@ function createApp(ctx) {
     const r = await resolveRecipient(ctx, body.to);
     return { kind: r.kind, label: r.label, hasAccount: !!r.existingUserId };
   }, { rl: ['money', 40] });
+  authed('POST', '/api/recipient/preview', async ({ body }) => {
+    const r = await resolveRecipient(ctx, body.to);
+    return { kind: r.kind, label: r.label, hasAccount: !!r.existingUserId, profile: r.profile || null };
+  }, { rl: ['money', 40] });
   authed('POST', '/api/claims/draft', async ({ user, body }) => {
     const amount = parseUsd(body.amount);
     const r = await resolveRecipient(ctx, body.to);
     return claims.createDraft(ctx, { userId: user.id, senderAddress: body.address, kind: r.kind, providerId: r.providerId, label: r.label, amountMicro: amount, idempotencyKey: body.idempotencyKey ? String(body.idempotencyKey).slice(0, 80) : null, note: body.note });
   }, { rl: ['money', 30] });
   authed('POST', '/api/claims/:id/funded', async ({ user, params, body }) => claims.confirmFunded(ctx, { claimId: params.id, userId: user.id, txHash: body.txHash }), { rl: ['money', 60] });
-  pub('GET', '/api/claims/:id', async ({ params }) => claims.publicView(ctx, params.id), { rl: ['public', 120] });
+  pub('GET', '/api/claims/:id', async ({ params }) => {
+    const v = claims.publicView(ctx, params.id);
+    if (v.kind === 'x') { try { const h = String(v.to || '').replace(/^@/, ''); v.toProfile = (await lookupXHandle(ctx, h)).profile; } catch { v.toProfile = null; } }
+    return v;
+  }, { rl: ['public', 120] });
   authed('POST', '/api/claims/:id/prepare-claim', async ({ user, params, body }) => claims.prepareClaim(ctx, { claimId: params.id, userId: user.id, recipientAddress: body.address }), { rl: ['money', 20] });
   authed('POST', '/api/claims/:id/claimed', async ({ user, params, body }) => claims.confirmClaimed(ctx, { claimId: params.id, userId: user.id, txHash: body.txHash }), { rl: ['money', 60] });
   authed('POST', '/api/claims/:id/prepare-reclaim', async ({ user, params }) => claims.prepareReclaim(ctx, { claimId: params.id, userId: user.id }), { rl: ['money', 20] });
@@ -206,7 +214,7 @@ function createApp(ctx) {
         if (out && out.__cookie) { h['set-cookie'] = out.__cookie; delete out.__cookie; }
         return json(res, 200, out, h);
       }
-      const claimPage = /^\/claim\/(0x[0-9a-f]{64})$/.exec(pathname);
+      const claimPage = /^\/(?:claim\/0x[0-9a-f]{64}|c\/[2-9a-hj-km-np-zA-HJ-NP-Z]{8})$/.exec(pathname);
       if (claimPage && (req.method === 'GET' || req.method === 'HEAD')) { if (serveStatic(ctx.cfg.publicDir, '/claim.html', req, res)) return; }
       if ((req.method === 'GET' || req.method === 'HEAD') && serveStatic(ctx.cfg.publicDir, pathname, req, res, PAGES)) return;
       if (pathname.startsWith('/api/')) return json(res, 404, { error: 'not_found', message: 'Not found.' });

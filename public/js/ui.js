@@ -4,16 +4,18 @@ export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 let lastFocus = null;
-export function sheet(html, { onClose, label = 'Dialog' } = {}) {
+export function sheet(html, { onClose, label = 'Dialog', cls = '' } = {}) {
   lastFocus = document.activeElement;
+  let locked = false;
   const back = document.createElement('div');
-  back.className = 'sheet-back';
+  back.className = 'sheet-back' + (cls ? ' ' + cls : '');
   back.innerHTML = '<div class="sheet" role="dialog" aria-modal="true" aria-label="' + esc(label) + '" tabindex="-1"><button class="x" type="button" aria-label="Close">&times;</button><div class="sb"></div></div>';
   const body = $('.sb', back);
   body.innerHTML = html;
+  const tryClose = () => { if (!locked) close(); };
   const close = () => { back.remove(); document.removeEventListener('keydown', onKey); if (lastFocus && lastFocus.focus) lastFocus.focus(); if (onClose) onClose(); };
   const onKey = (e) => {
-    if (e.key === 'Escape') close();
+    if (e.key === 'Escape') tryClose();
     if (e.key === 'Tab') {
       const f = $$('button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])', back).filter((x) => !x.disabled && x.offsetParent !== null);
       if (!f.length) return;
@@ -23,12 +25,12 @@ export function sheet(html, { onClose, label = 'Dialog' } = {}) {
     }
   };
   document.addEventListener('keydown', onKey);
-  $('.x', back).addEventListener('click', close);
-  back.addEventListener('click', (e) => { if (e.target === back) close(); });
+  $('.x', back).addEventListener('click', tryClose);
+  back.addEventListener('click', (e) => { if (e.target === back) tryClose(); });
   document.body.appendChild(back);
   const first = $('input,button:not(.x)', body);
   setTimeout(() => (first || $('.sheet', back)).focus(), 30);
-  return { el: body, close, set: (h) => { body.innerHTML = h; } };
+  return { el: body, close, set: (h) => { body.innerHTML = h; }, lock: (v) => { locked = !!v; back.classList.toggle('locked', locked); } };
 }
 
 let toastRoot = null;

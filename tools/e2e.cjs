@@ -62,9 +62,10 @@ const text = (page) => page.evaluate(() => document.body.innerText);
   await alicePage.screenshot({ path: SHOTS + '/03-review-mobile.png' });
   await alicePage.click('#go'); await sleep(4500);
   t = await text(alicePage);
-  ok('send ends on a claim link screen', /Ready to claim/.test(t) && /\/claim\/0x/.test(t));
+  ok('send ends on a claim link screen', /Ready to claim/.test(t) && /\/c\/[2-9a-hj-km-np-zA-HJ-NP-Z]{8}/.test(t));
   const link = await alicePage.evaluate(() => (document.querySelector('#lk') || {}).textContent);
   await alicePage.screenshot({ path: SHOTS + '/04-success-mobile.png' });
+  await alicePage.click('#done'); await sleep(400);
 
   // 4 recipient claims on a separate browser context
   const bobPage = await newPage(browser, M);
@@ -75,7 +76,7 @@ const text = (page) => page.evaluate(() => document.body.innerText);
   await bobPage.screenshot({ path: SHOTS + '/05-claim-page.png' });
   await bobPage.click('#cl'); await sleep(5000);
   t = await text(bobPage);
-  ok('recipient claims and sees the success state', /You got \$5\.00/.test(t));
+  ok('recipient claims and sees the success state', /You got\s+\$5\.00/.test(t));
   await bobPage.screenshot({ path: SHOTS + '/06-claimed.png' });
 
   // 5 sender is notified live and the bell badge shows

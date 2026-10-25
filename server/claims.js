@@ -24,6 +24,7 @@ function effectiveStatus(row, ctx) {
 }
 
 function load(ctx, claimId) {
+  if (/^[2-9a-hj-km-np-zA-HJ-NP-Z]{8}$/.test(String(claimId))) { const bs = ctx.db.prepare('SELECT * FROM claims WHERE short = ?').get(String(claimId)); if (bs) return bs; }
   if (!/^0x[0-9a-f]{64}$/.test(String(claimId))) throw new ClaimError('claim_not_found', 'That payment link is not valid.', 404);
   const row = ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(claimId);
   if (!row) throw new ClaimError('claim_not_found', 'That payment link is not valid.', 404);
@@ -32,7 +33,16 @@ function load(ctx, claimId) {
 
 function notify(ctx, userId, evt) { if (ctx.notify && userId) ctx.notify(userId, evt); }
 
-function claimLink(ctx, id) { return ctx.cfg.publicUrl + '/claim/' + id; }
+const SHORT_ALPHABET = '23456789abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ';
+function newShort(db) {
+  const { randomInt } = require('node:crypto');
+  for (let n = 0; n < 8; n++) {
+    let s = ''; for (let i = 0; i < 8; i++) s += SHORT_ALPHABET[randomInt(SHORT_ALPHABET.length)];
+    if (!db.prepare('SELECT 1 FROM claims WHERE short = ?').get(s)) return s;
+  }
+  throw new Error('short_code_exhausted');
+}
+function claimLink(ctx, row) { return ctx.cfg.publicUrl + (row.short ? '/c/' + row.short : '/claim/' + row.id); }
 
 function mail(ctx, to, kind, data, ref) {
   if (!ctx.mailer) return;
@@ -69,6 +79,7 @@ function createDraft(ctx, { userId, senderAddress, kind, providerId, label, amou
   const t = nowMs(ctx);
   ctx.db.prepare('INSERT INTO claims (id, sender_user_id, sender_address, recipient_kind, recipient_hash, recipient_provider_id, recipient_label, amount_micro, fee_micro, chain, status, expiry, idempotency_key, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .run(id, userId, sender, kind, hash, pid, String(label || pid).slice(0, 80), amount.toString(), feeMicro.toString(), 'base', 'draft', expiry, idempotencyKey, note ? String(note).slice(0, 140) : null, t, t);
+  ctx.db.prepare('UPDATE claims SET short = ? WHERE id = ?').run(newShort(ctx.db), id);
   audit(ctx.db, { actor: 'user:' + userId, action: 'claim.draft', subject: id, data: { amount, feeMicro, kind } });
   return view(ctx, ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(id), { includeTxs: true });
 }
@@ -92,7 +103,7 @@ function view(ctx, row, { includeTxs = false } = {}) {
     totalMicro: (amount + fee).toString(),
     expiry: row.expiry,
     to: row.recipient_label,
-    link: claimLink(ctx, row.id),
+    link: claimLink(ctx, row),
     preview: {
       lines: [
         { label: 'They receive', value: formatUsd(amount) },
@@ -127,7 +138,7 @@ async function confirmFunded(ctx, { claimId, userId, txHash }) {
   audit(ctx.db, { actor: 'user:' + userId, action: 'claim.funded', subject: claimId, data: { txHash } });
   const sender = ctx.db.prepare('SELECT display_name FROM users WHERE id = ?').get(userId);
   notify(ctx, userId, { type: 'claim_created', title: 'Payment ready to claim', privateTitle: 'Payment ready to claim', body: formatUsd(BigInt(row.amount_micro)) + ' is waiting for ' + row.recipient_label + '. Share the link so they can claim it.', amountMicro: row.amount_micro, action: { label: 'View', href: '/app#activity' } });
-  if (row.recipient_kind === 'email') mail(ctx, row.recipient_provider_id, 'claimInvite', { fromName: (sender && sender.display_name) || 'Someone', amountMicro: row.amount_micro, link: claimLink(ctx, claimId), expiry: row.expiry, now: nowMs(ctx) }, claimId);
+  if (row.recipient_kind === 'email') mail(ctx, row.recipient_provider_id, 'claimInvite', { fromName: (sender && sender.display_name) || 'Someone', amountMicro: row.amount_micro, link: claimLink(ctx, row), expiry: row.expiry, now: nowMs(ctx) }, claimId);
   const rcpt = findUserByIdentity(ctx.db, row.recipient_kind, row.recipient_provider_id);
   if (rcpt) notify(ctx, rcpt.id, { type: 'payment_received', title: (sender && sender.display_name || 'Someone') + ' sent you ' + formatUsd(BigInt(row.amount_micro)), privateTitle: 'You have a payment waiting', body: 'Open it to claim it.', amountMicro: row.amount_micro, action: { label: 'Claim', href: '/claim/' + claimId } });
   return view(ctx, ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(claimId));
@@ -223,7 +234,7 @@ function sweep(ctx) {
     const k = 'expiring:' + r.id;
     if (ctx.db.prepare('SELECT 1 FROM kv WHERE k = ?').get(k)) continue;
     ctx.db.prepare('INSERT INTO kv (k, v, updated_at) VALUES (?, ?, ?)').run(k, '1', nowMs(ctx));
-    if (r.recipient_kind === 'email') { const snd = ctx.db.prepare('SELECT display_name FROM users WHERE id = ?').get(r.sender_user_id); mail(ctx, r.recipient_provider_id, 'claimReminder', { fromName: (snd && snd.display_name) || 'Someone', amountMicro: r.amount_micro, link: claimLink(ctx, r.id), expiry: r.expiry, now: nowMs(ctx) }, r.id); }
+    if (r.recipient_kind === 'email') { const snd = ctx.db.prepare('SELECT display_name FROM users WHERE id = ?').get(r.sender_user_id); mail(ctx, r.recipient_provider_id, 'claimReminder', { fromName: (snd && snd.display_name) || 'Someone', amountMicro: r.amount_micro, link: claimLink(ctx, r), expiry: r.expiry, now: nowMs(ctx) }, r.id); }
     notify(ctx, r.sender_user_id, { type: 'claim_expiring', title: 'A payment expires soon', privateTitle: 'A payment expires soon', body: r.recipient_label + ' has not claimed ' + formatUsd(BigInt(r.amount_micro)) + ' yet. You can remind them or take it back.', amountMicro: r.amount_micro, action: { label: 'Review', href: '/app#activity' } });
     expiring++;
   }

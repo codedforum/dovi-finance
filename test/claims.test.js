@@ -41,7 +41,11 @@ test('draft returns the two transactions, a preview with the visible fee line, a
   assert.equal(d.txs[1].to, w.ctx.cfg.claim.contract);
   assert.deepEqual(d.preview.lines.map((l) => l.label), ['They receive', 'DOVI fee', 'You pay']);
   assert.equal(d.preview.lines[2].value, '$5.10');
-  assert.match(d.link, /^https:\/\/dovi\.test\/claim\/0x[0-9a-f]{64}$/);
+  assert.match(d.link, /^https:\/\/dovi\.test\/c\/[2-9a-hj-km-np-zA-HJ-NP-Z]{8}$/);
+  assert.ok(d.link.length < 40);
+  const code = d.link.split('/c/')[1];
+  assert.equal(claims.publicView(w.ctx, code).claimId, d.claimId);
+  assert.equal(claims.publicView(w.ctx, d.claimId).claimId, d.claimId);
 });
 
 test('drafting twice with the same idempotency key returns the same claim', () => {

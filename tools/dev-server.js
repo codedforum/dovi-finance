@@ -28,7 +28,7 @@ ctx.emailOtp = { start: async () => ({ sent: true, devCode: '123456' }), verify:
 ctx.googleAuth = { verifyGoogleIdToken: async () => { throw new Error('no google in dev'); } };
 ctx.onramp = { onrampUrl: async ({ address }) => ({ url: 'about:blank#' + address }), providers: () => [{ id: 'coinbase' }] };
 const XUSERS = { amara: '42', bob: '555', kofi: '43', carol: '777' };
-ctx.fetch = async (url) => { const h = String(url).split('/').pop().toLowerCase(); return XUSERS[h] ? { status: 200, json: async () => ({ user: { id: XUSERS[h], screen_name: h, protected: false } }) } : { status: 302, json: async () => ({}) }; };
+ctx.fetch = async (url) => { const h = String(url).split('/').pop().toLowerCase(); return XUSERS[h] ? { status: 200, json: async () => ({ user: { id: XUSERS[h], screen_name: h, protected: false, name: h[0].toUpperCase() + h.slice(1) + ' Obi', followers: 12400, verification: { verified: h === 'amara' }, description: 'Builder, runner, coffee person. Lagos.' } }) } : { status: 302, json: async () => ({}) }; };
 ctx.chain.usdcBalance = async () => 7000000n;
 const { handler } = createApp(ctx);
 

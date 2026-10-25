@@ -119,3 +119,17 @@ test('resolveRecipient retries a flaky 404 and still reports a real miss', async
   ctx.fetch = async () => ({ status: 429, json: async () => ({}) });
   await assert.rejects(resolveRecipient(ctx, '@busy'), (e) => e.code === 'x_lookup_failed');
 });
+
+test('X profile is trimmed, avatar is only a twimg https url and is upsized, and results are cached', async () => {
+  const ctx = xCtx();
+  let calls = 0;
+  const user = { id: '9', screen_name: 'Kofi', protected: false, name: 'Kofi A', followers: 1520, verification: { verified: true }, description: 'a  b\nc', avatar_url: 'https://pbs.twimg.com/profile_images/1/abc_normal.jpg' };
+  ctx.fetch = async () => { calls++; return { status: 200, json: async () => ({ user }) }; };
+  const r = await resolveRecipient(ctx, '@kofi');
+  assert.deepEqual(r.profile, { name: 'Kofi A', avatarUrl: 'https://pbs.twimg.com/profile_images/1/abc_400x400.jpg', followers: 1520, verified: true, bio: 'a b c' });
+  await resolveRecipient(ctx, '@KOFI');
+  assert.equal(calls, 1);
+  user.avatar_url = 'https://evil.example/x.png';
+  ctx.profileCache.clear();
+  assert.equal((await resolveRecipient(ctx, '@kofi')).profile.avatarUrl, '');
+});

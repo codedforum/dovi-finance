@@ -3,41 +3,74 @@ import * as wallet from './wallet.js';
 import { signInSheet } from './signin.js';
 import { esc, usd, inTime } from './format.js';
 import { busy, errorText, $ } from './ui.js';
+import { avatarHtml, wireAvatars, recipientCard } from './people.js';
+import { particles, countUp } from './fx.js';
 
-const id = (location.pathname.match(/\/claim\/(0x[0-9a-f]{64})/) || [])[1];
+const id = (location.pathname.match(/\/claim\/(0x[0-9a-f]{64})/) || location.pathname.match(/\/c\/([2-9a-hj-km-np-zA-HJ-NP-Z]{8})$/) || [])[1];
+let fullId = id;
 const view = $('#view');
 
-function card(inner) { view.innerHTML = '<div class="card claim-card">' + inner + '</div><p class="note" style="text-align:center">DOVI never asks for your password or a seed phrase. Payments are held safely until the right person claims them.</p>'; }
+const ART = { ready: 'claim', pending: 'claim', claimed: 'claimed', returned: 'returned', expired: 'expired' };
+const SAFE = '<p class="note" style="text-align:center">DOVI never asks for your password or a seed phrase. Payments are held safely until the right person claims them.</p>';
+
+function art(kind) {
+  return '<div class="claimhero ' + kind + '"><img src="/brand/dovi-' + ART[kind] + '-20261025.jpg" alt="" width="900" height="675" decoding="async"><span class="sheen"></span><span class="fxp"></span></div>';
+}
+
+function card(inner, kind = 'ready', burst = 0) {
+  view.innerHTML = art(kind) + '<div class="card claim-card">' + inner + '</div>' + SAFE;
+  particles(view.querySelector('.fxp'), burst || (kind === 'ready' ? 16 : 8));
+  wireAvatars(view);
+}
+
+const STEPS = [['signin', 'Signed in'], ['wallet', 'Setting up your account'], ['claim', 'Claiming on the network'], ['done', 'Money in your account']];
+function stepsHtml() { return '<ol class="steps" aria-live="polite">' + STEPS.map((x) => '<li data-s="' + x[0] + '" class="todo"><span class="si" aria-hidden="true"></span><div><b>' + esc(x[1]) + '</b><small></small></div></li>').join('') + '</ol>'; }
+function setStep(id, state, detail) { const li = view.querySelector('li[data-s="' + id + '"]'); if (!li) return; li.className = state; const sm = li.querySelector('small'); if (sm) sm.textContent = detail || ''; }
 
 async function main() {
-  if (!id) return card('<h2>Link not valid</h2><p>This payment link is not valid. Ask the sender to send it again.</p>');
+  if (!id) return card('<h2>Link not valid</h2><p>This payment link is not valid. Ask the sender to send it again.</p>', 'expired');
   let c;
-  try { c = await api('/api/claims/' + id); } catch (e) { return card('<h2>Payment not found</h2><p>' + esc(e.message) + '</p><a class="btn" href="/">Go to DOVI</a>'); }
+  try { c = await api('/api/claims/' + id); fullId = c.claimId; } catch (e) { return card('<h2>Payment not found</h2><p>' + esc(e.message) + '</p><a class="btn" href="/">Go to DOVI</a>', 'expired'); }
   const amt = usd(c.amountMicro);
-  if (c.status === 'pending') return card('<div class="from">' + esc(c.from) + ' is sending you</div><div class="amt">' + esc(amt) + '</div><p>This payment is not ready yet. Check back in a minute.</p>');
-  if (c.status === 'claimed') return card('<h2>Already claimed</h2><p>This payment of ' + esc(amt) + ' was claimed. If that was you, open DOVI to see it.</p><a class="btn mint" href="/app">Open DOVI</a>');
-  if (c.status === 'returned') return card('<h2>Payment returned</h2><p>The sender took this payment back.</p>');
-  if (c.status === 'expired') return card('<h2>This payment expired</h2><p>It was not claimed in time. The sender can take it back, or send it again.</p>');
+  const who = '<div class="from"><span class="fromrow">' + avatarHtml(null, c.from, 'sm') + '<span>' + esc(c.from) + '</span></span></div>';
+  if (c.status === 'pending') return card(who + '<div class="amt">' + esc(amt) + '</div><p>is on the way. This payment is not ready yet, check back in a minute.</p>', 'pending');
+  if (c.status === 'claimed') return card('<h2>Already claimed</h2><div class="amt">' + esc(amt) + '</div><p>This payment was claimed. If that was you, open DOVI to see it.</p><a class="btn mint" href="/app">Open DOVI</a>', 'claimed');
+  if (c.status === 'returned') return card('<h2>Payment returned</h2><p>The sender took this payment back.</p>', 'returned');
+  if (c.status === 'expired') return card('<h2>This payment expired</h2><p>It was not claimed in time. The sender can take it back, or send it again.</p>', 'expired');
   const forX = c.kind === 'x';
-  card('<div class="from">' + esc(c.from) + ' sent you</div><div class="amt">' + esc(amt) + '</div><p>For <b>' + esc(c.to) + '</b>. ' + esc(inTime(c.expiry)) + '.</p>' + (c.note ? '<p class="note">"' + esc(c.note) + '"</p>' : '') + '<button class="btn block mint" id="cl" type="button">Claim ' + esc(amt) + '</button><p class="hint">' + (forX ? 'Sign in as ' + esc(c.to) + ' on X to claim.' : 'Sign in with ' + esc(c.to) + ' to claim.') + '</p><div id="m" class="err" role="alert" hidden></div>');
+  card(who + '<div class="sent">sent you</div><div class="amt" id="amt">' + esc(amt) + '</div>' + recipientCard({ profile: c.toProfile, label: c.to, hasAccount: false }, { compact: true }) + '<p class="exp">' + esc(inTime(c.expiry)) + '</p>' + (c.note ? '<p class="cnote">&ldquo;' + esc(c.note) + '&rdquo;</p>' : '') + '<div id="act"><button class="btn block mint lg" id="cl" type="button">Claim ' + esc(amt) + '</button><p class="hint">' + (forX ? 'Sign in as ' + esc(c.to) + ' on X to claim.' : 'Sign in with ' + esc(c.to) + ' to claim.') + '</p></div><div id="m" class="err" role="alert" hidden></div>');
   const msg = $('#m');
   $('#cl').addEventListener('click', async (ev) => {
     const btn = ev.currentTarget;
     msg.hidden = true;
+    let at = 'signin';
     try {
       let me = null;
       if ((await api('/api/auth/me')).identity) me = await api('/api/me');
-      if (!me) { const ok = await signInSheet({ title: 'Sign in to claim', lead: forX ? 'Use the X account ' + c.to + '.' : 'Use the email ' + c.to + '.', next: '/claim/' + id }); if (!ok) return; me = await api('/api/me'); }
-      await busy(btn, async () => {
-        await wallet.start();
-        const address = await wallet.address();
-        await api('/api/me/address', { method: 'POST', body: { address } });
-        const p = await api('/api/claims/' + id + '/prepare-claim', { method: 'POST', body: { address } });
-        await wallet.sendCalls([{ to: p.tx.to, data: p.tx.data }]);
-        await until(() => api('/api/claims/' + id + '/claimed', { method: 'POST', body: {} }), { tries: 40, delay: 2000 });
-      });
-      card('<div class="tick" style="width:72px;height:72px;border-radius:50%;background:rgba(36,228,125,.2);color:var(--green-d);display:grid;place-items:center;margin:0 auto 12px;font-size:36px" aria-hidden="true">✓</div><h2>You got ' + esc(amt) + '</h2><p>It is in your new DOVI account. No wallet to install and no seed phrase.</p><a class="btn mint" href="/app">Open DOVI</a>');
-    } catch (e) { msg.hidden = false; msg.textContent = errorText(e); }
+      if (!me) { const ok = await signInSheet({ title: 'Sign in to claim', lead: forX ? 'Use the X account ' + c.to + '.' : 'Use the email ' + c.to + '.', next: location.pathname }); if (!ok) return; me = await api('/api/me'); }
+      $('#act').innerHTML = stepsHtml();
+      setStep('signin', 'done');
+      at = 'wallet'; setStep('wallet', 'active', 'No wallet to install');
+      await wallet.start();
+      const address = await wallet.address();
+      await api('/api/me/address', { method: 'POST', body: { address } });
+      setStep('wallet', 'done');
+      at = 'claim'; setStep('claim', 'active', 'Approve in your account. Network fees are covered.');
+      const p = await api('/api/claims/' + fullId + '/prepare-claim', { method: 'POST', body: { address } });
+      await wallet.sendCalls([{ to: p.tx.to, data: p.tx.data }]);
+      let n = 0;
+      setStep('claim', 'active', 'Waiting for the network');
+      await until(() => { n++; if (n > 1) setStep('claim', 'active', 'Still confirming, check ' + n); return api('/api/claims/' + fullId + '/claimed', { method: 'POST', body: {} }); }, { tries: 40, delay: 2000 });
+      setStep('claim', 'done'); setStep('done', 'done');
+      await new Promise((r) => setTimeout(r, 650));
+      card('<div class="okmark" aria-hidden="true"><svg viewBox="0 0 52 52" width="64" height="64"><circle cx="26" cy="26" r="24" fill="none" stroke="currentColor" stroke-width="3" class="oc"/><path d="M15 27l8 8 14-16" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" class="op"/></svg></div><h2>You got</h2><div class="amt" id="amt">' + esc(amt) + '</div><p>It is in your new DOVI account. No wallet to install and no seed phrase.</p><a class="btn mint lg" href="/app">Open DOVI</a>', 'claimed', 34);
+      countUp($('#amt'), Number(c.amountMicro), (v) => usd(Math.round(v / 10000) * 10000), 900);
+    } catch (e) {
+      const act = $('#act');
+      if (act && act.querySelector('.steps')) setStep(at, 'fail', ''); else { btn.disabled = false; }
+      msg.hidden = false; msg.textContent = errorText(e);
+      if (act && act.querySelector('.steps')) act.insertAdjacentHTML('beforeend', '<button class="btn block mint" id="retry" type="button" style="margin-top:12px">Try again</button>'), $('#retry').addEventListener('click', () => location.reload());
+    }
   });
 }
-main().catch((e) => card('<h2>Something went wrong</h2><p>' + esc(errorText(e)) + '</p>'));
+main().catch((e) => card('<h2>Something went wrong</h2><p>' + esc(errorText(e)) + '</p>', 'expired'));

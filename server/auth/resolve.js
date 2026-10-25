@@ -2,8 +2,27 @@
 const { normalizeHandle, IdError } = require('../ids');
 const { findUserByIdentity } = require('../identity');
 
+const PROFILE_TTL_MS = 5 * 60 * 1000;
+function safeAvatar(url) {
+  const u = String(url || '');
+  return /^https:\/\/pbs\.twimg\.com\/[A-Za-z0-9_\/.\-]+$/.test(u) ? u.replace('_normal.', '_400x400.') : '';
+}
+function profileOf(u) {
+  const followers = Number(u.followers);
+  return {
+    name: String(u.name || '').slice(0, 60),
+    avatarUrl: safeAvatar(u.avatar_url),
+    followers: Number.isFinite(followers) && followers >= 0 ? followers : null,
+    verified: !!(u.verification && u.verification.verified),
+    bio: String(u.description || '').replace(/\s+/g, ' ').slice(0, 140),
+  };
+}
+
 async function lookupXHandle(ctx, handle) {
   const f = ctx.fetch || fetch;
+  const cache = ctx.profileCache || (ctx.profileCache = new Map());
+  const hit = cache.get(handle.toLowerCase());
+  if (hit && (ctx.now ? ctx.now() : Date.now()) - hit.at < PROFILE_TTL_MS) return hit.value;
   let r;
   for (let i = 0; i < 4; i++) {
     try { r = await f('https://api.fxtwitter.com/' + encodeURIComponent(handle), { redirect: 'manual', headers: { 'user-agent': 'dovi/1.0' } }); }
@@ -18,7 +37,9 @@ async function lookupXHandle(ctx, handle) {
   const u = j && j.user;
   if (!u || !/^\d+$/.test(String(u.id))) throw new IdError('x_not_found', 'We could not find an X account called @' + handle + '.');
   if (u.protected) throw new IdError('x_protected', '@' + handle + ' has a protected account. Send to their email instead.');
-  return { providerId: String(u.id), label: '@' + u.screen_name };
+  const value = { providerId: String(u.id), label: '@' + u.screen_name, profile: profileOf(u) };
+  cache.set(handle.toLowerCase(), { at: ctx.now ? ctx.now() : Date.now(), value });
+  return value;
 }
 
 async function resolveRecipient(ctx, text) {
@@ -29,7 +50,7 @@ async function resolveRecipient(ctx, text) {
   }
   const x = await lookupXHandle(ctx, h.handle);
   const existing = findUserByIdentity(ctx.db, 'x', x.providerId);
-  return { kind: 'x', providerId: x.providerId, label: x.label, existingUserId: existing ? existing.id : null };
+  return { kind: 'x', providerId: x.providerId, label: x.label, profile: x.profile || null, existingUserId: existing ? existing.id : null };
 }
 
 module.exports = { resolveRecipient, lookupXHandle };
