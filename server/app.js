@@ -29,6 +29,21 @@ function createApp(ctx) {
   const authed = (method, pattern, handler, opts) => router.add(method, pattern, handler, { ...opts, auth: true });
   const admin = (method, pattern, handler, opts) => router.add(method, pattern, handler, { ...opts, auth: true, admin: true });
 
+  pub('POST', '/api/csp-report', async ({ body }) => {
+    const r = Array.isArray(body) ? (body[0] && body[0].body) : (body['csp-report'] || body);
+    if (!r || typeof r !== 'object') return { ok: true };
+    const clean = (v, n) => String(v == null ? '' : v).replace(/[^\x20-\x7e]/g, '').slice(0, n);
+    const dir = clean(r['effective-directive'] || r.effectiveDirective || r['violated-directive'], 40);
+    let blocked = clean(r['blocked-uri'] || r.blockedURL, 200);
+    try { blocked = new URL(blocked).origin; } catch { /* keywords such as inline or eval stay as they are */ }
+    if (!dir) return { ok: true };
+    const k = 'csp:' + dir + '|' + blocked;
+    const have = ctx.db.prepare('SELECT v FROM kv WHERE k = ?').get(k);
+    if (!have && ctx.db.prepare("SELECT COUNT(*) AS n FROM kv WHERE k LIKE 'csp:%'").get().n >= 300) return { ok: true };
+    ctx.db.prepare('INSERT INTO kv (k, v, updated_at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = CAST(CAST(kv.v AS INTEGER) + 1 AS TEXT), updated_at = excluded.updated_at').run(k, '1', ctx.now());
+    return { ok: true };
+  }, { rl: ['public', 60] });
+  admin('GET', '/api/admin/csp', async () => ({ violations: ctx.db.prepare("SELECT k, v, updated_at FROM kv WHERE k LIKE 'csp:%' ORDER BY CAST(v AS INTEGER) DESC LIMIT 100").all().map((r) => { const [directive, blocked] = r.k.slice(4).split('|'); return { directive, blocked, count: Number(r.v), lastSeen: r.updated_at }; }) }));
   pub('GET', '/healthz', async () => ({ ok: true }));
   pub('GET', '/api/chains', async () => ({ chains: ctx.registry.publicView(), statusLine: ctx.registry.statusLine() }));
   pub('GET', '/api/status', async () => {
@@ -208,7 +223,7 @@ function createApp(ctx) {
       const m = router.match(req.method === 'HEAD' ? 'GET' : req.method, pathname);
       if (m) {
         const { route, params } = m;
-        if (req.method !== 'GET' && req.method !== 'HEAD' && !originOk(req, ctx.cfg.publicUrl) && !(req.url.startsWith('/api/auth/x/callback'))) throw new HttpError(403, 'bad_origin', 'That request was blocked.');
+        if (req.method !== 'GET' && req.method !== 'HEAD' && !originOk(req, ctx.cfg.publicUrl) && !(req.url.startsWith('/api/auth/x/callback')) && !(req.url.startsWith('/api/csp-report'))) throw new HttpError(403, 'bad_origin', 'That request was blocked.');
         if (route.opts.rl) { const [bucket, max] = route.opts.rl; if (!hit(bucket + ':' + clientIp(req), max, 60000)) throw new HttpError(429, 'rate_limited', 'Too many requests. Please slow down.'); }
         const identity = sessionIdentity(ctx, req);
         const user = identity ? userFromSession(ctx, identity) : null;

@@ -90,6 +90,7 @@ const CSP = [
   "frame-ancestors 'self'",
   "base-uri 'self'",
   "form-action 'self'",
+  'report-uri /api/csp-report',
 ].join('; ');
 
 function secHeaders() {

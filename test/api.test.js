@@ -276,3 +276,19 @@ test('the test USDC faucet exists only on the test network and reports a spent d
   assert.equal((await tn.call('POST', '/api/faucet/usdc', { identity: id, body: { address: ADDR.alice } })).status, 429);
   assert.equal((await tn.call('POST', '/api/faucet/usdc', { body: { address: ADDR.alice } })).status, 401);
 });
+
+test('CSP reports are counted per directive and blocked origin, capped, and only admins can read them', async () => {
+  const s = await boot();
+  const post = (b) => fetch(s.base + '/api/csp-report', { method: 'POST', headers: { 'content-type': 'application/csp-report' }, body: JSON.stringify(b) });
+  assert.equal((await post({ 'csp-report': { 'effective-directive': 'connect-src', 'blocked-uri': 'https://api.example.com/path?x=1' } })).status, 200);
+  assert.equal((await post([{ type: 'csp-violation', body: { effectiveDirective: 'connect-src', blockedURL: 'https://api.example.com/other' } }])).status, 200);
+  assert.equal((await post({ 'csp-report': { 'effective-directive': 'script-src', 'blocked-uri': 'inline' } })).status, 200);
+  assert.equal((await post({ nonsense: true })).status, 200);
+  const list = await s.call('GET', '/api/admin/csp', { identity: 'email:admin@dovi.test' });
+  const j = await list.json();
+  const c = j.violations.find((v) => v.directive === 'connect-src' && v.blocked === 'https://api.example.com');
+  assert.equal(c.count, 2);
+  assert.ok(j.violations.find((v) => v.directive === 'script-src' && v.blocked === 'inline'));
+  assert.equal((await s.call('GET', '/api/admin/csp', { identity: 'email:someone@else.co' })).status, 403);
+  assert.equal((await s.call('GET', '/api/admin/csp')).status, 401);
+});
