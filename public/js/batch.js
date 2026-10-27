@@ -26,8 +26,14 @@ export function parseLines(text, defaultAmount) {
 const shareText = (it) => it.to + ' you have ' + usd(it.amountMicro) + ' waiting on DOVI. Claim it with one login: ' + it.link;
 const csv = (items) => 'recipient,amount,link\n' + items.map((i) => [i.to, usd(i.amountMicro).replace('$', ''), i.link].join(',')).join('\n');
 
-function resultItems(b) {
-  return '<div class="card"><div class="rows">' + b.items.map((i) => '<div class="r bi"><span><b>' + esc(i.to) + '</b><small>' + esc(usd(i.amountMicro)) + ' &middot; ' + esc(i.status) + '</small></span><span class="bi-a"><button class="btn sm ghost" data-cp="' + esc(i.link) + '" type="button">Copy link</button>' + (i.kind === 'x' ? '<a class="btn sm" target="_blank" rel="noopener" href="https://x.com/intent/tweet?text=' + encodeURIComponent(shareText(i)) + '">Post on X</a>' : '') + '</span></div>').join('') + '</div></div>';
+function approveBit(i, on) {
+  if (!on || !i.needsRelease) return '';
+  if (i.released) return '<span class="chip sm">Approved</span>';
+  return i.status === 'funded' ? '<button class="btn sm mint" data-rel="' + esc(i.claimId) + '" type="button">Approve</button>' : '';
+}
+
+function resultItems(b, approve = false) {
+  return '<div class="card"><div class="rows">' + b.items.map((i) => '<div class="r bi"><span><b>' + esc(i.to) + '</b><small>' + esc(usd(i.amountMicro)) + ' &middot; ' + esc(i.status) + '</small></span><span class="bi-a">' + approveBit(i, approve) + '<button class="btn sm ghost" data-cp="' + esc(i.link) + '" type="button">Copy link</button>' + (i.kind === 'x' ? '<a class="btn sm" target="_blank" rel="noopener" href="https://x.com/intent/tweet?text=' + encodeURIComponent(shareText(i)) + '">Post on X</a>' : '') + '</span></div>').join('') + '</div></div>';
 }
 
 function wireCopies(el, b) {
@@ -39,8 +45,11 @@ function wireCopies(el, b) {
 export function openBatch(id) {
   const s = sheet('<div class="rv"><div class="skeleton" style="height:240px"></div></div>', { label: 'Batch', cls: 'rvback' });
   api('/api/batches/' + id).then((b) => {
-    s.set('<div class="rv"><h2>' + esc(b.title || 'Batch payout') + '</h2><p class="hint">' + esc(b.count) + ' payments, ' + esc(usd(b.totalMicro)) + ' with fees. Sent ' + esc(fmtDateTime(b.fundedAt || b.createdAt)) + '.</p><p class="note">' + Object.entries(b.counts).map(([k, v]) => esc(v + ' ' + k)).join(', ') + '</p>' + resultItems(b) + '<div class="rv-actions"><button class="btn block" id="cpall" type="button">Copy all messages</button><button class="btn block ghost" id="cpcsv" type="button">Copy as CSV</button></div></div>');
+    s.set('<div class="rv"><h2>' + esc(b.title || 'Batch payout') + '</h2><p class="hint">' + esc(b.count) + ' payments, ' + esc(usd(b.totalMicro)) + ' with fees. Sent ' + esc(fmtDateTime(b.fundedAt || b.createdAt)) + '.</p><p class="note">' + Object.entries(b.counts).map(([k, v]) => esc(v + ' ' + k)).join(', ') + '</p>' + (b.lockUntil ? '<p class="note">Locked for them until ' + esc(fmtDateTime(b.lockUntil * 1000)) + '. You cannot take these back before then.</p>' : '') + (b.payOnDelivery ? '<p class="note">Pay on delivery. People can claim only after you approve them.</p><button class="btn block mint" id="relall" type="button" style="margin-bottom:10px">Approve everyone</button>' : '') + resultItems(b, true) + '<div class="rv-actions"><button class="btn block" id="cpall" type="button">Copy all messages</button><button class="btn block ghost" id="cpcsv" type="button">Copy as CSV</button></div></div>');
     wireCopies(s.el, b);
+    const again = () => { s.close(); openBatch(id); };
+    s.el.querySelectorAll('[data-rel]').forEach((x) => x.addEventListener('click', async () => { try { await busy(x, () => api('/api/claims/' + x.dataset.rel + '/release', { method: 'POST', body: {} })); toast({ title: 'Approved', ms: 2000 }); again(); } catch (e) { toast({ title: 'Could not approve', body: errorText(e), tone: 'bad', icon: '!' }); } }));
+    const ra = s.el.querySelector('#relall'); if (ra) ra.addEventListener('click', async () => { try { const r = await busy(ra, () => api('/api/batches/' + id + '/release', { method: 'POST', body: {} })); toast({ title: r.released + ' approved', ms: 2500 }); again(); } catch (e) { toast({ title: 'Could not approve', body: errorText(e), tone: 'bad', icon: '!' }); } });
   }).catch((e) => s.set('<div class="rv"><h2>Batch</h2><p class="err">' + esc(errorText(e)) + '</p></div>'));
 }
 
@@ -50,9 +59,13 @@ export async function renderBatch(root, session, { go }) {
     '<label class="field" for="bl">Who gets paid</label><textarea class="input" id="bl" rows="7" spellcheck="false" autocapitalize="none" placeholder="@amara 5&#10;@kofi 5&#10;lena@mail.com 10"></textarea>' +
     '<p class="hint">One person per line: an X handle or an email, then the amount. Commas and spreadsheet paste work.</p>' +
     '<label class="field" for="bd">Same amount for everyone (optional)</label><div class="amount-wrap"><span class="cur" aria-hidden="true">$</span><input class="input" id="bd" inputmode="decimal" placeholder="5" autocomplete="off"></div>' +
-    '<div id="bp" aria-live="polite"></div><p class="err" id="bm" role="alert" hidden></p><button class="btn block mint lg" id="br" type="submit">Review</button></form>' +
+    '<div id="bopts"></div><div id="bp" aria-live="polite"></div><p class="err" id="bm" role="alert" hidden></p><button class="btn block mint lg" id="br" type="submit">Review</button></form>' +
     '<h2 class="sec">Past batches</h2><div class="list" id="bh"><div class="skeleton" style="height:60px"></div></div>';
   const f = root.querySelector('#bf'); const msg = root.querySelector('#bm'); const prev = root.querySelector('#bp');
+  api('/api/public/cdp-config').then((c) => {
+    if (!c.lockEnabled) return;
+    f.querySelector('#bopts').innerHTML = '<div class="protect"><b>Protect the payouts</b><label class="field" for="bk">Lock the money for them</label><select class="input" id="bk"><option value="">No lock</option><option value="24">1 day</option><option value="72">3 days</option><option value="168">7 days</option></select><p class="hint">A locked payment cannot be taken back by you before the lock ends. They know their money is safe.</p><label class="swrow"><span>I approve each payment before it can be claimed</span><input type="checkbox" role="switch" id="bpod"></label><p class="hint">Pay on delivery. Money is held in escrow, and each person can claim only after you approve them.</p></div>';
+  }).catch(() => {});
   const ta = f.querySelector('#bl'); const def = f.querySelector('#bd');
   let pre = null; try { pre = sessionStorage.getItem('dovi.batchlines'); sessionStorage.removeItem('dovi.batchlines'); } catch { pre = null; }
   const redraw = () => {
@@ -73,7 +86,8 @@ export async function renderBatch(root, session, { go }) {
     const rows = parseLines(ta.value, def.value.trim().replace(/^\$/, ''));
     if (!rows.length) { msg.hidden = false; msg.textContent = 'Add at least one line.'; return; }
     if (rows.some((r) => r.error)) { msg.hidden = false; msg.textContent = 'Fix the lines marked above first.'; return; }
-    review({ title: f.querySelector('#bt').value.trim(), items: rows.map((r) => ({ to: r.to, amount: r.amount })) }, session, () => { ta.value = ''; redraw(); loadHistory(); });
+    const lk = f.querySelector('#bk'); const pod = f.querySelector('#bpod');
+    review({ title: f.querySelector('#bt').value.trim(), items: rows.map((r) => ({ to: r.to, amount: r.amount })), lockHours: lk && lk.value ? Number(lk.value) : undefined, payOnDelivery: pod && pod.checked ? true : undefined }, session, () => { ta.value = ''; redraw(); loadHistory(); });
   });
 }
 
@@ -88,7 +102,7 @@ async function review(input, session, onDone) {
   }
   const net = await api('/api/public/cdp-config').then((c) => (c.testnet ? 'Base Sepolia' : 'Base')).catch(() => 'Base');
   const view = () => {
-    s.set('<div class="rv"><h2>Review batch</h2><p class="hint">' + esc(d.title || 'Batch payout') + '</p>' + linesHtml(d.preview.lines) + '<div class="card"><div class="rows">' + d.items.slice(0, 8).map((i) => '<div class="r"><span>' + esc(i.to) + '</span><b>' + esc(usd(i.amountMicro)) + '</b></div>').join('') + (d.items.length > 8 ? '<div class="r"><span>and ' + (d.items.length - 8) + ' more</span><b></b></div>' : '') + '</div></div><p class="note">' + esc(d.preview.note) + '</p><div class="rv-actions"><button class="btn block mint lg" id="go" type="button">Approve and send ' + esc(usd(d.totalMicro)) + '</button><button class="btn block ghost" id="cancel" type="button">Cancel</button></div></div>');
+    s.set('<div class="rv"><h2>Review batch</h2><p class="hint">' + esc(d.title || 'Batch payout') + '</p>' + linesHtml(d.preview.lines.concat(d.lockUntil ? [{ label: 'Locked until', value: fmtDateTime(d.lockUntil * 1000) }] : []).concat(d.payOnDelivery ? [{ label: 'Claims open', value: 'After you approve' }] : [])) + '<div class="card"><div class="rows">' + d.items.slice(0, 8).map((i) => '<div class="r"><span>' + esc(i.to) + '</span><b>' + esc(usd(i.amountMicro)) + '</b></div>').join('') + (d.items.length > 8 ? '<div class="r"><span>and ' + (d.items.length - 8) + ' more</span><b></b></div>' : '') + '</div></div><p class="note">' + esc(d.preview.note) + '</p><div class="rv-actions"><button class="btn block mint lg" id="go" type="button">Approve and send ' + esc(usd(d.totalMicro)) + '</button><button class="btn block ghost" id="cancel" type="button">Cancel</button></div></div>');
     s.el.querySelector('#cancel').addEventListener('click', s.close);
     s.el.querySelector('#go').addEventListener('click', run);
   };

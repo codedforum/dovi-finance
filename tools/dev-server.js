@@ -16,7 +16,7 @@ const { feeFor } = require('../server/money');
 
 const PORT = Number(process.env.PORT || 3399);
 const ctx = makeCtx({ env: { DOVI_ENV: 'dev', DOVI_URL: 'http://localhost:' + PORT, X_CLIENT_ID: 'dev', X_REDIRECT_URI: 'http://localhost:' + PORT + '/api/auth/x/callback' } });
-ctx.devMock = true;
+ctx.devMock = true; ctx.cfg.claim.lockEnabled = true;
 ctx.cfg.giveaway = true; ctx.cfg.payBaseUrl = 'http://localhost:' + PORT;
 ctx.engagement = { async tweet(id) { return { id, authorId: '555', authorHandle: 'bob', isReply: false }; }, async retweeters() { return ['amara', 'kofi', 'lena', 'tunde', 'zed', 'ola', 'ife'].map((h, i) => ({ id: String(100 + i), handle: h })); }, async replies() { return ['amara', 'kofi', 'lena', 'tunde', 'zed', 'ola', 'bob'].map((h, i) => ({ id: h === 'bob' ? '555' : String(100 + i), handle: h })); }, async quotes() { return []; } }; ctx.env = {};
 ctx.cfg.publicDir = path.join(__dirname, '..', 'public');
@@ -68,6 +68,8 @@ http.createServer(async (req, res) => {
         const d = decodeFunctionData({ abi, data: c.data });
         if (d.functionName === 'createClaim') { const [id, hash, amount, expiry] = d.args; ctx.chain.onchainCreate(id, { sender: from, amount, fee: feeFor(amount, ctx.cfg.claim), expiry, recipientHash: hash }); }
         if (d.functionName === 'createBatch') { const [ids, hashes, amounts, expiry] = d.args; ids.forEach((id, i) => ctx.chain.onchainCreate(id, { sender: from, amount: amounts[i], fee: feeFor(amounts[i], ctx.cfg.claim), expiry, recipientHash: hashes[i] })); }
+        if (d.functionName === 'createClaimLocked') { const [id, hash, amount, expiry, lock] = d.args; ctx.chain.onchainCreate(id, { sender: from, amount, fee: feeFor(amount, ctx.cfg.claim), expiry, recipientHash: hash, lock }); }
+        if (d.functionName === 'createBatchLocked') { const [ids, hashes, amounts, expiry, lock] = d.args; ids.forEach((id, i) => ctx.chain.onchainCreate(id, { sender: from, amount: amounts[i], fee: feeFor(amounts[i], ctx.cfg.claim), expiry, recipientHash: hashes[i], lock })); }
         if (d.functionName === 'setAutoPay') ctx.chain.onchainSetAutoPay(from, d.args[0], d.args[1]);
         if (d.functionName === 'claim') ctx.chain.onchainClaim(d.args[0]);
         if (d.functionName === 'reclaim') ctx.chain.onchainReclaim(d.args[0]);

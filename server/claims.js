@@ -53,7 +53,15 @@ function mail(ctx, to, kind, data, ref) {
   );
 }
 
-function createDraft(ctx, { userId, senderAddress, kind, providerId, label, amountMicro, idempotencyKey = null, note = null }) {
+function lockFor(ctx, lockSeconds) {
+  if (lockSeconds == null || lockSeconds === '' || Number(lockSeconds) === 0) return null;
+  if (!ctx.cfg.claim.lockEnabled) throw new ClaimError('lock_off', 'Locked payouts are not switched on yet.', 503);
+  const secs = Number(lockSeconds);
+  if (!Number.isInteger(secs) || secs < 3600 || secs > ctx.cfg.claim.expirySeconds) throw new ClaimError('bad_lock', 'A lock can last from 1 hour to ' + Math.floor(ctx.cfg.claim.expirySeconds / 86400) + ' days.');
+  return nowSec(ctx) + secs;
+}
+
+function createDraft(ctx, { userId, senderAddress, kind, providerId, label, amountMicro, idempotencyKey = null, note = null, lockSeconds = null, needsRelease = false }) {
   ctx.registry.assertLive('base');
   if (!ctx.cfg.claim.contract) throw new ClaimError('not_configured', 'Payments are not switched on yet.', 503);
   const sender = parseAddress(senderAddress);
@@ -72,6 +80,7 @@ function createDraft(ctx, { userId, senderAddress, kind, providerId, label, amou
   const lim = checkLimits(ctx.db, ctx.cfg, { userId, amountMicro: amount, now: nowMs(ctx) });
   if (!lim.ok) throw new ClaimError(lim.reason, lim.message || 'That amount is not allowed.');
 
+  const lockUntil = lockFor(ctx, lockSeconds);
   const feeMicro = feeFor(amount, ctx.cfg.claim);
   const id = newClaimId();
   const expiry = nowSec(ctx) + ctx.cfg.claim.expirySeconds;
@@ -79,7 +88,7 @@ function createDraft(ctx, { userId, senderAddress, kind, providerId, label, amou
   const t = nowMs(ctx);
   ctx.db.prepare('INSERT INTO claims (id, sender_user_id, sender_address, recipient_kind, recipient_hash, recipient_provider_id, recipient_label, amount_micro, fee_micro, chain, status, expiry, idempotency_key, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .run(id, userId, sender, kind, hash, pid, String(label || pid).slice(0, 80), amount.toString(), feeMicro.toString(), 'base', 'draft', expiry, idempotencyKey, note ? String(note).slice(0, 140) : null, t, t);
-  ctx.db.prepare('UPDATE claims SET short = ? WHERE id = ?').run(newShort(ctx.db), id);
+  ctx.db.prepare('UPDATE claims SET short = ?, lock_until = ?, needs_release = ? WHERE id = ?').run(newShort(ctx.db), lockUntil, needsRelease ? 1 : 0, id);
   audit(ctx.db, { actor: 'user:' + userId, action: 'claim.draft', subject: id, data: { amount, feeMicro, kind } });
   return view(ctx, ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(id), { includeTxs: true });
 }
@@ -88,7 +97,7 @@ function txsFor(ctx, row) {
   const total = BigInt(row.amount_micro) + BigInt(row.fee_micro);
   return [
     { to: ctx.cfg.base.usdc, value: '0', data: encodeFunctionData({ abi: ERC20_ABI, functionName: 'approve', args: [ctx.cfg.claim.contract, total] }), label: 'Approve' },
-    { to: ctx.cfg.claim.contract, value: '0', data: encodeFunctionData({ abi, functionName: 'createClaim', args: [row.id, row.recipient_hash, BigInt(row.amount_micro), BigInt(row.expiry)] }), label: 'Send' },
+    { to: ctx.cfg.claim.contract, value: '0', data: row.lock_until ? encodeFunctionData({ abi, functionName: 'createClaimLocked', args: [row.id, row.recipient_hash, BigInt(row.amount_micro), BigInt(row.expiry), BigInt(row.lock_until)] }) : encodeFunctionData({ abi, functionName: 'createClaim', args: [row.id, row.recipient_hash, BigInt(row.amount_micro), BigInt(row.expiry)] }), label: 'Send' },
   ];
 }
 
@@ -108,6 +117,7 @@ function view(ctx, row, { includeTxs = false } = {}) {
     claimedAt: row.claimed_at || null,
     returnedAt: row.returned_at || null,
     expiredAt: row.expired_at || null,
+    lockUntil: row.lock_until || null, needsRelease: !!row.needs_release, releasedAt: row.released_at || null,
     link: claimLink(ctx, row),
     preview: {
       lines: [
@@ -122,6 +132,26 @@ function view(ctx, row, { includeTxs = false } = {}) {
   return out;
 }
 
+function announce(ctx, row, sender) {
+  if (row.recipient_kind === 'email') mail(ctx, row.recipient_provider_id, 'claimInvite', { fromName: (sender && sender.display_name) || 'Someone', amountMicro: row.amount_micro, link: claimLink(ctx, row), expiry: row.expiry, now: nowMs(ctx) }, row.id);
+  const rcpt = findUserByIdentity(ctx.db, row.recipient_kind, row.recipient_provider_id);
+  if (rcpt) notify(ctx, rcpt.id, { type: 'payment_received', title: (sender && sender.display_name || 'Someone') + ' sent you ' + formatUsd(BigInt(row.amount_micro)), privateTitle: 'You have a payment waiting', body: 'Open it to claim it.', amountMicro: row.amount_micro, action: { label: 'Claim', href: '/claim/' + row.id } });
+}
+
+function release(ctx, { claimId, userId }) {
+  const row = load(ctx, claimId);
+  if (row.sender_user_id !== userId) throw new ClaimError('not_yours', 'That payment is not yours.', 403);
+  if (!row.needs_release) throw new ClaimError('no_release', 'This payment does not need your approval.', 409);
+  if (effectiveStatus(row, ctx) !== 'funded') throw new ClaimError('bad_state', 'This payment cannot be approved now.', 409);
+  if (row.released_at) return view(ctx, row);
+  ctx.db.prepare('UPDATE claims SET released_at = ?, updated_at = ? WHERE id = ?').run(nowMs(ctx), nowMs(ctx), claimId);
+  audit(ctx.db, { actor: 'user:' + userId, action: 'claim.released', subject: claimId });
+  const fresh = load(ctx, claimId);
+  const sender = ctx.db.prepare('SELECT display_name FROM users WHERE id = ?').get(userId);
+  announce(ctx, fresh, sender);
+  return view(ctx, fresh);
+}
+
 async function confirmFunded(ctx, { claimId, userId, txHash }) {
   const row = load(ctx, claimId);
   if (row.sender_user_id !== userId) throw new ClaimError('not_yours', 'That payment is not yours.', 403);
@@ -133,7 +163,8 @@ async function confirmFunded(ctx, { claimId, userId, txHash }) {
     && BigInt(on.amount) === BigInt(row.amount_micro)
     && BigInt(on.fee) === BigInt(row.fee_micro)
     && Number(on.expiry) === row.expiry
-    && String(on.recipientHash).toLowerCase() === row.recipient_hash.toLowerCase();
+    && String(on.recipientHash).toLowerCase() === row.recipient_hash.toLowerCase()
+    && (!row.lock_until || Number(ctx.chain.readLock ? await ctx.chain.readLock(claimId) : 0) === row.lock_until);
   if (!same) {
     audit(ctx.db, { actor: 'system', action: 'claim.fund_mismatch', subject: claimId, data: { on } });
     throw new ClaimError('mismatch', 'The confirmed payment does not match what was prepared.', 409);
@@ -143,10 +174,8 @@ async function confirmFunded(ctx, { claimId, userId, txHash }) {
   recordSpend(ctx.db, userId, BigInt(row.amount_micro), nowMs(ctx));
   audit(ctx.db, { actor: 'user:' + userId, action: 'claim.funded', subject: claimId, data: { txHash } });
   const sender = ctx.db.prepare('SELECT display_name FROM users WHERE id = ?').get(userId);
-  notify(ctx, userId, { ref: claimId, type: 'claim_created', title: 'Payment ready to claim', privateTitle: 'Payment ready to claim', body: formatUsd(BigInt(row.amount_micro)) + ' is waiting for ' + row.recipient_label + '. Share the link so they can claim it.', amountMicro: row.amount_micro, action: { label: 'View', href: '/app?claim=' + claimId + '#activity' } });
-  if (row.recipient_kind === 'email') mail(ctx, row.recipient_provider_id, 'claimInvite', { fromName: (sender && sender.display_name) || 'Someone', amountMicro: row.amount_micro, link: claimLink(ctx, row), expiry: row.expiry, now: nowMs(ctx) }, claimId);
-  const rcpt = findUserByIdentity(ctx.db, row.recipient_kind, row.recipient_provider_id);
-  if (rcpt) notify(ctx, rcpt.id, { type: 'payment_received', title: (sender && sender.display_name || 'Someone') + ' sent you ' + formatUsd(BigInt(row.amount_micro)), privateTitle: 'You have a payment waiting', body: 'Open it to claim it.', amountMicro: row.amount_micro, action: { label: 'Claim', href: '/claim/' + claimId } });
+  notify(ctx, userId, { ref: claimId, type: 'claim_created', title: 'Payment ready to claim', privateTitle: 'Payment ready to claim', body: formatUsd(BigInt(row.amount_micro)) + ' is waiting for ' + row.recipient_label + (row.needs_release ? '. It is held for you. Approve it when you are ready for them to claim.' : '. Share the link so they can claim it.'), amountMicro: row.amount_micro, action: { label: 'View', href: '/app?claim=' + claimId + '#activity' } });
+  if (!row.needs_release) announce(ctx, row, sender);
   return view(ctx, ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(claimId));
 }
 
@@ -166,6 +195,8 @@ function publicView(ctx, claimId) {
     returnedAt: v.returnedAt,
     from: (sender && sender.display_name) || 'Someone',
     note: row.note || null,
+    lockUntil: row.lock_until || null,
+    awaitingRelease: !!(row.needs_release && !row.released_at),
   };
 }
 
@@ -176,6 +207,7 @@ async function prepareClaim(ctx, { claimId, userId, recipientAddress }) {
   const st = effectiveStatus(row, ctx);
   if (st === 'expired') throw new ClaimError('expired', 'This payment has expired. The sender can take it back.', 410);
   if (st !== 'funded') throw new ClaimError('not_claimable', st === 'claimed' ? 'This payment was already claimed.' : 'This payment is not ready to claim.', st === 'claimed' ? 410 : 409);
+  if (row.needs_release && !row.released_at) throw new ClaimError('awaiting_release', 'The sender approves this payment before it can be claimed. You will be told when it is ready.', 409);
   const pidMatch = ctx.db.prepare('SELECT provider_id FROM identities WHERE user_id = ? AND kind = ?').all(userId, row.recipient_kind)
     .some((i) => recipientHash(row.recipient_kind, i.provider_id).toLowerCase() === row.recipient_hash.toLowerCase());
   if (!pidMatch) {
@@ -215,6 +247,7 @@ function prepareReclaim(ctx, { claimId, userId }) {
   if (row.sender_user_id !== userId) throw new ClaimError('not_yours', 'That payment is not yours.', 403);
   const st = effectiveStatus(row, ctx);
   if (!['funded', 'expired'].includes(st)) throw new ClaimError('bad_state', st === 'claimed' ? 'It was already claimed.' : 'That payment cannot be taken back.');
+  if (row.lock_until && nowSec(ctx) < row.lock_until) throw new ClaimError('locked', 'This payment is locked for the person you sent it to. You can take it back after ' + new Date(row.lock_until * 1000).toISOString().slice(0, 16).replace('T', ' ') + ' UTC.', 409);
   return { claimId, tx: { to: ctx.cfg.claim.contract, value: '0', data: encodeFunctionData({ abi, functionName: 'reclaim', args: [claimId] }) } };
 }
 
@@ -269,4 +302,4 @@ function sweep(ctx) {
   return { expiring, expired: Number(done.changes) };
 }
 
-module.exports = { newShort, detailFor, ClaimError, createDraft, confirmFunded, publicView, prepareClaim, confirmClaimed, prepareReclaim, confirmReclaimed, listForSender, sweep, effectiveStatus, view, ON };
+module.exports = { lockFor, release, newShort, detailFor, ClaimError, createDraft, confirmFunded, publicView, prepareClaim, confirmClaimed, prepareReclaim, confirmReclaimed, listForSender, sweep, effectiveStatus, view, ON };

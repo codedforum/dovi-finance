@@ -27,15 +27,15 @@ async function pool(items, limit, fn) {
   return out;
 }
 
-function batchTxs(ctx, rows, totalMicro, expiry) {
+function batchTxs(ctx, rows, totalMicro, expiry, lockUntil = null) {
   return [
     { to: ctx.cfg.base.usdc, value: '0', data: encodeFunctionData({ abi: ERC20_ABI, functionName: 'approve', args: [ctx.cfg.claim.contract, totalMicro] }), label: 'Approve' },
-    { to: ctx.cfg.claim.contract, value: '0', data: encodeFunctionData({ abi, functionName: 'createBatch', args: [rows.map((r) => r.id), rows.map((r) => r.recipient_hash), rows.map((r) => BigInt(r.amount_micro)), BigInt(expiry)] }), label: 'Send' },
+    { to: ctx.cfg.claim.contract, value: '0', data: lockUntil ? encodeFunctionData({ abi, functionName: 'createBatchLocked', args: [rows.map((r) => r.id), rows.map((r) => r.recipient_hash), rows.map((r) => BigInt(r.amount_micro)), BigInt(expiry), BigInt(lockUntil)] }) : encodeFunctionData({ abi, functionName: 'createBatch', args: [rows.map((r) => r.id), rows.map((r) => r.recipient_hash), rows.map((r) => BigInt(r.amount_micro)), BigInt(expiry)] }), label: 'Send' },
   ];
 }
 
 function itemView(ctx, r) {
-  return { claimId: r.id, to: r.recipient_label, kind: r.recipient_kind, amountMicro: r.amount_micro, feeMicro: r.fee_micro, status: claims.effectiveStatus(r, ctx), link: claims.view(ctx, r).link };
+  return { claimId: r.id, to: r.recipient_label, kind: r.recipient_kind, amountMicro: r.amount_micro, feeMicro: r.fee_micro, status: claims.effectiveStatus(r, ctx), link: claims.view(ctx, r).link, needsRelease: !!r.needs_release, released: !!r.released_at, lockUntil: r.lock_until || null };
 }
 
 function summaryOf(ctx, b, rows) {
@@ -43,11 +43,11 @@ function summaryOf(ctx, b, rows) {
   for (const r of rows) { const s = claims.effectiveStatus(r, ctx); by[s] = (by[s] || 0) + 1; }
   return {
     batchId: b.id, title: b.title, status: b.status, count: b.item_count, amountMicro: b.amount_micro, feeMicro: b.fee_micro,
-    totalMicro: (BigInt(b.amount_micro) + BigInt(b.fee_micro)).toString(), expiry: b.expiry, createdAt: b.created_at, fundedAt: b.funded_at || null, counts: by,
+    totalMicro: (BigInt(b.amount_micro) + BigInt(b.fee_micro)).toString(), expiry: b.expiry, createdAt: b.created_at, fundedAt: b.funded_at || null, counts: by, lockUntil: b.lock_until || null, payOnDelivery: !!b.pay_on_delivery,
   };
 }
 
-async function draftBatch(ctx, { userId, senderAddress, title, items }) {
+async function draftBatch(ctx, { userId, senderAddress, title, items, lockSeconds = null, payOnDelivery = false }) {
   ctx.registry.assertLive('base');
   if (!ctx.cfg.claim.contract) throw new BatchError('not_configured', 'Payments are not switched on yet.', 503);
   const sender = parseAddress(senderAddress);
@@ -89,6 +89,7 @@ async function draftBatch(ctx, { userId, senderAddress, title, items }) {
   const locked = ctx.db.prepare("SELECT COALESCE(SUM(CAST(amount_micro AS INTEGER) + CAST(fee_micro AS INTEGER)), 0) AS s FROM claims WHERE status = 'funded'").get().s;
   if (BigInt(locked) + amountTotal + feeTotal > c.globalCapMicro) throw new BatchError('global_cap', 'DOVI is at its beta limit for now. Try again soon.');
 
+  const lockUntil = claims.lockFor(ctx, lockSeconds);
   const t = nowMs(ctx); const expiry = nowSec(ctx) + c.expirySeconds; const batchId = newBatchId();
   const rows = [];
   ctx.db.exec('BEGIN IMMEDIATE');
@@ -98,15 +99,27 @@ async function draftBatch(ctx, { userId, senderAddress, title, items }) {
       const id = newClaimId(); const fee = feeFor(r.amount, c);
       ctx.db.prepare("INSERT INTO claims (id, sender_user_id, sender_address, recipient_kind, recipient_hash, recipient_provider_id, recipient_label, amount_micro, fee_micro, chain, status, expiry, created_at, updated_at, batch_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'base', 'draft', ?, ?, ?, ?, 'batch')")
         .run(id, userId, sender, r.kind, recipientHash(r.kind, r.pid), r.pid, String(r.label).slice(0, 80), r.amount.toString(), fee.toString(), expiry, t, t, batchId);
-      ctx.db.prepare('UPDATE claims SET short = ? WHERE id = ?').run(claims.newShort(ctx.db), id);
+      ctx.db.prepare('UPDATE claims SET short = ?, lock_until = ?, needs_release = ? WHERE id = ?').run(claims.newShort(ctx.db), lockUntil, payOnDelivery ? 1 : 0, id);
       rows.push(ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(id));
     }
+    ctx.db.prepare('UPDATE batches SET lock_until = ?, pay_on_delivery = ? WHERE id = ?').run(lockUntil, payOnDelivery ? 1 : 0, batchId);
     ctx.db.exec('COMMIT');
   } catch (e) { ctx.db.exec('ROLLBACK'); throw e; }
   audit(ctx.db, { actor: 'user:' + userId, action: 'batch.draft', subject: batchId, data: { count: rows.length, amountTotal, feeTotal } });
   const b = ctx.db.prepare('SELECT * FROM batches WHERE id = ?').get(batchId);
-  return { ...summaryOf(ctx, b, rows), items: rows.map((r) => itemView(ctx, r)), txs: batchTxs(ctx, rows, amountTotal + feeTotal, expiry),
+  return { ...summaryOf(ctx, b, rows), items: rows.map((r) => itemView(ctx, r)), txs: batchTxs(ctx, rows, amountTotal + feeTotal, expiry, lockUntil),
     preview: { lines: [{ label: 'Payments', value: String(rows.length) }, { label: 'They receive', value: formatUsd(amountTotal) }, { label: 'DOVI fee', value: formatUsd(feeTotal) }, { label: 'You pay', value: formatUsd(amountTotal + feeTotal) }], note: 'The fee is only charged for payments that get claimed. Anything not claimed in time can be taken back in full.' } };
+}
+
+function releaseBatch(ctx, { batchId, userId }) {
+  const b = ctx.db.prepare('SELECT * FROM batches WHERE id = ?').get(batchId);
+  if (!b || b.user_id !== userId) throw new BatchError('batch_not_found', 'That batch was not found.', 404);
+  if (!b.pay_on_delivery) throw new BatchError('no_release', 'This batch does not need your approval.', 409);
+  let n = 0;
+  for (const r of ctx.db.prepare("SELECT * FROM claims WHERE batch_id = ? AND needs_release = 1 AND released_at IS NULL AND status = 'funded'").all(batchId)) {
+    try { claims.release(ctx, { claimId: r.id, userId }); n++; } catch (e) { if (!(e instanceof claims.ClaimError)) throw e; }
+  }
+  return { released: n, batch: detail(ctx, { batchId, userId }) };
 }
 
 async function confirmBatchFunded(ctx, { batchId, userId, txHash }) {
@@ -137,4 +150,4 @@ function list(ctx, userId) {
     .map((b) => summaryOf(ctx, b, ctx.db.prepare('SELECT * FROM claims WHERE batch_id = ?').all(b.id)));
 }
 
-module.exports = { BatchError, MAX_ITEMS, draftBatch, confirmBatchFunded, detail, list };
+module.exports = { BatchError, MAX_ITEMS, draftBatch, confirmBatchFunded, detail, list, releaseBatch };

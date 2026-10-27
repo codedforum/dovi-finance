@@ -28,7 +28,9 @@ export async function reclaim(claimId, onStep = () => {}) {
 
 function claimRow(c) {
   const open = ['funded', 'expired'].includes(c.status);
-  return '<div class="item tap" role="button" tabindex="0" data-claim="' + esc(c.claimId) + '"><div class="ico" aria-hidden="true">✉</div><div class="mid"><div class="t">To ' + esc(c.to) + '</div><div class="d"><span class="status ' + esc(c.status) + '">' + esc(STATUS[c.status] || c.status) + '</span> ' + (c.status === 'funded' ? esc(inTime(c.expiry)) : '') + '</div><div class="d">Sent ' + esc(fmtDateTime(c.fundedAt || c.createdAt)) + '</div>' + (open ? '<div class="row-acts"><button class="btn sm ghost" data-copy="' + esc(c.link) + '" type="button">Copy link</button><button class="btn sm danger" data-reclaim="' + esc(c.claimId) + '" type="button">Take it back</button></div>' : '') + '</div><div class="amt">' + esc(usd(c.amountMicro)) + '</div></div>';
+  const locked = !!(c.lockUntil && Date.now() < c.lockUntil * 1000);
+  const needsOk = !!(c.needsRelease && !c.releasedAt && c.status === 'funded');
+  return '<div class="item tap" role="button" tabindex="0" data-claim="' + esc(c.claimId) + '"><div class="ico" aria-hidden="true">✉</div><div class="mid"><div class="t">To ' + esc(c.to) + '</div><div class="d"><span class="status ' + esc(c.status) + '">' + esc(STATUS[c.status] || c.status) + '</span> ' + (c.status === 'funded' ? esc(inTime(c.expiry)) : '') + '</div><div class="d">Sent ' + esc(fmtDateTime(c.fundedAt || c.createdAt)) + '</div>' + (locked ? '<div class="d"><span class="chip sm">Locked until ' + esc(fmtDateTime(c.lockUntil * 1000)) + '</span></div>' : '') + (needsOk ? '<div class="d"><span class="chip sm">Waiting for your approval</span></div>' : '') + (open ? '<div class="row-acts">' + (needsOk ? '<button class="btn sm mint" data-release="' + esc(c.claimId) + '" type="button">Approve</button>' : '') + '<button class="btn sm ghost" data-copy="' + esc(c.link) + '" type="button">Copy link</button>' + (locked ? '' : '<button class="btn sm danger" data-reclaim="' + esc(c.claimId) + '" type="button">Take it back</button>') + '</div>' : '') + '</div><div class="amt">' + esc(usd(c.amountMicro)) + '</div></div>';
 }
 
 function histRow(x) {
@@ -99,6 +101,15 @@ export async function openDetail(claimId, { reload = () => {} } = {}) {
   const paid = d.status === 'claimed' ? BigInt(d.amountMicro) + BigInt(d.chargedFeeMicro) : BigInt(d.amountMicro);
   s.set('<div class="rv"><div class="dh"><h2>Payment</h2><span class="status ' + esc(d.status) + '">' + esc(STATUS[d.status] || d.status) + '</span></div>' + recipientCard(person, { compact: true }) + '<div class="rv-amt" aria-label="' + esc(usd(d.amountMicro)) + '"><span class="cur">$</span><span class="w">' + esc(usd(d.amountMicro).replace('$', '').split('.')[0]) + '</span><span class="f">.' + esc(usd(d.amountMicro).split('.')[1] || '00') + '</span></div>' + (d.note ? '<div class="rv-note">&ldquo;' + esc(d.note) + '&rdquo;</div>' : '') + timeline(d) + '<div class="card rv-rows"><div class="rows"><div class="r"><span>Amount</span><b>' + esc(usd(d.amountMicro)) + '</b></div><div class="r"><span>DOVI fee</span><b>' + (d.status === 'claimed' ? esc(usd(d.chargedFeeMicro)) : '$0.00, not charged') + '</b></div><div class="r total"><span>' + (d.status === 'returned' ? 'You got back' : d.status === 'claimed' ? 'You paid' : 'Held for you') + '</span><b>' + esc(usd(d.status === 'returned' ? d.amountMicro : paid.toString())) + '</b></div>' + tx(d.txs.send, 'Send transaction') + tx(d.txs.claim, 'Claim transaction') + tx(d.txs.reclaim, 'Take back transaction') + '</div></div>' + (open ? '<div class="rv-actions">' + (d.link ? '<button class="btn block ghost" id="cp" type="button">Copy link</button>' : '') + '<button class="btn block danger-solid" id="tb" type="button">Take it back</button></div>' : '') + '<button class="btn block ghost" id="c" type="button" style="margin-top:10px">Close</button></div>');
   wireAvatars(s.el);
+  const lockedNow = !!(d.lockUntil && Date.now() < d.lockUntil * 1000);
+  const needsOk = !!(d.role === 'sender' && d.needsRelease && !d.releasedAt && d.status === 'funded');
+  if (d.lockUntil || needsOk) {
+    const anchor = s.el.querySelector('#tb') || s.el.querySelector('#c');
+    anchor.insertAdjacentHTML('beforebegin', (d.lockUntil ? '<p class="note">' + (lockedNow ? 'Locked for them until ' : 'Was locked for them until ') + esc(fmtDateTime(d.lockUntil * 1000)) + '.' + (lockedNow && d.role === 'sender' ? ' You cannot take it back before then.' : '') + '</p>' : '') + (needsOk ? '<button class="btn block mint" id="rel" type="button" style="margin-bottom:10px">Approve so they can claim</button>' : ''));
+    const rel = s.el.querySelector('#rel');
+    if (rel) rel.addEventListener('click', async () => { try { await busy(rel, () => api('/api/claims/' + claimId + '/release', { method: 'POST', body: {} })); toast({ title: 'Approved', body: 'They can claim it now.', ms: 3000 }); s.close(); reload(); } catch (er) { toast({ title: 'Could not approve', body: errorText(er), tone: 'bad', icon: '!' }); } });
+  }
+  if (lockedNow && d.role === 'sender') { const tbb = s.el.querySelector('#tb'); if (tbb) tbb.remove(); }
   if (['funded', 'claimed', 'returned'].includes(d.status)) {
     s.el.querySelector('#c').insertAdjacentHTML('beforebegin', '<button class="btn block ghost" id="rcp" type="button" style="margin-bottom:10px">Download receipt</button>');
     s.el.querySelector('#rcp').addEventListener('click', async (e) => {
@@ -165,6 +176,8 @@ export async function renderActivity(root) {
   more.addEventListener('click', () => loadHist(true));
   const act = (ev) => {
     const cp = ev.target.closest('[data-copy]'); if (cp) { copy(cp.dataset.copy).then((ok) => { if (ok) toast({ title: 'Link copied', ms: 2000 }); }); return; }
+    const rl = ev.target.closest('[data-release]');
+    if (rl) { busy(rl, () => api('/api/claims/' + rl.dataset.release + '/release', { method: 'POST', body: {} })).then(() => { toast({ title: 'Approved', body: 'They can claim it now.', ms: 3000 }); load(); }).catch((e) => toast({ title: 'Could not approve', body: errorText(e), tone: 'bad', icon: '!' })); return; }
     const rc = ev.target.closest('[data-reclaim]');
     if (rc) { const c = claims.find((x) => x.claimId === rc.dataset.reclaim); if (c) confirmTakeBack(c, { onDone: load }); return; }
     const row = ev.target.closest('[data-claim],[data-act]'); if (!row) return;

@@ -198,12 +198,15 @@ contract DoviClaimUpgradeable is
         Claim storage c = claims[id];
         if (c.status != OPEN) revert NotOpen();
         if (c.sender != msg.sender) revert NotSender();
+        _beforeReclaim(id);
         uint96 back = c.amount + c.fee;
         c.status = RECLAIMED;
         totalLocked -= back;
         token.safeTransfer(msg.sender, back);
         emit ClaimReclaimed(id, msg.sender, back);
     }
+
+    function _beforeReclaim(bytes32) internal view virtual {}
 
     function setPaused(bool value) external onlyOwner {
         paused = value;

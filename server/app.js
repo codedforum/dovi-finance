@@ -67,7 +67,7 @@ function createApp(ctx) {
     enabled: Boolean(ctx.env.CDP_PROJECT_ID) || !!ctx.devMock, projectId: ctx.env.DOVI_CDP_PROJECT_ID || ctx.env.CDP_PROJECT_ID || null,
     sdkUrl: 'https://esm.sh/@coinbase/cdp-core', chains: ctx.registry.listChains().filter((x) => x.status === 'live').map((x) => x.id),
     network: ctx.cfg.base.cdpNetwork, chainId: ctx.cfg.base.chainId, testnet: !!ctx.cfg.base.testnet,
-    googleClientId: ctx.env.GOOGLE_CLIENT_ID || null, emailAuth: true, inviteOnly: !!ctx.cfg.inviteOnly, xAuth: !!(ctx.cfg.x.clientId && ctx.cfg.x.redirectUri), mock: !!ctx.devMock,
+    googleClientId: ctx.env.GOOGLE_CLIENT_ID || null, emailAuth: true, lockEnabled: !!ctx.cfg.claim.lockEnabled, inviteOnly: !!ctx.cfg.inviteOnly, xAuth: !!(ctx.cfg.x.clientId && ctx.cfg.x.redirectUri), mock: !!ctx.devMock,
   }));
 
   const assertActive = (user) => { if (user && user.frozen_at) throw new HttpError(423, 'account_frozen', 'Your account is frozen, so sending is paused. Unfreeze it in Account to continue.'); };
@@ -355,12 +355,14 @@ function createApp(ctx) {
     const r = await resolveRecipient(ctx, body.to);
     return { kind: r.kind, label: r.label, hasAccount: !!r.existingUserId, profile: r.profile || null };
   }, { rl: ['money', 40] });
+  authed('POST', '/api/claims/:id/release', async ({ user, params }) => claims.release(ctx, { claimId: params.id, userId: user.id }), { rl: ['money', 60] });
+  authed('POST', '/api/batches/:id/release', async ({ user, params }) => batch.releaseBatch(ctx, { batchId: params.id, userId: user.id }), { rl: ['money', 30] });
   authed('POST', '/api/claims/draft', async ({ user, body }) => {
     assertActive(user);
     const amount = parseUsd(body.amount);
     const pl = body.paylink ? paylinks.forPayment(ctx, { code: String(body.paylink), payerId: user.id, amountMicro: amount }) : null;
     const r = await resolveRecipient(ctx, pl ? pl.to : body.to);
-    const d = claims.createDraft(ctx, { userId: user.id, senderAddress: body.address, kind: r.kind, providerId: r.providerId, label: r.label, amountMicro: amount, idempotencyKey: body.idempotencyKey ? String(body.idempotencyKey).slice(0, 80) : null, note: body.note || (pl ? pl.link.title : undefined) });
+    const d = claims.createDraft(ctx, { userId: user.id, senderAddress: body.address, kind: r.kind, providerId: r.providerId, label: r.label, amountMicro: amount, idempotencyKey: body.idempotencyKey ? String(body.idempotencyKey).slice(0, 80) : null, note: body.note || (pl ? pl.link.title : undefined), lockSeconds: body.lockHours ? Math.round(Number(body.lockHours) * 3600) : null, needsRelease: !!body.payOnDelivery });
     if (pl && d && d.claimId) paylinks.record(ctx, { paylinkId: pl.link.id, kind: 'claim', ref: d.claimId, amountMicro: amount, payerUserId: user.id });
     return d;
   }, { rl: ['money', 30] });
@@ -389,7 +391,7 @@ function createApp(ctx) {
     if (pl && pl.userId !== user.id && out && (out.txHash || body.txHash || out.id)) paylinks.record(ctx, { paylinkId: pl.id, kind: 'direct', ref: out.txHash || body.txHash || out.id, amountMicro: amount, payerUserId: user.id });
     return out;
   }, { rl: ['money', 60] });
-  authed('POST', '/api/batches/draft', async ({ user, body }) => assertActive(user) || batch.draftBatch(ctx, { userId: user.id, senderAddress: body.address, title: body.title, items: body.items }), { rl: ['money', 10] });
+  authed('POST', '/api/batches/draft', async ({ user, body }) => assertActive(user) || batch.draftBatch(ctx, { userId: user.id, senderAddress: body.address, title: body.title, items: body.items, lockSeconds: body.lockHours ? Math.round(Number(body.lockHours) * 3600) : null, payOnDelivery: !!body.payOnDelivery }), { rl: ['money', 10] });
   authed('POST', '/api/batches/:id/funded', async ({ user, params, body }) => batch.confirmBatchFunded(ctx, { batchId: params.id, userId: user.id, txHash: body.txHash }), { rl: ['money', 90] });
   authed('GET', '/api/batches', async ({ user }) => ({ batches: batch.list(ctx, user.id), max: batch.MAX_ITEMS }));
   authed('GET', '/api/batches/:id', async ({ user, params }) => batch.detail(ctx, { batchId: params.id, userId: user.id }), { rl: ['money', 60] });

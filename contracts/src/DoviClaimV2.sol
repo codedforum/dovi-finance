@@ -35,7 +35,7 @@ contract DoviClaimV2 is DoviClaimUpgradeable {
     error AutoPayNotAllowed();
     error AutoPayLimit();
 
-    function implementationVersion() external pure override returns (uint16) {
+    function implementationVersion() external pure virtual override returns (uint16) {
         return 2;
     }
 

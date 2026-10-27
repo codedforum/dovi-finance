@@ -39,6 +39,7 @@ function loadConfig(env = process.env) {
       feeBps: int(env, 'DOVI_FEE_BPS', 100),
       feeMinMicro: int(env, 'DOVI_FEE_MIN_MICRO', 100000),
       maxFeeBps: 150n,
+      lockEnabled: env.DOVI_CLAIM_V3 === '1',
       minAmountMicro: int(env, 'DOVI_MIN_AMOUNT_MICRO', 1000000),
       perClaimCapMicro: int(env, 'DOVI_CAP_PER_CLAIM_MICRO', 10000000),
       perUserDayCapMicro: int(env, 'DOVI_CAP_PER_USER_DAY_MICRO', 50000000),
