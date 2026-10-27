@@ -16,7 +16,9 @@ const { feeFor } = require('../server/money');
 
 const PORT = Number(process.env.PORT || 3399);
 const ctx = makeCtx({ env: { DOVI_ENV: 'dev', DOVI_URL: 'http://localhost:' + PORT, X_CLIENT_ID: 'dev', X_REDIRECT_URI: 'http://localhost:' + PORT + '/api/auth/x/callback' } });
-ctx.devMock = true; ctx.env = {};
+ctx.devMock = true;
+ctx.cfg.giveaway = true; ctx.cfg.payBaseUrl = 'http://localhost:' + PORT;
+ctx.engagement = { async tweet(id) { return { id, authorId: '555', authorHandle: 'bob', isReply: false }; }, async retweeters() { return ['amara', 'kofi', 'lena', 'tunde', 'zed', 'ola', 'ife'].map((h, i) => ({ id: String(100 + i), handle: h })); }, async replies() { return ['amara', 'kofi', 'lena', 'tunde', 'zed', 'ola', 'bob'].map((h, i) => ({ id: h === 'bob' ? '555' : String(100 + i), handle: h })); }, async quotes() { return []; } }; ctx.env = {};
 ctx.cfg.publicDir = path.join(__dirname, '..', 'public');
 ctx.now = () => Date.now(); ctx.clock = null;
 ctx.hub = makeHub(); ctx.notify = makeNotifier(ctx.db, ctx.hub, ctx.now);
@@ -46,6 +48,12 @@ http.createServer(async (req, res) => {
     if (label && /^x:/.test(identity)) ctx.db.prepare("UPDATE identities SET label = ? WHERE user_id = ? AND kind = 'x'").run(label, user.id);
     res.writeHead(200, { 'content-type': 'application/json', 'set-cookie': cookieFor(ctx.sessions.mint(identity), { secure: false }) });
     return res.end(JSON.stringify({ ok: true, userId: user.id }));
+  }
+  if (u.pathname === '/api/dev/draw' && req.method === 'POST') {
+    ctx.cfg.giveaway = true;
+    ctx.db.prepare("UPDATE giveaways SET ends_at = 1 WHERE status = 'open'").run();
+    const r = await require('../server/giveaway').drawDue(ctx);
+    return json(res, 200, r);
   }
   if (u.pathname === '/api/dev/mention' && req.method === 'POST') {
     const m = await readBody(req);

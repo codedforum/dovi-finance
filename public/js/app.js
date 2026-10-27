@@ -7,6 +7,7 @@ import { renderActivity } from './activity.js?v=dev';
 import { renderAgent } from './agent.js?v=dev';
 import { renderLinks } from './links.js?v=dev';
 import { renderInvite } from './invite.js?v=dev';
+import { renderGiveaways } from './giveaways.js?v=dev';
 import { renderBatch } from './batch.js?v=dev';
 import { renderWithdraw } from './withdraw.js?v=dev';
 import { renderAutopay } from './autopay.js?v=dev';
@@ -14,7 +15,7 @@ import { renderAccount, openAccountSheet, loadAccount, setTopAvatar } from './ac
 import { startNotifications, openPanel } from './notify.js?v=dev';
 import { $, $$, toast, errorText } from './ui.js?v=dev';
 
-const SCREENS = { home: renderHome, send: renderSend, activity: renderActivity, agent: renderAgent, account: renderAccount, batch: renderBatch, withdraw: renderWithdraw, autopay: renderAutopay, links: renderLinks, invite: renderInvite };
+const SCREENS = { home: renderHome, send: renderSend, activity: renderActivity, agent: renderAgent, account: renderAccount, batch: renderBatch, withdraw: renderWithdraw, autopay: renderAutopay, links: renderLinks, invite: renderInvite, giveaways: renderGiveaways };
 const session = { address: null, user: null };
 
 function current() { const h = (location.hash || '#home').slice(1); return SCREENS[h] ? h : 'home'; }

@@ -626,3 +626,32 @@ test('proof receipts: only a party to the payment can share it, the public page 
   assert.equal((await s.call('GET', '/api/claims/' + d.claimId + '/receipt', { identity: alice })).status, 200);
   await s.close();
 });
+
+test('giveaway routes: only the owner of a post can start one, the public record has no private data, winners become a payout list, and the page carries a preview', async () => {
+  const s = await boot();
+  s.ctx.cfg.giveaway = true; s.ctx.cfg.payBaseUrl = 'https://dovi.finance';
+  s.ctx.engagement = { async tweet(id) { return id === '30000' ? { id, authorId: '999', isReply: false } : id === '30100' ? { id, authorId: '555', isReply: true } : { id, authorId: '555', isReply: false }; }, async retweeters() { return [{ id: '1', handle: 'a' }, { id: '2', handle: 'b' }, { id: '3', handle: 'c' }]; }, async replies() { return [{ id: '1', handle: 'a' }, { id: '2', handle: 'b' }, { id: '3', handle: 'c' }]; }, async quotes() { return []; } };
+  const bob = 'x:555'; userFromSession(s.ctx, bob); s.ctx.db.prepare("UPDATE identities SET label = '@bob' WHERE kind = 'x' AND provider_id = '555'").run();
+  const post = (body, identity = bob) => s.call('POST', '/api/giveaways', { identity, body });
+  const base = { tweet: 'https://x.com/bob/status/20000', winners: 2, hours: 1, rt: true, comment: true, like: true, prize: '5' };
+  assert.equal((await post(base, 'email:nox@mail.com')).status, 400);
+  assert.equal((await post({ ...base, tweet: 'nonsense' })).status, 400);
+  assert.equal((await post({ ...base, rt: false, comment: false, quote: false })).status, 400);
+  assert.equal((await post({ ...base, tweet: 'https://x.com/x/status/30000' })).status, 403);
+  assert.equal((await post({ ...base, tweet: 'https://x.com/bob/status/30100' })).status, 400);
+  assert.equal((await post({ ...base, winners: 50 })).status, 400);
+  const ok = await (await post(base)).json(); assert.equal(ok.giveaway.winners, 2); assert.equal(ok.giveaway.prizeMicro, '5000000'); assert.match(ok.giveaway.url, /^https:\/\/dovi\.finance\/g\/\d+$/);
+  const pub0 = await (await fetch(s.base + '/api/giveaway/' + ok.giveaway.id)).json(); assert.equal(pub0.status, 'open'); assert.equal(pub0.creator, '@bob'); assert.ok(!JSON.stringify(pub0).includes('user_id'));
+  assert.equal((await s.call('GET', '/api/giveaways/' + ok.giveaway.id + '/pay', { identity: bob })).status, 409);
+  s.ctx.clock && (s.ctx.clock.t += 3700000); s.ctx.now = () => Date.now() + 3700000;
+  const done = await require('../server/giveaway').drawDue(s.ctx); assert.equal(done.processed[0].status, 'drawn');
+  const pay = await (await s.call('GET', '/api/giveaways/' + ok.giveaway.id + '/pay', { identity: bob })).json();
+  assert.equal(pay.lines.length, 2); assert.ok(pay.lines.every((l) => /^@[abc] 5$/.test(l)));
+  assert.equal((await s.call('GET', '/api/giveaways/' + ok.giveaway.id + '/pay', { identity: 'email:eve@mail.com' })).status, 404);
+  const pub = await (await fetch(s.base + '/api/giveaway/' + ok.giveaway.id)).json(); assert.equal(pub.status, 'drawn'); assert.equal(pub.pool.length, 3); assert.equal(pub.result.winners.length, 2);
+  const page = await (await fetch(s.base + '/g/' + ok.giveaway.id)).text(); assert.match(page, /<title>Giveaway winners from @bob \| DOVI<\/title>/); assert.match(page, /twitter:card/);
+  assert.equal((await fetch(s.base + '/api/giveaway/99999')).status, 404);
+  assert.equal((await s.call('POST', '/api/giveaways/' + ok.giveaway.id + '/cancel', { identity: bob, body: {} })).status, 404);
+  s.ctx.cfg.giveaway = false; assert.equal((await post({ ...base, tweet: 'https://x.com/bob/status/20100' })).status, 503);
+  await s.close();
+});

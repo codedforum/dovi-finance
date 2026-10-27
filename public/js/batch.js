@@ -54,12 +54,14 @@ export async function renderBatch(root, session, { go }) {
     '<h2 class="sec">Past batches</h2><div class="list" id="bh"><div class="skeleton" style="height:60px"></div></div>';
   const f = root.querySelector('#bf'); const msg = root.querySelector('#bm'); const prev = root.querySelector('#bp');
   const ta = f.querySelector('#bl'); const def = f.querySelector('#bd');
+  let pre = null; try { pre = sessionStorage.getItem('dovi.batchlines'); sessionStorage.removeItem('dovi.batchlines'); } catch { pre = null; }
   const redraw = () => {
     const rows = parseLines(ta.value, def.value.trim().replace(/^\$/, ''));
     const ok = rows.filter((r) => !r.error); const total = ok.reduce((s, r) => s + Math.round(Number(r.amount) * 1e6), 0);
     prev.innerHTML = rows.length ? '<div class="bprev"><b>' + ok.length + ' of ' + rows.length + ' lines ready</b>' + (ok.length ? ' &middot; ' + esc(usd(total)) + ' before the fee' : '') + rows.filter((r) => r.error).slice(0, 4).map((r) => '<p class="hint" style="color:var(--red);margin:4px 0 0">' + esc(r.line.slice(0, 40)) + ': ' + esc(r.error) + '</p>').join('') + '</div>' : '';
   };
   ta.addEventListener('input', redraw); def.addEventListener('input', redraw);
+  if (pre) { ta.value = String(pre).slice(0, 4000); redraw(); }
   const loadHistory = () => api('/api/batches').then((r) => {
     const el = root.querySelector('#bh'); if (!el) return;
     el.innerHTML = r.batches.length ? r.batches.map((b) => '<button class="item" data-b="' + esc(b.batchId) + '" type="button"><div class="ico" aria-hidden="true">&#8599;</div><div class="mid"><b>' + esc(b.title || 'Batch payout') + '</b><small>' + esc(b.count) + ' payments &middot; ' + esc(fmtDateTime(b.fundedAt || b.createdAt)) + '</small></div><div class="amt">' + esc(usd(b.totalMicro)) + '</div></button>').join('') : '<p class="hint">No batches yet.</p>';

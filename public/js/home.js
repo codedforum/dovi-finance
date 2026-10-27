@@ -20,6 +20,7 @@ export async function renderHome(root, session, { go }) {
     '<button class="tile t-gold" data-a="autopay" type="button"><span class="ti2" aria-hidden="true">@</span><b>Pay from X</b><small>Tweet a payment, DOVI sends it.</small></button>',
     '<button class="tile t-lilac" data-a="withdraw" type="button"><span class="ti2" aria-hidden="true">⇥</span><b>Withdraw</b><small>To your Base wallet or, soon, cash.</small></button>',
     '<button class="tile t-mint" data-a="links" type="button"><span class="ti2" aria-hidden="true">&#8734;</span><b>Payment links</b><small>Your pay-me link and reusable links.</small></button>',
+    '<button class="tile t-gold" data-a="giveaways" type="button"><span class="ti2" aria-hidden="true">&#10022;</span><b>Giveaways</b><small>Pick winners from your X post.</small></button>',
     '<button class="tile t-lilac" data-a="invite" type="button"><span class="ti2" aria-hidden="true">&#9733;</span><b>Invite friends</b><small>Your permanent invite code.</small></button>',
     '<button class="tile t-blue" data-a="receive" type="button"><span class="ti2" aria-hidden="true">↓</span><b>Receive</b><small>Your handle and address.</small></button>',
     '<button class="tile t-lilac" data-a="activity" type="button"><span class="ti2" aria-hidden="true">≡</span><b>Activity</b><small>Receipts, claims and returns.</small></button>',
@@ -52,6 +53,7 @@ export async function renderHome(root, session, { go }) {
     if (k === 'autopay') return go('autopay');
     if (k === 'links') return go('links');
     if (k === 'invite') return go('invite');
+    if (k === 'giveaways') return go('giveaways');
     if (k === 'withdraw') return go('withdraw');
     if (k === 'activity') return go('activity');
     if (k === 'agent') return go('agent');

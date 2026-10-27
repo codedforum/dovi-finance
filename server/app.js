@@ -8,6 +8,7 @@ const { resolveRecipient, lookupXHandle } = require('./auth/resolve');
 const waitlist = require('./waitlist');
 const paylinks = require('./paylinks');
 const receipts = require('./receipts');
+const giveaway = require('./giveaway');
 const { parseUsd, formatUsd, MoneyError } = require('./money');
 const { IdError, parseAddress } = require('./ids');
 const { ChainNotLive } = require('./chains');
@@ -289,6 +290,37 @@ function createApp(ctx) {
     return v;
   }, { rl: ['pay', 60] });
 
+  /* giveaways */
+  pub('GET', '/api/giveaway/:id', async ({ params }) => {
+    const v = giveaway.publicView(ctx, params.id);
+    if (!v) throw new HttpError(404, 'not_found', 'That giveaway was not found.');
+    return v;
+  }, { rl: ['pay', 60] });
+  authed('GET', '/api/giveaways', async ({ user }) => ({ enabled: !!ctx.cfg.giveaway, giveaways: giveaway.list(ctx, user.id), maxWinners: giveaway.MAX_WINNERS }));
+  authed('POST', '/api/giveaways', async ({ user, body }) => {
+    assertActive(user);
+    if (!ctx.cfg.giveaway) throw new HttpError(503, 'giveaways_off', 'Giveaways are not switched on yet.');
+    const tweetId = giveaway.tweetIdFromUrl(body.tweet);
+    if (!tweetId) throw new HttpError(400, 'bad_tweet', 'Paste the link to your post, like https://x.com/you/status/123.');
+    const winners = Number(body.winners); const hours = Number(body.hours);
+    if (!Number.isInteger(winners) || winners < 1 || winners > giveaway.MAX_WINNERS) throw new HttpError(400, 'winners', 'Pick between 1 and ' + giveaway.MAX_WINNERS + ' winners.');
+    if (!(hours >= 1 / 6 && hours <= 168)) throw new HttpError(400, 'duration', 'A giveaway runs from 10 minutes to 7 days.');
+    const reqs = { like: !!body.like, rt: !!body.rt, comment: !!body.comment, quote: !!body.quote, follow: false };
+    if (!reqs.rt && !reqs.comment && !reqs.quote) throw new HttpError(400, 'requirements', 'Choose at least one thing that can be checked: retweet, reply or quote. Likes cannot be checked on X.');
+    let prizeMicro = null; if (body.prize) prizeMicro = parseUsd(body.prize).toString();
+    const x = require('./identity').userIdentities(ctx.db, user.id).find((i) => i.kind === 'x');
+    if (!x) throw new HttpError(400, 'x_required', 'Link your X account first.');
+    let t = null;
+    try { t = ctx.engagement && ctx.engagement.tweet ? await ctx.engagement.tweet(tweetId) : null; } catch { t = null; }
+    if (!t) throw new HttpError(503, 'cannot_check', 'I could not check that post right now. Try again in a minute.');
+    if (String(t.authorId) !== String(x.provider_id)) throw new HttpError(403, 'not_your_post', 'That post is not from your linked X account.');
+    if (t.isReply) throw new HttpError(400, 'not_original', 'Use the original post, not a reply.');
+    const g = giveaway.create(ctx, { userId: user.id, tweetId, parsed: { winners, ms: Math.round(hours * 3600000), reqs, prizeMicro } });
+    return { giveaway: g };
+  }, { rl: ['money', 10] });
+  authed('POST', '/api/giveaways/:id/cancel', async ({ user, params }) => ({ giveaway: giveaway.cancel(ctx, { userId: user.id, id: params.id }) }), { rl: ['money', 20] });
+  authed('GET', '/api/giveaways/:id/pay', async ({ user, params }) => giveaway.payLines(ctx, { userId: user.id, id: params.id }));
+
   /* pay-me and payment links */
   pub('GET', '/api/pay/handle/:handle', async ({ params }) => {
     let x;
@@ -473,12 +505,26 @@ function createApp(ctx) {
     res.end(html); return true;
   }
 
+
+  async function serveGiveawayPage(req, res, pathname) {
+    let html;
+    try { html = require('node:fs').readFileSync(require('node:path').join(ctx.cfg.publicDir, 'giveaway.html'), 'utf8'); } catch { return false; }
+    let title = 'DOVI giveaway'; let desc = 'A giveaway draw run by DOVI. The winners are picked at random and the draw can be checked.';
+    try { const v = giveaway.publicView(ctx, pathname.split('/')[2]); if (v) { title = (v.status === 'drawn' ? 'Giveaway winners' : 'Giveaway') + (v.creator ? ' from ' + v.creator : '') + ' | DOVI'; desc = v.winners + (v.winners === 1 ? ' winner' : ' winners') + ' picked at random from people who retweeted and replied. The draw record is public.'; } } catch { /* keep defaults */ }
+    const img = ctx.cfg.ogImage || (ctx.cfg.publicUrl + '/brand/dovi-og-background-20260828.png');
+    const meta = '<title>' + attr(title) + '</title><meta name="description" content="' + attr(desc) + '"><meta name="dovi-app" content="' + attr(ctx.cfg.publicUrl) + '"><meta property="og:url" content="' + attr(ctx.cfg.payBaseUrl + pathname) + '"><meta property="og:type" content="website"><meta property="og:site_name" content="DOVI"><meta property="og:title" content="' + attr(title) + '"><meta property="og:description" content="' + attr(desc) + '"><meta property="og:image" content="' + attr(img) + '"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="' + attr(title) + '"><meta name="twitter:description" content="' + attr(desc) + '"><meta name="twitter:image" content="' + attr(img) + '">';
+    html = html.replace(/<title>[\s\S]*?<\/title>/, meta);
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', ...secHeaders() });
+    if (req.method === 'HEAD') { res.end(); return true; }
+    res.end(html); return true;
+  }
+
   async function handler(req, res) {
     const url = new URL(req.url, 'http://localhost');
     const pathname = url.pathname;
     if (ctx.cfg.base.testnet) res.setHeader('x-robots-tag', 'noindex, nofollow');
     const fail = (e) => {
-      const known = e instanceof HttpError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof xpay.XPayError || e instanceof waitlist.WaitlistError || e instanceof paylinks.PaylinkError || e instanceof receipts.ReceiptError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
+      const known = e instanceof HttpError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof xpay.XPayError || e instanceof waitlist.WaitlistError || e instanceof paylinks.PaylinkError || e instanceof receipts.ReceiptError || e instanceof giveaway.GiveawayError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
       const status = e instanceof ChainNotLive ? 503 : (e.status || (known ? 400 : 500));
       if (!known) console.error('[dovi] unhandled', e && e.stack || e);
       const code = e instanceof ChainNotLive ? 'chain_not_live' : (e.code || 'server_error');
@@ -504,6 +550,8 @@ function createApp(ctx) {
         if (out && out.__cookie) { h['set-cookie'] = out.__cookie; delete out.__cookie; }
         return json(res, 200, out, h);
       }
+      const gvPage = /^\/g\/\d{1,10}$/.test(pathname);
+      if (gvPage && (req.method === 'GET' || req.method === 'HEAD')) { if (await serveGiveawayPage(req, res, pathname)) return; }
       const proofPage = /^\/r\/[2-9a-hj-km-np-zA-HJ-NP-Z]{12}$/.test(pathname);
       if (proofPage && (req.method === 'GET' || req.method === 'HEAD')) { if (await serveProofPage(req, res, pathname)) return; }
       const payPage = /^\/(?:pay\/@?[A-Za-z0-9_]{1,15}|p\/[2-9a-hj-km-np-zA-HJ-NP-Z]{8})$/.test(pathname);

@@ -52,6 +52,8 @@ async function processMention(ctx, m) {
     ctx.db.prepare('INSERT INTO x_mentions (tweet_id, author_id, author_handle, text, status, detail, claim_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, String(m.authorId), m.authorHandle || null, String(m.text || '').slice(0, 400), status, detail || null, claimId || null, nowMs(ctx));
     return { status, detail: detail || null, claimId: claimId || null };
   };
+  const gv = require('./giveaway').parseGiveaway(m.text);
+  if (gv) return require('./giveaway').fromMention(ctx, m, gv, { queueReply, done });
   const cmd = parseCommand(m.text, { replyTo: m.isReplyTo });
   if (!cmd) return done('ignored');
   const who = '@' + (m.authorHandle || 'there');
@@ -168,12 +170,12 @@ function makeMentionReader(env = process.env, f = fetch) {
   if (!key) return null;
   return {
     async fetchMentions(sinceSec) {
-      const query = '@' + handle + ' (send OR pay OR give OR tip OR usdc OR usd OR dollars OR bucks) -from:' + handle + (sinceSec ? ' since_time:' + Number(sinceSec) : '');
+      const query = '@' + handle + ' (send OR pay OR give OR tip OR usdc OR usd OR dollars OR bucks OR giveaway OR winner OR winners OR raffle) -from:' + handle + (sinceSec ? ' since_time:' + Number(sinceSec) : '');
       const r = await f('https://api.twitterapi.io/twitter/tweet/advanced_search?queryType=Latest&query=' + encodeURIComponent(query), { headers: { 'X-API-Key': key, 'user-agent': 'dovi/1.0' } });
       if (!r.ok) throw new Error('mentions ' + r.status);
       const j = await r.json();
       const list = (j.tweets || (j.data && j.data.tweets) || []);
-      return list.map((t) => ({ id: String(t.id), text: t.text, authorId: String(t.author && t.author.id), authorHandle: t.author && (t.author.userName || t.author.username), createdAt: t.createdAt, createdSec: Math.floor(new Date(t.createdAt).getTime() / 1000) || 0, isReplyTo: t.inReplyToUsername || null }))
+      return list.map((t) => ({ id: String(t.id), text: t.text, authorId: String(t.author && t.author.id), authorHandle: t.author && (t.author.userName || t.author.username), createdAt: t.createdAt, createdSec: Math.floor(new Date(t.createdAt).getTime() / 1000) || 0, isReplyTo: t.inReplyToUsername || null, replyToId: t.inReplyToId ? String(t.inReplyToId) : null }))
         .filter((t) => t.id && t.authorId && t.authorId !== 'undefined' && String(t.authorHandle || '').toLowerCase() !== String(handle).toLowerCase());
     },
   };

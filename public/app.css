@@ -587,3 +587,8 @@ button.item:hover{border-color:rgba(12,111,69,.4)}
 .proof-ft{color:var(--green-d);font-weight:800;margin-bottom:12px}
 .freezebar{position:sticky;top:0;z-index:35;display:flex;align-items:center;justify-content:space-between;gap:10px;background:#ffe59b;color:#4a3300;padding:10px 16px;font-weight:700;font-size:14px}
 .freezebar .btn{min-height:34px}
+
+/* Giveaways */
+.gchecks{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:2px 12px;margin-bottom:6px}
+.gchecks .swrow:first-child{border-top:0}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
