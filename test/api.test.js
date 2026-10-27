@@ -329,3 +329,47 @@ test('X link from a signed in email user adds the X identity to the same account
   assert.deepEqual(me1.user.identities.map((i) => i.kind).sort(), ['email', 'x']);
   await s.close();
 });
+
+test('waitlist: X login joins with a permanent code, a referral counts once, email is saved, the cookie lasts a year', async () => {
+  const people = { c1: { id: '1001', username: 'ada', name: 'Ada', profile_image_url: 'https://pbs.twimg.com/profile_images/1/a_normal.jpg' }, c2: { id: '1002', username: 'bo', name: 'Bo' } };
+  const s = await boot({ fetch: async (url, init) => {
+    if (String(url).includes('oauth2/token')) return { ok: true, json: async () => ({ access_token: String(init.body).match(/code=(c\d)/)[1] }) };
+    return { ok: true, json: async () => ({ data: people[String(init.headers.authorization).replace('Bearer ', '')] }) };
+  } });
+  s.ctx.env = { X_CLIENT_SECRET: 'sec' };
+  s.ctx.cfg.x.clientSecret = 'sec';
+  const origin = 'https://dovi.finance';
+  const join = async (code, ref) => {
+    const st = await s.call('GET', '/api/waitlist/x/start' + (ref ? '?ref=' + ref : ''));
+    assert.equal(st.status, 302);
+    const loc = new URL(st.headers.get('location'));
+    assert.equal(loc.searchParams.get('redirect_uri'), 'https://dovi.finance/api/waitlist/x/callback');
+    return s.call('GET', '/api/waitlist/x/callback?code=' + code + '&state=' + loc.searchParams.get('state'), { noOrigin: true });
+  };
+  const cfg = await (await fetch(s.base + '/api/waitlist/config')).json(); assert.equal(cfg.x, true);
+  const a = await join('c1');
+  assert.equal(a.status, 302); assert.match(a.headers.get('location'), /^\/waitlist\?joined=1/);
+  const sc = a.headers.get('set-cookie'); assert.match(sc, /dovi_wl=.*HttpOnly/); assert.match(sc, /Max-Age=31536000/);
+  const ca = sc.split(';')[0];
+  const me = await (await fetch(s.base + '/api/waitlist/me', { headers: { cookie: ca } })).json();
+  assert.equal(me.profile.handle, '@ada'); assert.equal(me.profile.position, 1); assert.match(me.profile.refCode, /^[2-9A-HJKMNP-Z]{8}$/);
+  assert.match(me.profile.avatarUrl, /_400x400/);
+  const again = await join('c1');
+  assert.equal(again.headers.get('location'), '/waitlist');
+  assert.equal((await (await fetch(s.base + '/api/waitlist/me', { headers: { cookie: again.headers.get('set-cookie').split(';')[0] } })).json()).profile.refCode, me.profile.refCode);
+  const b = await join('c2', me.profile.refCode);
+  assert.equal(b.status, 302);
+  const me2 = await (await fetch(s.base + '/api/waitlist/me', { headers: { cookie: ca } })).json();
+  assert.equal(me2.profile.referrals, 1);
+  assert.equal((await fetch(s.base + '/api/waitlist/me')).status, 401);
+  assert.equal((await fetch(s.base + '/api/waitlist/me', { headers: { cookie: 'dovi_wl=' + ca.split('=')[1].replace(/.$/, 'x') } })).status, 401);
+  const post = (path, body, cookie) => fetch(s.base + path, { method: 'POST', headers: { 'content-type': 'application/json', origin, ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body || {}) });
+  assert.equal((await post('/api/waitlist/email', { email: 'nope' }, ca)).status, 400);
+  assert.equal((await (await post('/api/waitlist/email', { email: 'Ada@Mail.com' }, ca)).json()).profile.email, 'ada@mail.com');
+  assert.equal((await post('/api/waitlist/email', { email: 'a@b.co' })).status, 401);
+  const evil = await fetch(s.base + '/api/waitlist/email', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://evil.test', cookie: ca }, body: JSON.stringify({ email: 'x@y.co' }) });
+  assert.equal(evil.status, 403);
+  const bad = await s.call('GET', '/api/waitlist/x/callback?code=c1&state=nope', { noOrigin: true });
+  assert.match(bad.headers.get('location'), /^\/waitlist\?error=x_bad_state/);
+  await s.close();
+});

@@ -1,0 +1,92 @@
+'use strict';
+const crypto = require('node:crypto');
+
+class WaitlistError extends Error {
+  constructor(code, message, status = 400) { super(message || code); this.name = 'WaitlistError'; this.code = code; this.status = status; }
+}
+
+const COOKIE = 'dovi_wl';
+const YEAR_S = 365 * 24 * 3600;
+const CODE_CHARS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+const now = (ctx) => (ctx.now ? ctx.now() : Date.now());
+
+function sessionKey(env) {
+  const base = env.DOVI_WAITLIST_SECRET || env.X_CLIENT_SECRET || '';
+  return crypto.createHmac('sha256', base).update('dovi-waitlist-session-v1').digest();
+}
+function mintSession(env, xId, nowMs) {
+  const p = Buffer.from(JSON.stringify({ t: String(xId), e: Math.floor(nowMs / 1000) + YEAR_S })).toString('base64url');
+  return p + '.' + crypto.createHmac('sha256', sessionKey(env)).update(p).digest('base64url');
+}
+function readSession(env, token, nowMs) {
+  const s = String(token || ''); const i = s.indexOf('.');
+  if (i < 1 || !(env.DOVI_WAITLIST_SECRET || env.X_CLIENT_SECRET)) return null;
+  const p = s.slice(0, i); const sig = Buffer.from(s.slice(i + 1), 'base64url');
+  const want = crypto.createHmac('sha256', sessionKey(env)).update(p).digest();
+  if (sig.length !== want.length || !crypto.timingSafeEqual(sig, want)) return null;
+  try { const j = JSON.parse(Buffer.from(p, 'base64url').toString()); return j.e * 1000 > nowMs && /^\d+$/.test(j.t) ? j.t : null; } catch { return null; }
+}
+function cookieFor(token, secure) { return COOKIE + '=' + encodeURIComponent(token) + '; HttpOnly; ' + (secure ? 'Secure; ' : '') + 'SameSite=Lax; Path=/; Max-Age=' + YEAR_S; }
+function clearCookie(secure) { return COOKIE + '=; HttpOnly; ' + (secure ? 'Secure; ' : '') + 'SameSite=Lax; Path=/; Max-Age=0'; }
+function tokenFromReq(req) {
+  const m = new RegExp('(?:^|;\\s*)' + COOKIE + '=([^;]+)').exec((req.headers && req.headers.cookie) || '');
+  if (!m) return null;
+  try { return decodeURIComponent(m[1]); } catch { return null; }
+}
+
+function newCode(db) {
+  for (let n = 0; n < 20; n++) {
+    let c = '';
+    const b = crypto.randomBytes(8);
+    for (let i = 0; i < 8; i++) c += CODE_CHARS[b[i] % CODE_CHARS.length];
+    if (!db.prepare('SELECT 1 FROM waitlist WHERE ref_code = ?').get(c)) return c;
+  }
+  throw new WaitlistError('code_failed', 'Could not make your code. Please try again.', 500);
+}
+
+function normRef(v) { const c = String(v || '').trim().toUpperCase(); return /^[2-9A-HJKMNP-Z]{8}$/.test(c) ? c : null; }
+
+function safeAvatar(url) {
+  const u = String(url || '');
+  return /^https:\/\/pbs\.twimg\.com\/[A-Za-z0-9_\/.\-]+$/.test(u) ? u.replace('_normal.', '_400x400.') : null;
+}
+
+function join(ctx, x, refCode) {
+  const db = ctx.db; const t = now(ctx);
+  const handle = x.handle ? '@' + String(x.handle).replace(/^@/, '') : null;
+  const name = x.name ? String(x.name).slice(0, 60) : null;
+  const avatar = safeAvatar(x.avatar);
+  const have = db.prepare('SELECT * FROM waitlist WHERE x_id = ?').get(x.xId);
+  if (have) {
+    db.prepare('UPDATE waitlist SET x_handle = ?, name = COALESCE(?, name), avatar_url = COALESCE(?, avatar_url), last_seen_at = ? WHERE id = ?').run(handle, name, avatar, t, have.id);
+    return { row: db.prepare('SELECT * FROM waitlist WHERE id = ?').get(have.id), created: false };
+  }
+  let by = null;
+  const rc = normRef(refCode);
+  if (rc) { const r = db.prepare('SELECT id FROM waitlist WHERE ref_code = ?').get(rc); if (r) by = r.id; }
+  const info = db.prepare('INSERT INTO waitlist (x_id, x_handle, name, avatar_url, ref_code, referred_by, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(x.xId, handle, name, avatar, newCode(db), by, t, t);
+  return { row: db.prepare('SELECT * FROM waitlist WHERE id = ?').get(Number(info.lastInsertRowid)), created: true };
+}
+
+function profile(ctx, row) {
+  const db = ctx.db;
+  const position = Number(db.prepare('SELECT COUNT(*) AS n FROM waitlist WHERE id <= ?').get(row.id).n);
+  const referrals = Number(db.prepare('SELECT COUNT(*) AS n FROM waitlist WHERE referred_by = ?').get(row.id).n);
+  const site = (ctx.env && ctx.env.WAITLIST_SITE_URL) || 'https://dovi.finance';
+  return { name: row.name, handle: row.x_handle, avatarUrl: row.avatar_url, email: row.email, refCode: row.ref_code, refLink: site.replace(/\/+$/, '') + '/?ref=' + row.ref_code, referrals, position, joinedAt: row.created_at };
+}
+
+function setEmail(ctx, row, email) {
+  const e = String(email || '').trim().toLowerCase();
+  if (e.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e)) throw new WaitlistError('bad_email', 'Enter a valid email address.');
+  ctx.db.prepare('UPDATE waitlist SET email = ?, email_added_at = ? WHERE id = ?').run(e, now(ctx), row.id);
+  return ctx.db.prepare('SELECT * FROM waitlist WHERE id = ?').get(row.id);
+}
+
+function me(ctx, req) {
+  const id = readSession(ctx.env || {}, tokenFromReq(req), now(ctx));
+  if (!id) return null;
+  return ctx.db.prepare('SELECT * FROM waitlist WHERE x_id = ?').get(id) || null;
+}
+
+module.exports = { WaitlistError, mintSession, readSession, cookieFor, clearCookie, join, profile, setEmail, me, normRef, COOKIE };

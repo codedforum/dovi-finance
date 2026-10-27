@@ -5,6 +5,7 @@ const { sessionIdentity, cookieFor, clearCookie, COOKIE } = require('./auth/sess
 const { loginWithIdentity, userFromSession } = require('./auth/login');
 const { startXLogin, finishXLogin, XLoginError } = require('./auth/xlogin');
 const { resolveRecipient, lookupXHandle } = require('./auth/resolve');
+const waitlist = require('./waitlist');
 const { parseUsd, MoneyError } = require('./money');
 const { IdError, parseAddress } = require('./ids');
 const { ChainNotLive } = require('./chains');
@@ -105,6 +106,7 @@ function createApp(ctx) {
   pub('GET', '/api/auth/x/callback', async ({ query }) => {
     try {
       const r = await finishXLogin(ctx, { code: query.get('code'), state: query.get('state') });
+      if (r.extra) throw new XLoginError('x_bad_state', 'That sign in link is not valid. Please try again.');
       const l = loginWithIdentity(ctx, { kind: 'x', providerId: r.xId, label: '@' + r.handle, linkToUserId: r.linkUserId });
       if (!r.linkUserId && l.user.display_name == null) ctx.db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run('@' + r.handle, l.user.id);
       audit(ctx.db, { actor: 'user:' + l.user.id, action: 'auth.x' });
@@ -119,6 +121,48 @@ function createApp(ctx) {
       throw e;
     }
   }, { rl: ['auth', 20] });
+
+  /* waitlist (served on dovi.finance through a proxy) */
+  const wlRedirect = () => (ctx.env && ctx.env.WAITLIST_X_REDIRECT_URI) || 'https://dovi.finance/api/waitlist/x/callback';
+  pub('GET', '/api/waitlist/config', async () => ({
+    x: !!(ctx.cfg.x.clientId && ctx.cfg.x.clientSecret), count: Number(ctx.db.prepare('SELECT COUNT(*) AS n FROM waitlist').get().n),
+  }), { rl: ['wl', 60] });
+  pub('GET', '/api/waitlist/x/start', async ({ query }) => {
+    let url;
+    try { url = startXLogin(ctx, { redirectUri: wlRedirect(), returnTo: '/waitlist', extra: { kind: 'waitlist', ref: waitlist.normRef(query.get('ref')) } }).url; } catch (e) { if (e instanceof XLoginError) return { __redirect: '/waitlist?error=' + encodeURIComponent(e.code) }; throw e; }
+    return { __redirect: url };
+  }, { rl: ['wl', 20] });
+  pub('GET', '/api/waitlist/x/callback', async ({ query }) => {
+    try {
+      const r = await finishXLogin(ctx, { code: query.get('code'), state: query.get('state') });
+      if (!r.extra || r.extra.kind !== 'waitlist') throw new XLoginError('x_bad_state', 'That sign in link is not valid.');
+      const j = waitlist.join(ctx, r, r.extra.ref);
+      if (j.created) audit(ctx.db, { actor: 'wl:' + j.row.id, action: 'waitlist.join', subject: j.row.referred_by ? 'ref:' + j.row.referred_by : null });
+      return { __redirect: '/waitlist' + (j.created ? '?joined=1' : ''), __cookie: waitlist.cookieFor(waitlist.mintSession(ctx.env, r.xId, ctx.now()), secure) };
+    } catch (e) {
+      if (e instanceof XLoginError) return { __redirect: '/waitlist?error=' + encodeURIComponent(e.code || 'x_failed') };
+      throw e;
+    }
+  }, { rl: ['wl', 30] });
+  pub('GET', '/api/waitlist/me', async ({ req }) => {
+    const row = waitlist.me(ctx, req);
+    if (!row) throw new HttpError(401, 'wl_sign_in_required', 'Sign in with X first.');
+    ctx.db.prepare('UPDATE waitlist SET last_seen_at = ? WHERE id = ?').run(ctx.now(), row.id);
+    return { profile: waitlist.profile(ctx, row) };
+  }, { rl: ['wl', 60] });
+  pub('POST', '/api/waitlist/email', async ({ req, body }) => {
+    const row = waitlist.me(ctx, req);
+    if (!row) throw new HttpError(401, 'wl_sign_in_required', 'Sign in with X first.');
+    return { ok: true, profile: waitlist.profile(ctx, waitlist.setEmail(ctx, row, body && body.email)) };
+  }, { rl: ['wl', 20] });
+  pub('POST', '/api/waitlist/logout', async () => ({ ok: true, __cookie: waitlist.clearCookie(secure) }), { rl: ['wl', 30] });
+  admin('GET', '/api/admin/waitlist', async () => ({
+    count: Number(ctx.db.prepare('SELECT COUNT(*) AS n FROM waitlist').get().n),
+    withEmail: Number(ctx.db.prepare('SELECT COUNT(*) AS n FROM waitlist WHERE email IS NOT NULL').get().n),
+    referred: Number(ctx.db.prepare('SELECT COUNT(*) AS n FROM waitlist WHERE referred_by IS NOT NULL').get().n),
+    recent: ctx.db.prepare('SELECT id, x_handle, email, ref_code, referred_by, created_at FROM waitlist ORDER BY id DESC LIMIT 50').all(),
+  }));
+
   pub('POST', '/api/auth/cdp-jwt', async ({ identity }) => {
     if (!identity) throw new HttpError(401, 'sign_in_required', 'Sign in first.');
     return { jwt: ctx.cdpAuth.mintFor(identity) };
@@ -241,11 +285,14 @@ function createApp(ctx) {
   admin('POST', '/api/admin/x-outbox/:id/sent', async ({ params }) => { ctx.db.prepare("UPDATE x_outbox SET status = 'sent', sent_at = ? WHERE id = ?").run(ctx.now ? ctx.now() : Date.now(), Number(params.id)); return { ok: true }; });
   admin('POST', '/api/admin/sweep', async () => claims.sweep(ctx));
 
+  const waitlistOrigins = new Set(String((ctx.env && ctx.env.DOVI_WAITLIST_ORIGINS) || 'https://dovi.finance,https://www.dovi.finance').split(',').map((x) => x.trim()).filter(Boolean));
+  const waitlistOriginOk = (req) => waitlistOrigins.has(String(req.headers.origin || ''));
+
   async function handler(req, res) {
     const url = new URL(req.url, 'http://localhost');
     const pathname = url.pathname;
     const fail = (e) => {
-      const known = e instanceof HttpError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof xpay.XPayError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
+      const known = e instanceof HttpError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof xpay.XPayError || e instanceof waitlist.WaitlistError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
       const status = e instanceof ChainNotLive ? 503 : (e.status || (known ? 400 : 500));
       if (!known) console.error('[dovi] unhandled', e && e.stack || e);
       const code = e instanceof ChainNotLive ? 'chain_not_live' : (e.code || 'server_error');
@@ -257,7 +304,7 @@ function createApp(ctx) {
       const m = router.match(req.method === 'HEAD' ? 'GET' : req.method, pathname);
       if (m) {
         const { route, params } = m;
-        if (req.method !== 'GET' && req.method !== 'HEAD' && !originOk(req, ctx.cfg.publicUrl) && !(req.url.startsWith('/api/auth/x/callback')) && !(req.url.startsWith('/api/csp-report'))) throw new HttpError(403, 'bad_origin', 'That request was blocked.');
+        if (req.method !== 'GET' && req.method !== 'HEAD' && !originOk(req, ctx.cfg.publicUrl) && !(pathname.startsWith('/api/waitlist/') && waitlistOriginOk(req)) && !(req.url.startsWith('/api/waitlist/x/callback')) && !(req.url.startsWith('/api/auth/x/callback')) && !(req.url.startsWith('/api/csp-report'))) throw new HttpError(403, 'bad_origin', 'That request was blocked.');
         if (route.opts.rl) { const [bucket, max] = route.opts.rl; if (!hit(bucket + ':' + clientIp(req), max, 60000)) throw new HttpError(429, 'rate_limited', 'Too many requests. Please slow down.'); }
         const identity = sessionIdentity(ctx, req);
         const user = identity ? userFromSession(ctx, identity) : null;
