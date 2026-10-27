@@ -322,6 +322,13 @@ function createApp(ctx) {
   authed('GET', '/api/giveaways/:id/pay', async ({ user, params }) => giveaway.payLines(ctx, { userId: user.id, id: params.id }));
 
   pub('GET', '/api/public/stats', async () => require('./stats').cached(ctx), { rl: ['pay', 60] });
+  authed('GET', '/api/statements', async ({ user }) => ({ months: require('./statements').months(ctx, user.id) }));
+  authed('GET', '/api/statements/:month', async ({ user, params }) => {
+    const st = require('./statements').build(ctx, user.id, params.month);
+    if (!st) throw new HttpError(404, 'bad_month', 'That month is not available.');
+    audit(ctx.db, { actor: 'user:' + user.id, action: 'statement.view', subject: params.month });
+    return st;
+  }, { rl: ['money', 30] });
   /* pay-me and payment links */
   pub('GET', '/api/pay/handle/:handle', async ({ params }) => {
     let x;
@@ -410,7 +417,7 @@ function createApp(ctx) {
   authed('POST', '/api/requests/:id/decline', async ({ user, params }) => requests.decline(ctx, { userId: user.id, id: params.id }));
 
   /* activity, notifications, agent, reports */
-  const actFilter = (query) => ({ q: query.get('q') || '', group: query.get('group') || '', since: query.get('since') });
+  const actFilter = (query) => ({ q: query.get('q') || '', group: query.get('group') || '', since: query.get('since'), until: query.get('until') });
   authed('GET', '/api/activity', async ({ user, query }) => ({ activity: listActivity(ctx.db, user.id, { limit: query.get('limit'), before: query.get('before'), ...actFilter(query) }) }));
   authed('GET', '/api/activity/export', async ({ user, query, res }) => {
     const csv = require('./activity').exportCsv(ctx.db, user.id, actFilter(query));

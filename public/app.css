@@ -602,3 +602,32 @@ button.item:hover{border-color:rgba(12,111,69,.4)}
 .protect summary{font-weight:800;cursor:pointer}
 .protect b{display:block;margin-bottom:4px}
 .lockline{color:var(--green-d);font-weight:700;font-size:13.5px;text-align:center;margin:8px 0}
+
+/* Statements */
+.hist-links{display:flex;gap:6px}
+.stmt-bar{display:grid;gap:10px;margin-bottom:14px}
+.stmt-acts{display:flex;gap:8px;flex-wrap:wrap}.stmt-acts .btn{flex:1;text-align:center}
+.stmt{background:var(--white);border:1px solid var(--line);border-radius:22px;padding:22px;color:var(--ink)}
+.stmt-head{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:2px solid var(--ink);padding-bottom:14px;margin-bottom:14px}
+.stmt-brand{display:flex;align-items:center;gap:8px;font-weight:900;letter-spacing:.14em}
+.stmt-mark{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:var(--ink);color:var(--green)}
+.stmt-title{text-align:right}.stmt-title h2{margin:0;font-family:var(--serif);font-size:24px;font-weight:600}.stmt-title p{margin:2px 0 0;color:var(--muted);font-size:13px}
+.stmt-meta{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px;margin-bottom:14px}
+.stmt-meta small{display:block;color:var(--muted);font-size:11px;letter-spacing:.08em;text-transform:uppercase;font-weight:700}.stmt-meta b{font-size:14px}
+.stmt-sum{grid-template-columns:repeat(3,1fr)}
+@media(max-width:520px){.stmt-sum{grid-template-columns:1fr 1fr}}
+.stmt-table{width:100%;border-collapse:collapse;font-size:13px;margin-top:12px}
+.stmt-table th{text-align:left;border-bottom:1px solid var(--ink);padding:8px 6px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.stmt-table td{padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+.stmt-table .num{text-align:right;white-space:nowrap;font-weight:700}.stmt-table .pos{color:var(--green-d)}
+.stmt-table .empty-row{text-align:center;color:var(--muted);padding:20px}
+.stmt-foot{font-size:11.5px;color:var(--muted);line-height:1.5;margin:14px 0 0}
+@media print{
+  body{background:#fff!important}
+  .topbar,.tabbar,.dock,nav,.sec,.stmt-bar,.toasts,.sheet-back,.freezebar,#spdf,.tab,.bottom,[role=navigation]{display:none!important}
+  .shell{max-width:none!important;padding:0!important;margin:0!important}
+  .shell>*{animation:none!important}
+  .stmt{border:0!important;box-shadow:none!important;border-radius:0!important;padding:0!important}
+  .stmt-table tr{break-inside:avoid}
+  @page{margin:16mm}
+}

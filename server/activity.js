@@ -15,7 +15,7 @@ const GROUPS = {
 const LABEL = { send: 'Sent', claim_funded: 'Sent', claim_sent: 'Claimed', receive: 'Received', claim_received: 'Received', claim_returned: 'Taken back', claim_expired: 'Expired', topup: 'Added money', withdraw: 'Withdrawn' };
 const INBOUND = new Set(['receive', 'claim_received', 'claim_returned', 'topup']);
 
-function filterSql(userId, { before = null, q = '', group = '', since = null } = {}) {
+function filterSql(userId, { before = null, q = '', group = '', since = null, until = null } = {}) {
   const where = ['user_id = ?']; const args = [userId];
   if (before != null && before !== '') { where.push('id < ?'); args.push(Number(before)); }
   const kinds = GROUPS[String(group || '')];
@@ -24,6 +24,8 @@ function filterSql(userId, { before = null, q = '', group = '', since = null } =
   if (text) { where.push("(counterparty LIKE ? ESCAPE '\\' OR ref LIKE ? ESCAPE '\\')"); const like = '%' + text.replace(/[\\%_]/g, (c) => '\\' + c) + '%'; args.push(like, like); }
   const t = Number(since);
   if (Number.isFinite(t) && t > 0) { where.push('created_at >= ?'); args.push(t); }
+  const u = Number(until);
+  if (Number.isFinite(u) && u > 0) { where.push('created_at < ?'); args.push(u); }
   return { where: where.join(' AND '), args };
 }
 

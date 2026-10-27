@@ -708,3 +708,25 @@ test('claim notifications carry the claim so View can open that exact payment', 
   assert.ok(n, JSON.stringify(list.map((x) => x.type))); assert.equal(n.ref, d.claimId); assert.equal(n.action.href, '/app?claim=' + d.claimId + '#activity');
   await s.close();
 });
+
+test('statements: a month summarises only that user, in UTC, with fees from claimed payments, and rejects bad months', async () => {
+  const s = await boot();
+  const a = userFromSession(s.ctx, 'email:alice@mail.com'); const o = userFromSession(s.ctx, 'email:other@mail.com');
+  const D = (y, m, d, h = 12) => Date.UTC(y, m - 1, d, h);
+  const ins = (uid, kind, who, micro, at) => s.ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(uid, kind, 'r' + at + kind, who, micro, 'done', at);
+  const now = s.ctx.now(); const d0 = new Date(now); const ym = d0.getUTCFullYear() + '-' + String(d0.getUTCMonth() + 1).padStart(2, '0');
+  const start = Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth(), 1);
+  ins(a.id, 'claim_funded', '@bob', '5000000', start + 1000); ins(a.id, 'send', '@kofi', '2000000', start + 2000); ins(a.id, 'receive', '@lena', '3000000', start + 3000); ins(a.id, 'claim_returned', '@bob', '1000000', start + 4000); ins(a.id, 'topup', 'Coinbase', '10000000', start + 5000); ins(a.id, 'withdraw', '0xabc', '4000000', start + 6000); ins(a.id, 'claim_sent', '@bob', '5000000', start + 7000);
+  ins(a.id, 'send', '@old', '9000000', start - 86400000); ins(o.id, 'send', '@secret', '7000000', start + 1000);
+  s.ctx.db.prepare("INSERT INTO claims (id, sender_user_id, sender_address, recipient_kind, recipient_provider_id, recipient_label, recipient_hash, amount_micro, fee_micro, expiry, status, funded_at, claimed_at, created_at, updated_at) VALUES (?, ?, '0x0000000000000000000000000000000000000001', 'x', '1', '@bob', ?, '5000000', '100000', 9999999999, 'claimed', 1000, ?, 1, 1)").run('0x' + '0a'.repeat(32), a.id, '0x' + '00'.repeat(32), start + 7000);
+  const id = 'email:alice@mail.com';
+  const l = await (await s.call('GET', '/api/statements', { identity: id })).json(); assert.equal(l.months[0], ym);
+  const st = await (await s.call('GET', '/api/statements/' + ym, { identity: id })).json();
+  assert.equal(st.totals.sentMicro, '7000000'); assert.equal(st.totals.sentCount, 2); assert.equal(st.totals.receivedMicro, '3000000'); assert.equal(st.totals.returnedMicro, '1000000'); assert.equal(st.totals.addedMicro, '10000000'); assert.equal(st.totals.withdrawnMicro, '4000000'); assert.equal(st.feesMicro, '100000');
+  assert.equal(st.rows.length, 7); assert.ok(!JSON.stringify(st).includes('@secret') && !JSON.stringify(st).includes('@old'));
+  assert.equal(st.rows[0].type, 'Sent'); assert.equal(st.rows.find((r) => r.type === 'Received').direction, 'in');
+  assert.equal((await s.call('GET', '/api/statements/2099-01', { identity: id })).status, 404); assert.equal((await s.call('GET', '/api/statements/nope', { identity: id })).status, 404); assert.equal((await s.call('GET', '/api/statements/' + ym)).status, 401);
+  const csv = await (await s.call('GET', '/api/activity/export?since=' + start + '&until=' + (start + 3500), { identity: id })).text();
+  assert.equal(csv.trim().split('\r\n').length, 4);
+  await s.close();
+});
