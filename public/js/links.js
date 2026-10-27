@@ -7,9 +7,16 @@ const IC = {
   x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.9 2H22l-7.6 8.7L23 22h-6.9l-5.4-7-6.2 7H1.4l8.1-9.3L1 2h7.1l4.9 6.4L18.9 2Zm-1.2 18h1.9L6.4 3.9H4.4L17.7 20Z" fill="currentColor" stroke="none"/></svg>',
 };
 
+function loadQr() {
+  if (window.qrcode) return Promise.resolve(window.qrcode);
+  return new Promise((res, rej) => { const el = document.createElement('script'); el.src = '/js/qrcode.min.js'; el.onload = () => res(window.qrcode); el.onerror = rej; document.head.appendChild(el); });
+}
+
+function qrSvg(qrcode, text) { const q = qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }
+
 function payMeHtml(d) {
   const tweet = 'You can pay me in dollars with just my X handle. No wallet needed: ' + d.payMeUrl;
-  return '<div class="lk-hero"><div class="lk-h-top"><span class="lk-ic">' + IC.link + '</span><div><b>Your pay-me link</b><p>Put it in your bio. Anyone can pay your ' + esc(d.handle) + ' with a sign in and one tap.</p></div></div><div class="lk-url"><span id="pm">' + esc(d.payMeUrl) + '</span><button class="btn sm" id="cpm" type="button">Copy</button></div><div class="lk-acts"><a class="btn sm ghost" target="_blank" rel="noopener" href="' + esc(d.payMeUrl) + '">Preview</a><a class="btn sm ghost" target="_blank" rel="noopener" href="https://x.com/intent/post?text=' + encodeURIComponent(tweet) + '">' + IC.x + ' Share on X</a></div></div>';
+  return '<div class="lk-hero"><div class="lk-h-top"><span class="lk-ic">' + IC.link + '</span><div><b>Your pay-me link</b><p>Put it in your bio. Anyone can pay your ' + esc(d.handle) + ' with a sign in and one tap.</p></div></div><div class="lk-url"><span id="pm">' + esc(d.payMeUrl) + '</span><button class="btn sm" id="cpm" type="button">Copy</button></div><div class="lk-qr" id="qr" aria-label="QR code for your pay-me link"></div><div class="lk-acts"><a class="btn sm ghost" target="_blank" rel="noopener" href="' + esc(d.payMeUrl) + '">Preview</a><a class="btn sm ghost" target="_blank" rel="noopener" href="https://x.com/intent/post?text=' + encodeURIComponent(tweet) + '">' + IC.x + ' Share on X</a></div></div>';
 }
 
 function rowHtml(l) {
@@ -27,6 +34,7 @@ export async function renderLinks(root, session) {
   }
   const draw = () => {
     root.innerHTML = '<h2 class="sec">Payment links</h2>' + payMeHtml(d) + '<h3 class="mini">Reusable links</h3><form class="card lk-form" id="lf" novalidate><label class="field" for="lt" style="margin-top:0">Name</label><input class="input" id="lt" maxlength="60" placeholder="Logo design, Tip jar, Workshop ticket"><label class="field" for="la">Amount in USD (optional)</label><div class="amount-wrap"><span class="cur" aria-hidden="true">$</span><input class="input" id="la" inputmode="decimal" autocomplete="off" placeholder="Optional"></div><div id="lm" class="err" role="alert" hidden></div><button class="btn block mint" type="submit" style="margin-top:14px">Create link</button></form><div class="lk-list" id="ll">' + (d.links.length ? d.links.map(rowHtml).join('') : '<div class="empty"><h3>No links yet</h3><p>Create one above and share it. Each link counts the payments it brings in.</p></div>') + '</div>';
+    loadQr().then((q) => { const box = root.querySelector('#qr'); if (box) box.innerHTML = qrSvg(q, d.payMeUrl) + '<small>Scan to pay ' + esc(d.handle) + '</small>'; }).catch(() => {});
     root.querySelector('#cpm').addEventListener('click', async () => { if (await copy(d.payMeUrl)) toast({ title: 'Link copied', ms: 2000 }); });
     const lm = root.querySelector('#lm');
     root.querySelector('#lf').addEventListener('submit', async (ev) => {

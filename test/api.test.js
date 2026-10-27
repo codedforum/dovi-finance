@@ -453,3 +453,14 @@ test('pay pages carry link preview tags on the public domain and hand the paymen
   const evil = await (await fetch(s.base + '/pay/%3Cscript%3E')).status; assert.equal(evil, 404);
   await s.close();
 });
+
+test('recent recipients lists only the signed in user\'s own latest counterparties, newest first', async () => {
+  const s = await boot();
+  const a = userFromSession(s.ctx, 'email:alice@mail.com'); const b = userFromSession(s.ctx, 'email:bob2@mail.com');
+  const ins = (uid, kind, who, t) => s.ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(uid, kind, 'r' + t, who, '1000000', 'done', t);
+  ins(a.id, 'send', '@old', 1); ins(a.id, 'claim_funded', 'x@y.co', 3); ins(a.id, 'send', '@old', 5); ins(a.id, 'receive', '@notme', 6); ins(b.id, 'send', '@secret', 7);
+  const r = await (await s.call('GET', '/api/recipients/recent', { identity: 'email:alice@mail.com' })).json();
+  assert.deepEqual(r.recent.map((x) => x.label), ['@old', 'x@y.co']);
+  assert.equal((await s.call('GET', '/api/recipients/recent')).status, 401);
+  await s.close();
+});

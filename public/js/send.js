@@ -120,7 +120,7 @@ async function openReview({ to, amount, note, paylink }, session, root, onDone, 
 }
 
 export function renderSend(root, session, { onDone } = {}) {
-  root.innerHTML = '<h2 class="sec">Send dollars</h2><form class="card sendform" id="sf" novalidate><label class="field" for="to" style="margin-top:0">To</label><input class="input" id="to" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@handle or email"><div id="rp" class="rp" aria-live="polite"></div><p class="hint">They do not need a wallet. They sign in and claim it.</p><label class="field" for="am">Amount in USD</label><div class="amount-chips" id="chips">' + ['1', '5', '10', '20'].map((c) => '<button type="button" class="chip pc" data-v="' + c + '">$' + c + '</button>').join('') + '</div><div class="amount-wrap"><span class="cur" aria-hidden="true">$</span><input class="input" id="am" inputmode="decimal" autocomplete="off" placeholder="5.00"></div><label class="field" for="nt">Note (optional)</label><input class="input" id="nt" maxlength="140" placeholder="For lunch"><div id="msg" class="err" role="alert" hidden></div><button class="btn block mint" type="submit" style="margin-top:16px">Review</button></form>';
+  root.innerHTML = '<h2 class="sec">Send dollars</h2><form class="card sendform" id="sf" novalidate><label class="field" for="to" style="margin-top:0">To</label><input class="input" id="to" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@handle or email"><div class="recent" id="rc" hidden></div><div id="rp" class="rp" aria-live="polite"></div><p class="hint">They do not need a wallet. They sign in and claim it.</p><label class="field" for="am">Amount in USD</label><div class="amount-chips" id="chips">' + ['1', '5', '10', '20'].map((c) => '<button type="button" class="chip pc" data-v="' + c + '">$' + c + '</button>').join('') + '</div><div class="amount-wrap"><span class="cur" aria-hidden="true">$</span><input class="input" id="am" inputmode="decimal" autocomplete="off" placeholder="5.00"></div><label class="field" for="nt">Note (optional)</label><input class="input" id="nt" maxlength="140" placeholder="For lunch"><div id="msg" class="err" role="alert" hidden></div><button class="btn block mint" type="submit" style="margin-top:16px">Review</button></form>';
   const form = root.querySelector('#sf'); const msg = root.querySelector('#msg'); const rp = root.querySelector('#rp'); const toEl = form.querySelector('#to');
   const fail = (e) => { msg.hidden = false; msg.textContent = errorText(e); };
   let seq = 0; let timer = null;
@@ -143,6 +143,11 @@ export function renderSend(root, session, { onDone } = {}) {
     if (!validAmount(amount)) return fail(new Error('Enter an amount like 5 or 5.50.'));
     openReview({ to, amount, note, paylink }, session, root, onDone, () => { form.reset(); rp.innerHTML = ''; paylink = null; });
   });
+  api('/api/recipients/recent').then((r) => {
+    const box = root.querySelector('#rc'); if (!box || !r.recent.length) return;
+    box.hidden = false; box.innerHTML = '<small>Recent</small>' + r.recent.map((x) => '<button type="button" class="chip pr" data-l="' + esc(x.label) + '">' + esc(x.label) + '</button>').join('');
+    box.querySelectorAll('.pr').forEach((b) => b.addEventListener('click', () => { toEl.value = b.dataset.l; toEl.dispatchEvent(new Event('input')); form.querySelector('#am').focus(); }));
+  }).catch(() => {});
   let pre = null;
   try { pre = JSON.parse(sessionStorage.getItem('dovi.pay') || 'null'); sessionStorage.removeItem('dovi.pay'); } catch { pre = null; }
   if (pre && pre.to && validAmount(pre.amount)) {

@@ -230,6 +230,10 @@ function createApp(ctx) {
   }, { rl: ['money', 20] });
   authed('POST', '/api/paylinks/:code/active', async ({ user, params, body }) => ({ link: paylinks.setActive(ctx, { userId: user.id, code: params.code, active: !!body.active }) }), { rl: ['money', 30] });
 
+  authed('GET', '/api/recipients/recent', async ({ user }) => ({
+    recent: ctx.db.prepare("SELECT counterparty AS label, MAX(created_at) AS at FROM activity WHERE user_id = ? AND counterparty IS NOT NULL AND counterparty != '' AND kind IN ('send', 'claim_funded') GROUP BY counterparty ORDER BY at DESC LIMIT 6").all(user.id).map((r) => ({ label: r.label })),
+  }));
+
   /* claims and sends */
   authed('POST', '/api/claims/resolve', async ({ body }) => {
     const r = await resolveRecipient(ctx, body.to);

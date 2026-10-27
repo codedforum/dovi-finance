@@ -1,3 +1,4 @@
+import { downloadReceipt } from './receipt.js?v=dev';
 import { api, until } from './api.js?v=dev';
 import * as wallet from './wallet.js?v=dev';
 import { esc, usd, timeAgo, inTime, fmtDateTime } from './format.js?v=dev';
@@ -98,6 +99,12 @@ async function openDetail(claimId, { reload }) {
   const paid = d.status === 'claimed' ? BigInt(d.amountMicro) + BigInt(d.chargedFeeMicro) : BigInt(d.amountMicro);
   s.set('<div class="rv"><div class="dh"><h2>Payment</h2><span class="status ' + esc(d.status) + '">' + esc(STATUS[d.status] || d.status) + '</span></div>' + recipientCard(person, { compact: true }) + '<div class="rv-amt" aria-label="' + esc(usd(d.amountMicro)) + '"><span class="cur">$</span><span class="w">' + esc(usd(d.amountMicro).replace('$', '').split('.')[0]) + '</span><span class="f">.' + esc(usd(d.amountMicro).split('.')[1] || '00') + '</span></div>' + (d.note ? '<div class="rv-note">&ldquo;' + esc(d.note) + '&rdquo;</div>' : '') + timeline(d) + '<div class="card rv-rows"><div class="rows"><div class="r"><span>Amount</span><b>' + esc(usd(d.amountMicro)) + '</b></div><div class="r"><span>DOVI fee</span><b>' + (d.status === 'claimed' ? esc(usd(d.chargedFeeMicro)) : '$0.00, not charged') + '</b></div><div class="r total"><span>' + (d.status === 'returned' ? 'You got back' : d.status === 'claimed' ? 'You paid' : 'Held for you') + '</span><b>' + esc(usd(d.status === 'returned' ? d.amountMicro : paid.toString())) + '</b></div>' + tx(d.txs.send, 'Send transaction') + tx(d.txs.claim, 'Claim transaction') + tx(d.txs.reclaim, 'Take back transaction') + '</div></div>' + (open ? '<div class="rv-actions">' + (d.link ? '<button class="btn block ghost" id="cp" type="button">Copy link</button>' : '') + '<button class="btn block danger-solid" id="tb" type="button">Take it back</button></div>' : '') + '<button class="btn block ghost" id="c" type="button" style="margin-top:10px">Close</button></div>');
   wireAvatars(s.el);
+  if (['funded', 'claimed', 'returned'].includes(d.status)) {
+    s.el.querySelector('#c').insertAdjacentHTML('beforebegin', '<button class="btn block ghost" id="rcp" type="button" style="margin-bottom:10px">Download receipt</button>');
+    s.el.querySelector('#rcp').addEventListener('click', async (e) => {
+      try { await busy(e.currentTarget, () => downloadReceipt({ amountMicro: d.amountMicro, label: d.role === 'sender' ? d.to : (d.from || 'Sender'), kind: d.role === 'sender' ? (d.status === 'returned' ? 'returned' : 'sent') : 'received', feeMicro: d.status === 'claimed' && d.role === 'sender' ? d.chargedFeeMicro : null, when: d.claimedAt || d.createdAt || Date.now(), ref: String(claimId).replace(/^0x/, '').slice(0, 8), testnet: /Sepolia|test/i.test((document.getElementById('net') || {}).textContent || '') })); } catch (er) { toast({ title: 'Could not make the receipt', body: errorText(er), tone: 'bad', icon: '!' }); }
+    });
+  }
   s.el.querySelector('#c').addEventListener('click', s.close);
   const cp = s.el.querySelector('#cp'); if (cp) cp.addEventListener('click', async () => { if (await copy(d.link)) toast({ title: 'Link copied', ms: 2000 }); });
   const tb = s.el.querySelector('#tb'); if (tb) tb.addEventListener('click', () => { s.close(); confirmTakeBack(d, { onDone: reload }); });

@@ -527,3 +527,12 @@ button.item:hover{border-color:rgba(12,111,69,.4)}
 .lk-u{font-size:12px;color:var(--green-d);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
 .lk-btns{display:flex;flex-direction:column;gap:6px;flex:none}
 @media(max-width:420px){.lk-row{flex-direction:column;align-items:stretch}.lk-btns{flex-direction:row}.lk-btns .btn{flex:1}}
+
+/* Recent recipients and QR */
+.recent{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0 2px}
+.recent small{color:var(--muted);font-weight:700;font-size:12px;letter-spacing:.06em;text-transform:uppercase;margin-right:2px}
+.recent .chip{min-height:34px;padding:0 12px;font-weight:700;background:var(--white);border:1px solid var(--line);border-radius:999px;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.recent .chip:hover{border-color:var(--green-d)}
+.lk-qr{display:flex;flex-direction:column;align-items:center;gap:6px;background:#fff;border-radius:18px;padding:12px;width:max-content;margin:12px 0 0}
+.lk-qr svg{width:132px;height:132px;display:block}
+.lk-qr small{color:#333;font-weight:700;font-size:12px}
