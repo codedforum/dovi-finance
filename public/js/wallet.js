@@ -84,10 +84,10 @@ export async function googleButton(container, onDone) {
   if (!c.googleClientId || !container) return false;
   if (!gis) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = res; s.onerror = () => rej(new Error('Could not load Google sign in')); document.head.appendChild(s); });
   gis = true;
-  window.google.accounts.id.initialize({ client_id: c.googleClientId, ux_mode: 'popup', callback: async (r) => { try { await api('/api/auth/google', { method: 'POST', body: { credential: r.credential } }); await start(); onDone(null); } catch (e) { onDone(e); } } });
+  window.google.accounts.id.initialize({ client_id: c.googleClientId, ux_mode: 'popup', callback: async (r) => { try { await api('/api/auth/google', { method: 'POST', body: { credential: r.credential, invite: (function () { try { return sessionStorage.getItem('dovi.invite') || undefined; } catch { return undefined; } })() } }); await start(); onDone(null); } catch (e) { onDone(e); } } });
   container.innerHTML = '';
   window.google.accounts.id.renderButton(container, { theme: 'outline', size: 'large', shape: 'pill', text: 'continue_with', width: Math.min(320, container.offsetWidth || 300) });
   return true;
 }
 
-export async function authOptions() { const c = await config(); return { google: !!c.googleClientId, x: !!c.xAuth, mock: !!c.mock }; }
+export async function authOptions() { const c = await config(); return { google: !!c.googleClientId, x: !!c.xAuth, mock: !!c.mock, inviteOnly: !!c.inviteOnly }; }

@@ -51,7 +51,7 @@ function safeAvatar(url) {
   return /^https:\/\/pbs\.twimg\.com\/[A-Za-z0-9_\/.\-]+$/.test(u) ? u.replace('_normal.', '_400x400.') : null;
 }
 
-function join(ctx, x, refCode) {
+function join(ctx, x, refCode, source = 'waitlist') {
   const db = ctx.db; const t = now(ctx);
   const handle = x.handle ? '@' + String(x.handle).replace(/^@/, '') : null;
   const name = x.name ? String(x.name).slice(0, 60) : null;
@@ -59,12 +59,13 @@ function join(ctx, x, refCode) {
   const have = db.prepare('SELECT * FROM waitlist WHERE x_id = ?').get(x.xId);
   if (have) {
     db.prepare('UPDATE waitlist SET x_handle = ?, name = COALESCE(?, name), avatar_url = COALESCE(?, avatar_url), last_seen_at = ? WHERE id = ?').run(handle, name, avatar, t, have.id);
+    if (source === 'waitlist' && have.source === 'app') db.prepare("UPDATE waitlist SET source = 'waitlist' WHERE id = ?").run(have.id);
     return { row: db.prepare('SELECT * FROM waitlist WHERE id = ?').get(have.id), created: false };
   }
   let by = null;
   const rc = normRef(refCode);
   if (rc) { const r = db.prepare('SELECT id FROM waitlist WHERE ref_code = ?').get(rc); if (r) by = r.id; }
-  const info = db.prepare('INSERT INTO waitlist (x_id, x_handle, name, avatar_url, ref_code, referred_by, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(x.xId, handle, name, avatar, newCode(db), by, t, t);
+  const info = db.prepare('INSERT INTO waitlist (x_id, x_handle, name, avatar_url, ref_code, referred_by, created_at, last_seen_at, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(x.xId, handle, name, avatar, newCode(db), by, t, t, source);
   return { row: db.prepare('SELECT * FROM waitlist WHERE id = ?').get(Number(info.lastInsertRowid)), created: true };
 }
 
@@ -90,4 +91,19 @@ function me(ctx, req) {
   return ctx.db.prepare('SELECT * FROM waitlist WHERE x_id = ?').get(id) || null;
 }
 
-module.exports = { WaitlistError, mintSession, readSession, cookieFor, clearCookie, join, profile, setEmail, me, normRef, COOKIE };
+function byCode(ctx, code) {
+  const c = normRef(code);
+  return c ? ctx.db.prepare('SELECT * FROM waitlist WHERE ref_code = ?').get(c) || null : null;
+}
+
+function forAppUser(ctx, userId) {
+  const { userIdentities } = require('./identity');
+  const x = userIdentities(ctx.db, userId).find((i) => i.kind === 'x');
+  if (!x) return null;
+  const have = ctx.db.prepare('SELECT * FROM waitlist WHERE x_id = ?').get(String(x.provider_id));
+  if (have) return have;
+  const u = ctx.db.prepare('SELECT display_name FROM users WHERE id = ?').get(userId);
+  return join(ctx, { xId: String(x.provider_id), handle: x.label ? String(x.label).replace(/^@/, '') : null, name: u && u.display_name && !String(u.display_name).startsWith('@') ? u.display_name : null, avatar: null }, null, 'app').row;
+}
+
+module.exports = { byCode, forAppUser, WaitlistError, mintSession, readSession, cookieFor, clearCookie, join, profile, setEmail, me, normRef, COOKIE };

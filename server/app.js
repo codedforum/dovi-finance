@@ -1,7 +1,7 @@
 'use strict';
 const path = require('node:path');
 const { HttpError, makeRouter, json, readJson, clientIp, makeLimiter, originOk, secHeaders, serveStatic } = require('./http');
-const { sessionIdentity, cookieFor, clearCookie, COOKIE } = require('./auth/session');
+const { sessionIdentity, sessionInfo, issueSession, cookieFor, clearCookie, COOKIE } = require('./auth/session');
 const { loginWithIdentity, userFromSession } = require('./auth/login');
 const { startXLogin, finishXLogin, XLoginError } = require('./auth/xlogin');
 const { resolveRecipient, lookupXHandle } = require('./auth/resolve');
@@ -65,7 +65,7 @@ function createApp(ctx) {
     enabled: Boolean(ctx.env.CDP_PROJECT_ID) || !!ctx.devMock, projectId: ctx.env.DOVI_CDP_PROJECT_ID || ctx.env.CDP_PROJECT_ID || null,
     sdkUrl: 'https://esm.sh/@coinbase/cdp-core', chains: ctx.registry.listChains().filter((x) => x.status === 'live').map((x) => x.id),
     network: ctx.cfg.base.cdpNetwork, chainId: ctx.cfg.base.chainId, testnet: !!ctx.cfg.base.testnet,
-    googleClientId: ctx.env.GOOGLE_CLIENT_ID || null, emailAuth: true, xAuth: !!(ctx.cfg.x.clientId && ctx.cfg.x.redirectUri), mock: !!ctx.devMock,
+    googleClientId: ctx.env.GOOGLE_CLIENT_ID || null, emailAuth: true, inviteOnly: !!ctx.cfg.inviteOnly, xAuth: !!(ctx.cfg.x.clientId && ctx.cfg.x.redirectUri), mock: !!ctx.devMock,
   }));
 
   /* auth */
@@ -74,7 +74,7 @@ function createApp(ctx) {
     try { r = await ctx.emailOtp.start(body.email); } catch (e) { throw new HttpError(400, 'email_failed', String(e.message || 'Could not send the code.')); }
     return { ok: true, sent: r.sent };
   }, { rl: ['auth', 8] });
-  pub('POST', '/api/auth/email/verify', async ({ body, user }) => {
+  pub('POST', '/api/auth/email/verify', async ({ body, user, req }) => {
     let v;
     try { v = ctx.emailOtp.verify(body.email, body.code); } catch (e) { throw new HttpError(400, 'bad_code', String(e.message || 'That code did not work.')); }
     if (body.link) {
@@ -87,28 +87,28 @@ function createApp(ctx) {
       audit(ctx.db, { actor: 'user:' + user.id, action: 'auth.email.link' });
       return { ok: true, linked: true, email: v.email, label: l.label };
     }
-    const l = loginWithIdentity(ctx, { kind: 'email', providerId: v.email, label: v.email });
+    const l = loginWithIdentity(ctx, { kind: 'email', providerId: v.email, label: v.email, invite: body.invite });
     audit(ctx.db, { actor: 'user:' + l.user.id, action: 'auth.email' });
-    return { ok: true, email: v.email, __cookie: cookieFor(ctx.sessions.mint(l.identity), { secure }) };
+    return { ok: true, email: v.email, __cookie: issueSession(ctx, req, l.identity, { secure }) };
   }, { rl: ['auth', 12], soft: true });
-  pub('POST', '/api/auth/google', async ({ body }) => {
+  pub('POST', '/api/auth/google', async ({ body, req }) => {
     const clientId = ctx.env.GOOGLE_CLIENT_ID;
     if (!clientId) throw new HttpError(400, 'google_not_configured', 'Google sign in is not switched on yet.');
     let g;
     try { g = await ctx.googleAuth.verifyGoogleIdToken(body.credential, clientId); } catch (e) { throw new HttpError(401, 'google_failed', 'Google sign in did not work. Please try again.'); }
-    const l = loginWithIdentity(ctx, { kind: 'google', providerId: g.sub, label: g.email || null });
+    const l = loginWithIdentity(ctx, { kind: 'google', providerId: g.sub, label: g.email || null, invite: body.invite });
     audit(ctx.db, { actor: 'user:' + l.user.id, action: 'auth.google' });
-    return { ok: true, email: g.email, name: g.name, __cookie: cookieFor(ctx.sessions.mint(l.identity), { secure }) };
+    return { ok: true, email: g.email, name: g.name, __cookie: issueSession(ctx, req, l.identity, { secure }) };
   }, { rl: ['auth', 12] });
   pub('GET', '/api/auth/x/start', async ({ req, user, query, res }) => {
-    const { url } = startXLogin(ctx, { linkUserId: user ? user.id : null, returnTo: query.get('return') || '/app' });
+    const inv = query.get('invite'); const { url } = startXLogin(ctx, { linkUserId: user ? user.id : null, returnTo: query.get('return') || '/app', extra: inv && waitlist.normRef(inv) ? { kind: 'login', invite: waitlist.normRef(inv) } : null });
     return { __redirect: url };
   }, { rl: ['auth', 12], soft: true });
-  pub('GET', '/api/auth/x/callback', async ({ query }) => {
+  pub('GET', '/api/auth/x/callback', async ({ query, req }) => {
     try {
       const r = await finishXLogin(ctx, { code: query.get('code'), state: query.get('state') });
-      if (r.extra) throw new XLoginError('x_bad_state', 'That sign in link is not valid. Please try again.');
-      const l = loginWithIdentity(ctx, { kind: 'x', providerId: r.xId, label: '@' + r.handle, linkToUserId: r.linkUserId });
+      if (r.extra && r.extra.kind === 'waitlist') throw new XLoginError('x_bad_state', 'That sign in link is not valid. Please try again.');
+      const l = loginWithIdentity(ctx, { kind: 'x', providerId: r.xId, label: '@' + r.handle, linkToUserId: r.linkUserId, invite: r.extra && r.extra.invite });
       if (!r.linkUserId && l.user.display_name == null) ctx.db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run('@' + r.handle, l.user.id);
       audit(ctx.db, { actor: 'user:' + l.user.id, action: 'auth.x' });
       const back = r.returnTo || '/app';
@@ -116,9 +116,9 @@ function createApp(ctx) {
         const h = back.indexOf('#'); const path = h < 0 ? back : back.slice(0, h); const hash = h < 0 ? '' : back.slice(h);
         return { __redirect: path + (path.includes('?') ? '&' : '?') + 'linked=x' + hash };
       }
-      return { __redirect: back, __cookie: cookieFor(ctx.sessions.mint(l.identity), { secure }) };
+      return { __redirect: back, __cookie: issueSession(ctx, req, l.identity, { secure }) };
     } catch (e) {
-      if (e instanceof XLoginError || e.code === 'identity_taken') return { __redirect: '/app?login_error=' + encodeURIComponent(e.code || 'x_failed') };
+      if (e instanceof XLoginError || e.code === 'identity_taken' || e.code === 'invite_required') return { __redirect: '/app?login_error=' + encodeURIComponent(e.code || 'x_failed') };
       throw e;
     }
   }, { rl: ['auth', 20] });
@@ -194,7 +194,7 @@ function createApp(ctx) {
     ctx.registry.assertLive('base');
     const a = parseAddress(query.get('address'));
     return { chain: 'base', symbol: 'USDC', micro: String(await (ctx.chain || ctx.reader).usdcBalance(a)) };
-  }, { rl: ['money', 60] });
+  }, { rl: ['bal', 240] });
   authed('POST', '/api/faucet/usdc', async ({ body }) => {
     if (!ctx.cfg.base.testnet) throw new HttpError(404, 'not_found', 'Not found.');
     const a = parseAddress(body.address);
@@ -222,6 +222,45 @@ function createApp(ctx) {
     const prov = { faucet: 'Test faucet', coinbase: 'Coinbase', transak: 'Transak' }[String(body.provider)] || 'Add money';
     ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(user.id, 'topup', ref, prov, added.toString(), 'done', ctx.now());
     return { ok: true, addedMicro: added.toString() };
+  }, { rl: ['money', 30] });
+
+  authed('GET', '/api/referral', async ({ user }) => {
+    const row = waitlist.forAppUser(ctx, user.id);
+    if (!row) return { linked: false };
+    const p = waitlist.profile(ctx, row);
+    const appInvited = Number(ctx.db.prepare('SELECT COUNT(*) AS n FROM users WHERE invited_by = ?').get(row.id).n);
+    return { linked: true, handle: p.handle, code: p.refCode, link: p.refLink, referrals: p.referrals + appInvited, appInvited, onWaitlist: row.source === 'waitlist', position: row.source === 'waitlist' ? p.position : null, email: row.email || null };
+  }, { rl: ['money', 30] });
+
+  /* sessions and notification settings */
+  authed('GET', '/api/sessions', async ({ user, req }) => {
+    const cur = sessionInfo(ctx, req);
+    return { sessions: ctx.db.prepare('SELECT id, label, created_at, last_seen_at FROM user_sessions WHERE user_id = ? AND revoked_at IS NULL AND created_at > ? ORDER BY last_seen_at DESC LIMIT 20').all(user.id, ctx.now() - 31 * 86400000).map((r) => ({ id: r.id, label: r.label || 'Device', createdAt: r.created_at, lastSeenAt: r.last_seen_at, current: !!(cur && cur.jti === r.id) })) };
+  });
+  authed('POST', '/api/sessions/:id/revoke', async ({ user, params, req }) => {
+    const r = ctx.db.prepare('UPDATE user_sessions SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL').run(ctx.now(), String(params.id), user.id);
+    if (!Number(r.changes)) throw new HttpError(404, 'not_found', 'That device was not found.');
+    audit(ctx.db, { actor: 'user:' + user.id, action: 'session.revoke' });
+    const cur = sessionInfo(ctx, req);
+    return { ok: true, ...(cur && cur.jti === String(params.id) ? { __cookie: clearCookie({ secure }), signedOut: true } : {}) };
+  }, { rl: ['auth', 30] });
+  authed('POST', '/api/sessions/logout-all', async ({ user }) => {
+    const now = ctx.now();
+    ctx.db.prepare('UPDATE users SET sessions_valid_from = ? WHERE id = ?').run(now, user.id);
+    ctx.db.prepare('UPDATE user_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').run(now, user.id);
+    audit(ctx.db, { actor: 'user:' + user.id, action: 'session.logout_all' });
+    return { ok: true, __cookie: clearCookie({ secure }) };
+  }, { rl: ['auth', 10] });
+  const prefView = (userId) => { const p = ctx.db.prepare('SELECT * FROM notification_prefs WHERE user_id = ?').get(userId) || {}; return { money: p.money == null ? true : !!p.money, claims: p.claims == null ? true : !!p.claims, quietOn: !!p.quiet_on, quietStart: p.quiet_start == null ? 1320 : p.quiet_start, quietEnd: p.quiet_end == null ? 420 : p.quiet_end, tzOffset: p.tz_offset || 0 }; };
+  authed('GET', '/api/notification-settings', async ({ user }) => prefView(user.id));
+  authed('POST', '/api/notification-settings', async ({ user, body }) => {
+    const cur = prefView(user.id);
+    const bool = (v, d) => (v == null ? d : !!v);
+    const mins = (v, d) => { const n = Number(v); return Number.isInteger(n) && n >= 0 && n < 1440 ? n : d; };
+    const tz = Number(body.tzOffset); const tzOffset = Number.isInteger(tz) && tz >= -720 && tz <= 840 ? tz : cur.tzOffset;
+    ctx.db.prepare('INSERT INTO notification_prefs (user_id, money, claims, quiet_on, quiet_start, quiet_end, tz_offset) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET money = excluded.money, claims = excluded.claims, quiet_on = excluded.quiet_on, quiet_start = excluded.quiet_start, quiet_end = excluded.quiet_end, tz_offset = excluded.tz_offset')
+      .run(user.id, bool(body.money, cur.money) ? 1 : 0, bool(body.claims, cur.claims) ? 1 : 0, bool(body.quietOn, cur.quietOn) ? 1 : 0, mins(body.quietStart, cur.quietStart), mins(body.quietEnd, cur.quietEnd), tzOffset);
+    return prefView(user.id);
   }, { rl: ['money', 30] });
 
   /* pay-me and payment links */

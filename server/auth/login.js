@@ -2,6 +2,8 @@
 const { normalizeProviderId } = require('../ids');
 const { findUserByIdentity, linkIdentity, upsertUser, userFromSessionIdentity } = require('../identity');
 const { audit } = require('../audit');
+const { HttpError } = require('../http');
+const waitlist = require('../waitlist');
 
 function displayNameFor(kind, providerId, label) {
   if (kind === 'x') return label || null;
@@ -18,7 +20,7 @@ function ensureName(ctx, user, kind, providerId, label) {
   return { ...user, display_name: n };
 }
 
-function loginWithIdentity(ctx, { kind, providerId, label = null, linkToUserId = null }) {
+function loginWithIdentity(ctx, { kind, providerId, label = null, linkToUserId = null, invite = null }) {
   const pid = normalizeProviderId(kind, providerId);
   const now = ctx.now ? ctx.now() : Date.now();
   const existing = findUserByIdentity(ctx.db, kind, pid);
@@ -32,7 +34,10 @@ function loginWithIdentity(ctx, { kind, providerId, label = null, linkToUserId =
     if (label) linkIdentity(ctx.db, { userId: existing.id, kind, providerId: pid, label, now });
     return { user: ensureName(ctx, existing, kind, pid, label), identity: existing.cdp_sub, linked: false };
   }
+  const inviter = invite ? waitlist.byCode(ctx, invite) : null;
+  if (ctx.cfg.inviteOnly && !inviter) throw new HttpError(403, 'invite_required', 'DOVI is invite only right now. Enter an invite code from a friend.');
   const user = ensureName(ctx, userFromSessionIdentity(ctx.db, kind + ':' + pid, { label, now }), kind, pid, label);
+  if (inviter) ctx.db.prepare('UPDATE users SET invited_by = ? WHERE id = ? AND invited_by IS NULL').run(inviter.id, user.id);
   audit(ctx.db, { actor: 'user:' + user.id, action: 'user.create', subject: kind + ':' + pid });
   return { user, identity: user.cdp_sub, linked: false };
 }

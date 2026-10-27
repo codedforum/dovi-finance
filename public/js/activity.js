@@ -118,11 +118,12 @@ export async function renderActivity(root) {
   const cl = root.querySelector('#cl'); const al = root.querySelector('#al'); const more = root.querySelector('#more');
   let claims = []; let hist = []; let group = ''; let range = ''; let q = ''; let timer = null; let seq = 0;
   const params = (extra = {}) => { const p = new URLSearchParams(); if (q) p.set('q', q); if (group) p.set('group', group); if (range) p.set('since', String(Date.now() - Number(range) * 86400000)); Object.entries(extra).forEach(([k, v]) => p.set(k, String(v))); return p; };
-  const csvLink = () => { root.querySelector('#csv').href = '/api/activity/export?' + params().toString(); };
+  const csvLink = () => { const a = root.querySelector('#csv'); if (a) a.href = '/api/activity/export?' + params().toString(); };
   const filtered = () => !!(q || group || range);
   function drawHist(hasMore) {
+    if (!al.isConnected) return;
     al.innerHTML = hist.length ? hist.map(histRow).join('') : (filtered() ? '<div class="empty"><div class="big" aria-hidden="true">🔎</div><h3>Nothing matches</h3><p>Try a different name or clear the filters.</p></div>' : '<div class="empty"><div class="big" aria-hidden="true">🕘</div><h3>No activity yet</h3><p>Send your first dollars to see them here.</p></div>');
-    more.hidden = !hasMore;
+    if (more) more.hidden = !hasMore;
   }
   async function loadHist(append = false) {
     const my = ++seq;

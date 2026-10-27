@@ -6,6 +6,7 @@ import { renderSend } from './send.js?v=dev';
 import { renderActivity } from './activity.js?v=dev';
 import { renderAgent } from './agent.js?v=dev';
 import { renderLinks } from './links.js?v=dev';
+import { renderInvite } from './invite.js?v=dev';
 import { renderBatch } from './batch.js?v=dev';
 import { renderWithdraw } from './withdraw.js?v=dev';
 import { renderAutopay } from './autopay.js?v=dev';
@@ -13,7 +14,7 @@ import { renderAccount, openAccountSheet, loadAccount, setTopAvatar } from './ac
 import { startNotifications, openPanel } from './notify.js?v=dev';
 import { $, $$, toast, errorText } from './ui.js?v=dev';
 
-const SCREENS = { home: renderHome, send: renderSend, activity: renderActivity, agent: renderAgent, account: renderAccount, batch: renderBatch, withdraw: renderWithdraw, autopay: renderAutopay, links: renderLinks };
+const SCREENS = { home: renderHome, send: renderSend, activity: renderActivity, agent: renderAgent, account: renderAccount, batch: renderBatch, withdraw: renderWithdraw, autopay: renderAutopay, links: renderLinks, invite: renderInvite };
 const session = { address: null, user: null };
 
 function current() { const h = (location.hash || '#home').slice(1); return SCREENS[h] ? h : 'home'; }
@@ -41,7 +42,7 @@ async function gate() {
     history.replaceState(null, '', location.pathname + location.hash);
   }
   const le = params.get('login_error');
-  if (le) { toast({ title: 'Sign in did not finish', body: le === 'identity_taken' ? 'That X account is already linked to another DOVI account.' : le === 'x_not_configured' ? 'Sign in with X is not switched on yet.' : 'Please try again.', tone: 'bad', icon: '!' }); history.replaceState(null, '', location.pathname + location.hash); }
+  if (le) { toast({ title: 'Sign in did not finish', body: le === 'identity_taken' ? 'That X account is already linked to another DOVI account.' : le === 'x_not_configured' ? 'Sign in with X is not switched on yet.' : le === 'invite_required' ? 'DOVI is invite only right now. Enter an invite code and try again.' : 'Please try again.', tone: 'bad', icon: '!' }); history.replaceState(null, '', location.pathname + location.hash); }
   if (params.get('linked') === 'x') { toast({ title: 'X linked', body: 'People can now pay your @handle.', ms: 4000 }); history.replaceState(null, '', location.pathname + location.hash); }
   let me = null;
   const who = await api('/api/auth/me');

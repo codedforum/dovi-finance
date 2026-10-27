@@ -17,7 +17,7 @@ function boot(over = {}) {
   ctx.hub = makeHub({ heartbeatMs: 1e9 });
   ctx.notify = makeNotifier(ctx.db, ctx.hub, ctx.now);
   const secret = 'test-secret';
-  ctx.sessions = { mint: (id) => id + '.' + crypto.createHmac('sha256', secret).update(id).digest('hex'), verify: (t) => { const i = String(t).lastIndexOf('.'); const id = t.slice(0, i); return t.slice(i + 1) === crypto.createHmac('sha256', secret).update(id).digest('hex') ? id : null; } };
+  ctx.sessions = { mint: (id, jti) => { const p = Buffer.from(JSON.stringify({ id, jti: jti || null, iat: Date.now() })).toString('base64url'); return p + '.' + crypto.createHmac('sha256', secret).update(p).digest('hex'); }, read: (t) => { const i = String(t).lastIndexOf('.'); const p = t.slice(0, i); if (t.slice(i + 1) !== crypto.createHmac('sha256', secret).update(p).digest('hex')) return null; try { const j = JSON.parse(Buffer.from(p, 'base64url').toString()); return { identity: j.id, jti: j.jti, iatMs: j.iat }; } catch { return null; } }, verify: (t) => { const r = ctx.sessions.read(t); return r ? r.identity : null; } };
   ctx.cdpAuth = { mintFor: (id) => 'jwt-for-' + id, jwks: () => ({ keys: [] }) };
   ctx.cdpProxy = (req, res) => { res.writeHead(200); res.end('proxied'); };
   ctx.emailOtp = { start: async () => ({ sent: true, devCode: '123456' }), verify: (email, code) => { if (code !== '123456') throw new Error('Wrong code'); return { email: String(email).toLowerCase(), identity: 'email:' + String(email).toLowerCase() }; } };
@@ -502,5 +502,81 @@ test('top up: confirmed from the chain balance, recorded once in Activity, never
   const list = (await (await s.call('GET', '/api/activity', { identity: id })).json()).activity;
   assert.equal(list.filter((x) => x.kind === 'topup').length, 1); assert.equal(list[0].counterparty, 'Test faucet');
   assert.equal((await s.call('POST', '/api/topup/confirmed', { body: {} })).status, 401);
+  await s.close();
+});
+
+test('referral: an X-linked app user gets the same permanent code the waitlist uses, others are asked to link X', async () => {
+  const s = await boot({ fetch: async (url, init) => (String(url).includes('oauth2/token') ? { ok: true, json: async () => ({ access_token: 't' }) } : { ok: true, json: async () => ({ data: { id: '888', username: 'dayo', name: 'Dayo' } }) }) });
+  s.ctx.env = { X_CLIENT_SECRET: 'sec' }; s.ctx.cfg.x.clientSecret = 'sec';
+  userFromSession(s.ctx, 'x:888'); s.ctx.db.prepare("UPDATE identities SET label = '@dayo' WHERE kind = 'x' AND provider_id = '888'").run();
+  userFromSession(s.ctx, 'email:plain@mail.com');
+  assert.equal((await (await s.call('GET', '/api/referral', { identity: 'email:plain@mail.com' })).json()).linked, false);
+  const a = await (await s.call('GET', '/api/referral', { identity: 'x:888' })).json();
+  assert.equal(a.linked, true); assert.match(a.code, /^[2-9A-HJKMNP-Z]{8}$/); assert.equal(a.onWaitlist, false); assert.equal(a.position, null); assert.equal(a.referrals, 0);
+  const b = await (await s.call('GET', '/api/referral', { identity: 'x:888' })).json(); assert.equal(b.code, a.code);
+  const st = await s.call('GET', '/api/waitlist/x/start'); const state = new URL(st.headers.get('location')).searchParams.get('state');
+  const cb = await s.call('GET', '/api/waitlist/x/callback?code=c1&state=' + state, { noOrigin: true });
+  assert.equal(cb.status, 302);
+  const c = await (await s.call('GET', '/api/referral', { identity: 'x:888' })).json();
+  assert.equal(c.code, a.code); assert.equal(c.onWaitlist, true); assert.equal(c.position, 1);
+  assert.equal((await s.call('GET', '/api/referral')).status, 401);
+  await s.close();
+});
+
+test('sessions: each login is a listed device, one can be turned off, and logout everywhere signs out every older token', async () => {
+  const s = await boot();
+  const ua = { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/537.36 Chrome/120 Safari/537.36' };
+  const login = async (email) => { const r = await fetch(s.base + '/api/auth/email/verify', { method: 'POST', headers: { 'content-type': 'application/json', origin: s.ctx.cfg.publicUrl, ...ua }, body: JSON.stringify({ email, code: '123456' }) }); return r.headers.get('set-cookie').split(';')[0]; };
+  const a = await login('sess@mail.com'); const b = await login('sess@mail.com');
+  const list = async (cookie) => (await (await fetch(s.base + '/api/sessions', { headers: { cookie } })).json()).sessions;
+  const la = await list(a);
+  assert.equal(la.length, 2); assert.equal(la.filter((x) => x.current).length, 1); assert.match(la[0].label, /Chrome on Mac/);
+  const other = la.find((x) => !x.current);
+  const rv = await fetch(s.base + '/api/sessions/' + other.id + '/revoke', { method: 'POST', headers: { cookie: a, origin: s.ctx.cfg.publicUrl, 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(rv.status, 200);
+  assert.equal((await fetch(s.base + '/api/me', { headers: { cookie: b } })).status === 401 || (await fetch(s.base + '/api/me', { headers: { cookie: a } })).status === 401, true);
+  const stillA = (await fetch(s.base + '/api/me', { headers: { cookie: a } })).status; const stillB = (await fetch(s.base + '/api/me', { headers: { cookie: b } })).status;
+  assert.equal(stillA + stillB, 200 + 401);
+  const live = stillA === 200 ? a : b; const c = await login('sess@mail.com');
+  const out = await fetch(s.base + '/api/sessions/logout-all', { method: 'POST', headers: { cookie: c, origin: s.ctx.cfg.publicUrl, 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(out.status, 200); assert.match(out.headers.get('set-cookie') || '', /Max-Age=0/);
+  assert.equal((await fetch(s.base + '/api/me', { headers: { cookie: live } })).status, 401);
+  assert.equal((await fetch(s.base + '/api/me', { headers: { cookie: c } })).status, 401);
+  await new Promise((r) => setTimeout(r, 5));
+  const d = await login('sess@mail.com');
+  assert.equal((await fetch(s.base + '/api/me', { headers: { cookie: d } })).status, 200);
+  await s.close();
+});
+
+test('notification settings: a turned off group creates nothing, security always arrives, quiet hours keep the row but skip the live push', async () => {
+  const s = await boot();
+  const u = userFromSession(s.ctx, 'email:nf@mail.com'); const id = 'email:nf@mail.com';
+  const pushed = []; const real = s.ctx.hub.emit; s.ctx.hub.emit = (uid, v) => { pushed.push(v.type); return real.call(s.ctx.hub, uid, v); };
+  const set = (body) => s.call('POST', '/api/notification-settings', { identity: id, body });
+  assert.equal((await (await s.call('GET', '/api/notification-settings', { identity: id })).json()).money, true);
+  await set({ money: false });
+  assert.equal(s.ctx.notify(u.id, { type: 'payment_received', title: 'x' }), null);
+  assert.ok(s.ctx.notify(u.id, { type: 'security_login', title: 'new login' }));
+  await set({ money: true, claims: true, quietOn: true, quietStart: 0, quietEnd: 1439, tzOffset: 0 });
+  s.ctx.notify(u.id, { type: 'claim_created', title: 'quiet' });
+  const rows = (await (await s.call('GET', '/api/notifications', { identity: id })).json()).notifications.map((n) => n.type);
+  assert.ok(rows.includes('claim_created')); assert.ok(!pushed.includes('claim_created'));
+  assert.equal((await set({ money: 'x', quietStart: 99999 })).status, 200);
+  assert.equal((await (await s.call('GET', '/api/notification-settings', { identity: id })).json()).quietStart, 0);
+  assert.equal((await s.call('POST', '/api/notification-settings', { body: {} })).status, 401);
+  await s.close();
+});
+
+test('invite only: a new account needs a real code, an existing account does not, and the code is credited', async () => {
+  const s = await boot();
+  s.ctx.cfg.inviteOnly = true;
+  s.ctx.db.prepare("INSERT INTO waitlist (x_id, x_handle, ref_code, created_at, last_seen_at) VALUES ('1', '@host', 'K7M2QX9P', 1, 1)").run();
+  const verify = (email, invite) => fetch(s.base + '/api/auth/email/verify', { method: 'POST', headers: { 'content-type': 'application/json', origin: s.ctx.cfg.publicUrl }, body: JSON.stringify({ email, code: '123456', invite }) });
+  const no = await verify('new@mail.com'); assert.equal(no.status, 403); assert.equal((await no.json()).error, 'invite_required');
+  assert.equal((await verify('new@mail.com', 'ZZZZZZZZ')).status, 403);
+  const yes = await verify('new@mail.com', 'k7m2qx9p'); assert.equal(yes.status, 200);
+  assert.equal(Number(s.ctx.db.prepare('SELECT COUNT(*) n FROM users WHERE invited_by IS NOT NULL').get().n), 1);
+  assert.equal((await verify('new@mail.com')).status, 200);
+  const cfg = await (await fetch(s.base + '/api/public/cdp-config')).json(); assert.equal(cfg.inviteOnly, true);
   await s.close();
 });

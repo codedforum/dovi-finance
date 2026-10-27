@@ -83,6 +83,34 @@ function wireLinks(el, onDone) {
   const le = el.querySelector('#le'); if (le) le.addEventListener('click', () => linkEmailSheet(onDone));
 }
 
+
+const HOURS = Array.from({ length: 24 }, (_, h) => h);
+const hh = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':00';
+function sw(id, label, on, locked) { return '<label class="swrow"><span>' + esc(label) + '</span><input type="checkbox" role="switch" id="' + id + '"' + (on ? ' checked' : '') + (locked ? ' disabled' : '') + '></label>'; }
+
+async function mountSettings(el) {
+  const anchor = el.querySelector('.rv-actions'); if (!anchor || el.querySelector('#settings-slot')) return;
+  anchor.insertAdjacentHTML('beforebegin', '<div id="settings-slot"></div>');
+  const slot = el.querySelector('#settings-slot');
+  let prefs; let sess;
+  try { [prefs, sess] = await Promise.all([api('/api/notification-settings'), api('/api/sessions')]); } catch { return; }
+  const draw = () => {
+    slot.innerHTML = '<h3 class="mini">Notifications</h3><div class="card nset">' + sw('nm', 'Money (payments received, sends, requests)', prefs.money) + sw('nc', 'Claims (opened, claimed, expiring, returned)', prefs.claims) + sw('ns', 'Security (new logins, limits, system)', true, true) + sw('nq', 'Quiet hours (no live pop-ups)', prefs.quietOn) + '<div class="qrow"' + (prefs.quietOn ? '' : ' hidden') + '><label>From <select class="input" id="qs">' + HOURS.map((h) => '<option value="' + h * 60 + '"' + (h * 60 === prefs.quietStart ? ' selected' : '') + '>' + hh(h * 60) + '</option>').join('') + '</select></label><label>To <select class="input" id="qe">' + HOURS.map((h) => '<option value="' + h * 60 + '"' + (h * 60 === prefs.quietEnd ? ' selected' : '') + '>' + hh(h * 60) + '</option>').join('') + '</select></label></div><p class="note">Turned off groups create no notifications. Quiet hours still keep them in your list, they just do not pop up.</p></div>'
+      + '<h3 class="mini">Devices</h3><div class="card dev">' + (sess.sessions.length ? sess.sessions.map((x) => '<div class="devrow"><div><b>' + esc(x.label) + (x.current ? ' <span class="chip sm">This device</span>' : '') + '</b><small>Signed in ' + esc(timeAgo(x.createdAt)) + ', last active ' + esc(timeAgo(x.lastSeenAt)) + '</small></div><button class="btn sm ghost" data-rv="' + esc(x.id) + '" type="button">' + (x.current ? 'Sign out' : 'Remove') + '</button></div>').join('') : '<p class="note">Devices appear here the next time you sign in.</p>') + '<button class="btn block danger" id="lo" type="button" style="margin-top:10px">Log out everywhere</button></div>';
+    const save = async (patch) => { Object.assign(prefs, patch); try { prefs = await api('/api/notification-settings', { method: 'POST', body: { ...prefs, tzOffset: -new Date().getTimezoneOffset() } }); } catch (e) { toast({ title: 'Could not save', body: errorText(e), tone: 'bad', icon: '!' }); } };
+    slot.querySelector('#nm').addEventListener('change', (e) => save({ money: e.target.checked }));
+    slot.querySelector('#nc').addEventListener('change', (e) => save({ claims: e.target.checked }));
+    slot.querySelector('#nq').addEventListener('change', (e) => { slot.querySelector('.qrow').hidden = !e.target.checked; save({ quietOn: e.target.checked }); });
+    slot.querySelector('#qs').addEventListener('change', (e) => save({ quietStart: Number(e.target.value), quietOn: true }));
+    slot.querySelector('#qe').addEventListener('change', (e) => save({ quietEnd: Number(e.target.value), quietOn: true }));
+    slot.querySelectorAll('[data-rv]').forEach((b) => b.addEventListener('click', async () => {
+      try { const r = await busy(b, () => api('/api/sessions/' + b.dataset.rv + '/revoke', { method: 'POST', body: {} })); if (r.signedOut) { location.href = '/'; return; } sess = await api('/api/sessions'); draw(); toast({ title: 'Device removed', ms: 2500 }); } catch (e) { toast({ title: 'Could not remove it', body: errorText(e), tone: 'bad', icon: '!' }); }
+    }));
+    slot.querySelector('#lo').addEventListener('click', async (e) => { try { await busy(e.currentTarget, () => api('/api/sessions/logout-all', { method: 'POST', body: {} })); try { await wallet.signOut(); } catch { /* wallet sign out is best effort */ } location.href = '/'; } catch (er) { toast({ title: 'Could not log out', body: errorText(er), tone: 'bad', icon: '!' }); } });
+  };
+  draw();
+}
+
 async function signOutNow() { await wallet.signOut(); location.href = '/'; }
 
 export async function openAccountSheet(session, { go }) {
@@ -97,6 +125,7 @@ export async function openAccountSheet(session, { go }) {
   s.el.querySelector('#rep').addEventListener('click', () => { s.close(); reportSheet(); });
   s.el.querySelector('#so').addEventListener('click', signOutNow);
   wireLinks(s.el, () => { s.close(); openAccountSheet(session, { go }); });
+  mountSettings(s.el);
   const cw = s.el.querySelector('#cw'); if (cw) cw.addEventListener('click', async () => { if (await copy(a.address)) toast({ title: 'Address copied', ms: 2000 }); });
 }
 
@@ -112,5 +141,6 @@ export async function renderAccount(root, session, { go }) {
   root.querySelector('#rep').addEventListener('click', reportSheet);
   root.querySelector('#so').addEventListener('click', signOutNow);
   wireLinks(root, () => renderAccount(root, session, { go }));
+  mountSettings(root);
   const cw = root.querySelector('#cw'); if (cw) cw.addEventListener('click', async () => { if (await copy(a.address)) toast({ title: 'Address copied', ms: 2000 }); });
 }

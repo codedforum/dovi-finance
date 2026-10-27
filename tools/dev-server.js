@@ -21,7 +21,7 @@ ctx.cfg.publicDir = path.join(__dirname, '..', 'public');
 ctx.now = () => Date.now(); ctx.clock = null;
 ctx.hub = makeHub(); ctx.notify = makeNotifier(ctx.db, ctx.hub, ctx.now);
 const secret = crypto.randomBytes(16).toString('hex');
-ctx.sessions = { mint: (id) => id + '.' + crypto.createHmac('sha256', secret).update(id).digest('hex'), verify: (t) => { const i = String(t).lastIndexOf('.'); const id = t.slice(0, i); return t.slice(i + 1) === crypto.createHmac('sha256', secret).update(id).digest('hex') ? id : null; } };
+ctx.sessions = { mint: (id, jti) => { const p = Buffer.from(JSON.stringify({ id, jti: jti || null, iat: Date.now() })).toString('base64url'); return p + '.' + crypto.createHmac('sha256', secret).update(p).digest('hex'); }, read: (t) => { const i = String(t).lastIndexOf('.'); const p = t.slice(0, i); if (t.slice(i + 1) !== crypto.createHmac('sha256', secret).update(p).digest('hex')) return null; try { const j = JSON.parse(Buffer.from(p, 'base64url').toString()); return { identity: j.id, jti: j.jti, iatMs: j.iat }; } catch { return null; } }, verify: (t) => { const r = ctx.sessions.read(t); return r ? r.identity : null; } };
 ctx.cdpAuth = { mintFor: (id) => 'dev-jwt-' + id, jwks: () => ({ keys: [] }) };
 ctx.cdpProxy = (req, res) => { res.writeHead(404); res.end(); };
 ctx.emailOtp = { start: async () => ({ sent: true, devCode: '123456' }), verify: (email, code) => { if (code !== '123456') throw new Error('That code did not work.'); return { email: String(email).toLowerCase(), identity: 'email:' + String(email).toLowerCase() }; } };

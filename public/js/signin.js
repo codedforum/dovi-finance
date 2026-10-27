@@ -11,7 +11,11 @@ export async function signInSheet({ title = 'Sign in to DOVI', lead = 'No wallet
     const so = s.el.querySelector('#so'); const msg = s.el.querySelector('#msg');
     const fail = (e) => { msg.hidden = false; msg.textContent = errorText(e); };
     const ok = () => { done = true; s.close(); resolve(true); };
+    const inviteBox = '<div class="invbox"><label class="field" for="inv" style="margin-top:0">' + (opts.inviteOnly ? 'Invite code' : 'Invite code (optional)') + '</label><input class="input" id="inv" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" placeholder="K7M2QX9P" style="text-transform:uppercase;letter-spacing:.12em"></div>';
+    if (opts.inviteOnly) so.insertAdjacentHTML('beforeend', inviteBox + '<p class="hint" style="margin:-4px 0 12px">DOVI is invite only right now. A friend can share a code from the Invite friends screen.</p>');
+    const invite = () => { const el = so.querySelector('#inv'); const v = el ? el.value.trim().toUpperCase() : ''; try { if (v) sessionStorage.setItem('dovi.invite', v); else sessionStorage.removeItem('dovi.invite'); } catch { /* storage blocked */ } return v; };
     if (opts.x) so.insertAdjacentHTML('beforeend', '<a class="btn block" id="xbtn" href="/api/auth/x/start?return=' + encodeURIComponent(next) + '">' + logo('xmark') + ' Continue with X</a>');
+    const xb = so.querySelector('#xbtn'); if (xb) xb.addEventListener('click', () => { const v = invite(); xb.href = '/api/auth/x/start?return=' + encodeURIComponent(next) + (v ? '&invite=' + encodeURIComponent(v) : ''); });
     so.insertAdjacentHTML('beforeend', '<div id="g"></div>');
     if (opts.google) wallet.googleButton(so.querySelector('#g'), (e) => (e ? fail(e) : ok())).catch(fail);
     so.insertAdjacentHTML('beforeend', '<div class="divider">or use your email</div><form id="ef" novalidate><label class="field" for="em">Email</label><input class="input" id="em" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required><button class="btn block mint" type="submit" style="margin-top:12px">Send me a code</button></form>');
@@ -30,7 +34,7 @@ export async function signInSheet({ title = 'Sign in to DOVI', lead = 'No wallet
           e2.preventDefault(); msg.hidden = true;
           const code = cf.querySelector('#cd').value.trim();
           try {
-            await busy(cf.querySelector('button'), async () => { await api('/api/auth/email/verify', { method: 'POST', body: { email, code } }); await wallet.start(); });
+            await busy(cf.querySelector('button'), async () => { await api('/api/auth/email/verify', { method: 'POST', body: { email, code, invite: invite() || undefined } }); await wallet.start(); });
             ok();
           } catch (e3) { fail(e3); }
         });

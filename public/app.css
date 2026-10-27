@@ -549,3 +549,31 @@ button.item:hover{border-color:rgba(12,111,69,.4)}
 .agroups .chip{flex:none;min-height:34px;padding:0 14px;font-weight:700;background:var(--white);border:1px solid var(--line);border-radius:999px;cursor:pointer}
 .agroups .chip[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
 .arange{min-height:40px;max-width:200px}
+
+/* Invite */
+.inv-hero{background:linear-gradient(135deg,#0c1c16,#12241c 60%,#0f2a1d);color:var(--paper);border-radius:26px;padding:22px;text-align:center;position:relative;overflow:hidden;margin-bottom:12px}
+.inv-hero:after{content:"";position:absolute;right:-50px;top:-70px;width:200px;height:200px;border-radius:50%;background:radial-gradient(circle,rgba(36,228,125,.3),transparent 65%);pointer-events:none}
+.inv-hero>*{position:relative;z-index:1}
+.inv-hero small{display:block;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:#9db0a6;font-weight:700}
+.inv-hero b{display:block;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:34px;letter-spacing:.16em;color:var(--green);margin:8px 0}
+.inv-hero p{margin:0;color:#9db0a6;font-size:13.5px}
+.inv-btns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.inv-btns .btn{width:100%}
+#sh svg{width:15px;height:15px;vertical-align:-2px}
+.inv-stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
+.inv-how{display:grid;gap:6px}.inv-how p{margin:0;color:var(--muted);font-size:14px;line-height:1.5}
+
+/* Account settings */
+.swrow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line);font-weight:700;font-size:14.5px}
+.nset .swrow:first-child{border-top:0}
+.swrow input[type=checkbox]{appearance:none;flex:none;width:46px;height:28px;border-radius:99px;background:rgba(7,19,15,.18);position:relative;cursor:pointer;transition:background .2s}
+.swrow input[type=checkbox]:after{content:"";position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .2s}
+.swrow input[type=checkbox]:checked{background:var(--green-d)}
+.swrow input[type=checkbox]:checked:after{transform:translateX(18px)}
+.swrow input[type=checkbox]:disabled{opacity:.55;cursor:default}
+.swrow input[type=checkbox]:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.qrow{display:flex;gap:10px;padding:6px 0 8px}.qrow label{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);font-weight:700}.qrow select{min-height:40px;width:auto}
+.devrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.dev .devrow:first-child{border-top:0}
+.devrow b{display:block;font-size:14.5px}.devrow small{color:var(--muted);font-size:12.5px}
+.invbox{margin-bottom:10px}
