@@ -10,7 +10,7 @@ const GROUPS = {
 function toView(r) {
   return {
     id: r.id, type: r.type, title: r.title, privateTitle: r.private_title, body: r.body,
-    amountMicro: r.amount_micro, action: r.action_label ? { label: r.action_label, href: r.action_href } : null,
+    amountMicro: r.amount_micro, ref: r.ref || null, action: r.action_label ? { label: r.action_label, href: r.action_href } : null,
     read: r.read_at != null, createdAt: r.created_at,
   };
 }
@@ -64,8 +64,8 @@ function makeNotifier(db, hub, now = Date.now) {
     }
     const mins = Math.floor(t / 60000); const local = (((mins + (pref ? pref.tz_offset : 0)) % 1440) + 1440) % 1440;
     const quiet = !!(pref && pref.quiet_on && (pref.quiet_start <= pref.quiet_end ? local >= pref.quiet_start && local < pref.quiet_end : local >= pref.quiet_start || local < pref.quiet_end));
-    const r = db.prepare('INSERT INTO notifications (user_id, type, title, body, private_title, amount_micro, action_label, action_href, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(userId, evt.type, String(evt.title).slice(0, 140), String(evt.body || '').slice(0, 400), String(evt.privateTitle || 'You have a notification').slice(0, 140), evt.amountMicro == null ? null : String(evt.amountMicro), evt.action ? evt.action.label : null, evt.action ? evt.action.href : null, t);
+    const r = db.prepare('INSERT INTO notifications (user_id, type, title, body, private_title, amount_micro, action_label, action_href, created_at, ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(userId, evt.type, String(evt.title).slice(0, 140), String(evt.body || '').slice(0, 400), String(evt.privateTitle || 'You have a notification').slice(0, 140), evt.amountMicro == null ? null : String(evt.amountMicro), evt.action ? evt.action.label : null, evt.action ? evt.action.href : null, t, evt.ref ? String(evt.ref).slice(0, 80) : null);
     const row = db.prepare('SELECT * FROM notifications WHERE id = ?').get(Number(r.lastInsertRowid));
     const view = toView(row);
     if (hub && !quiet) hub.emit(userId, view);

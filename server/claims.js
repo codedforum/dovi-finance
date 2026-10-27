@@ -143,7 +143,7 @@ async function confirmFunded(ctx, { claimId, userId, txHash }) {
   recordSpend(ctx.db, userId, BigInt(row.amount_micro), nowMs(ctx));
   audit(ctx.db, { actor: 'user:' + userId, action: 'claim.funded', subject: claimId, data: { txHash } });
   const sender = ctx.db.prepare('SELECT display_name FROM users WHERE id = ?').get(userId);
-  notify(ctx, userId, { type: 'claim_created', title: 'Payment ready to claim', privateTitle: 'Payment ready to claim', body: formatUsd(BigInt(row.amount_micro)) + ' is waiting for ' + row.recipient_label + '. Share the link so they can claim it.', amountMicro: row.amount_micro, action: { label: 'View', href: '/app#activity' } });
+  notify(ctx, userId, { ref: claimId, type: 'claim_created', title: 'Payment ready to claim', privateTitle: 'Payment ready to claim', body: formatUsd(BigInt(row.amount_micro)) + ' is waiting for ' + row.recipient_label + '. Share the link so they can claim it.', amountMicro: row.amount_micro, action: { label: 'View', href: '/app?claim=' + claimId + '#activity' } });
   if (row.recipient_kind === 'email') mail(ctx, row.recipient_provider_id, 'claimInvite', { fromName: (sender && sender.display_name) || 'Someone', amountMicro: row.amount_micro, link: claimLink(ctx, row), expiry: row.expiry, now: nowMs(ctx) }, claimId);
   const rcpt = findUserByIdentity(ctx.db, row.recipient_kind, row.recipient_provider_id);
   if (rcpt) notify(ctx, rcpt.id, { type: 'payment_received', title: (sender && sender.display_name || 'Someone') + ' sent you ' + formatUsd(BigInt(row.amount_micro)), privateTitle: 'You have a payment waiting', body: 'Open it to claim it.', amountMicro: row.amount_micro, action: { label: 'Claim', href: '/claim/' + claimId } });
@@ -187,7 +187,7 @@ async function prepareClaim(ctx, { claimId, userId, recipientAddress }) {
   const deadline = nowSec(ctx) + 600;
   const attestation = await ctx.attester.sign({ claimId, recipient, deadline });
   audit(ctx.db, { actor: 'user:' + userId, action: 'claim.attested', subject: claimId, data: { recipient, deadline } });
-  notify(ctx, row.sender_user_id, { type: 'claim_opened', title: row.recipient_label + ' opened your payment', privateTitle: 'Your payment was opened', body: 'They are claiming it now.', amountMicro: row.amount_micro, action: { label: 'View', href: '/app#activity' } });
+  notify(ctx, row.sender_user_id, { ref: claimId, type: 'claim_opened', title: row.recipient_label + ' opened your payment', privateTitle: 'Your payment was opened', body: 'They are claiming it now.', amountMicro: row.amount_micro, action: { label: 'View', href: '/app?claim=' + claimId + '#activity' } });
   return {
     claimId, recipient, deadline, attestation,
     tx: { to: ctx.cfg.claim.contract, value: '0', data: encodeFunctionData({ abi, functionName: 'claim', args: [claimId, recipient, BigInt(deadline), attestation] }) },
@@ -205,8 +205,8 @@ async function confirmClaimed(ctx, { claimId, userId, txHash }) {
   const amt = BigInt(row.amount_micro);
   ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, 'claim_received', claimId, null, amt.toString(), 'done', nowMs(ctx));
   ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(row.sender_user_id, 'claim_sent', claimId, row.recipient_label, amt.toString(), 'done', nowMs(ctx));
-  notify(ctx, row.sender_user_id, { type: 'claim_completed', title: row.recipient_label + ' claimed ' + formatUsd(amt), privateTitle: 'Your payment was claimed', body: 'It arrived. Thanks for using DOVI.', amountMicro: row.amount_micro, action: { label: 'View', href: '/app#activity' } });
-  notify(ctx, userId, { type: 'payment_received', title: 'You received ' + formatUsd(amt), privateTitle: 'You received a payment', body: 'It is in your DOVI account.', amountMicro: row.amount_micro, action: { label: 'Open', href: '/app' } });
+  notify(ctx, row.sender_user_id, { ref: claimId, type: 'claim_completed', title: row.recipient_label + ' claimed ' + formatUsd(amt), privateTitle: 'Your payment was claimed', body: 'It arrived. Thanks for using DOVI.', amountMicro: row.amount_micro, action: { label: 'View', href: '/app?claim=' + claimId + '#activity' } });
+  notify(ctx, userId, { ref: claimId, type: 'payment_received', title: 'You received ' + formatUsd(amt), privateTitle: 'You received a payment', body: 'It is in your DOVI account.', amountMicro: row.amount_micro, action: { label: 'Open', href: '/app?claim=' + claimId + '#activity' } });
   return view(ctx, ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(claimId));
 }
 
@@ -227,7 +227,7 @@ async function confirmReclaimed(ctx, { claimId, userId, txHash }) {
   ctx.db.prepare("UPDATE claims SET status = 'returned', reclaim_tx = ?, returned_at = ?, updated_at = ? WHERE id = ?").run(txHash || null, nowMs(ctx), nowMs(ctx), claimId);
   audit(ctx.db, { actor: 'user:' + userId, action: 'claim.reclaimed', subject: claimId, data: { txHash } });
   ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, 'claim_returned', claimId, row.recipient_label, row.amount_micro, 'done', nowMs(ctx));
-  notify(ctx, userId, { type: 'claim_returned', title: 'Payment returned to you', privateTitle: 'A payment was returned to you', body: 'You got back the full amount. No fee was charged.', amountMicro: row.amount_micro, action: { label: 'View', href: '/app#activity' } });
+  notify(ctx, userId, { ref: claimId, type: 'claim_returned', title: 'Payment returned to you', privateTitle: 'A payment was returned to you', body: 'You got back the full amount. No fee was charged.', amountMicro: row.amount_micro, action: { label: 'View', href: '/app?claim=' + claimId + '#activity' } });
   return view(ctx, ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(claimId));
 }
 
@@ -261,7 +261,7 @@ function sweep(ctx) {
     if (ctx.db.prepare('SELECT 1 FROM kv WHERE k = ?').get(k)) continue;
     ctx.db.prepare('INSERT INTO kv (k, v, updated_at) VALUES (?, ?, ?)').run(k, '1', nowMs(ctx));
     if (r.recipient_kind === 'email') { const snd = ctx.db.prepare('SELECT display_name FROM users WHERE id = ?').get(r.sender_user_id); mail(ctx, r.recipient_provider_id, 'claimReminder', { fromName: (snd && snd.display_name) || 'Someone', amountMicro: r.amount_micro, link: claimLink(ctx, r), expiry: r.expiry, now: nowMs(ctx) }, r.id); }
-    notify(ctx, r.sender_user_id, { type: 'claim_expiring', title: 'A payment expires soon', privateTitle: 'A payment expires soon', body: r.recipient_label + ' has not claimed ' + formatUsd(BigInt(r.amount_micro)) + ' yet. You can remind them or take it back.', amountMicro: r.amount_micro, action: { label: 'Review', href: '/app#activity' } });
+    notify(ctx, r.sender_user_id, { ref: r.id, type: 'claim_expiring', title: 'A payment expires soon', privateTitle: 'A payment expires soon', body: r.recipient_label + ' has not claimed ' + formatUsd(BigInt(r.amount_micro)) + ' yet. You can remind them or take it back.', amountMicro: r.amount_micro, action: { label: 'Review', href: '/app?claim=' + r.id + '#activity' } });
     expiring++;
   }
   for (const r of ctx.db.prepare("SELECT * FROM claims WHERE status = 'funded' AND expiry < ?").all(t)) ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(r.sender_user_id, 'claim_expired', r.id, r.recipient_label, r.amount_micro, 'pending', nowMs(ctx));

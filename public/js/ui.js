@@ -38,7 +38,7 @@ export function toast({ title, body = '', icon = '✓', tone = '', action = null
   if (!toastRoot) { toastRoot = document.createElement('div'); toastRoot.className = 'toasts'; toastRoot.setAttribute('role', 'status'); toastRoot.setAttribute('aria-live', 'polite'); document.body.appendChild(toastRoot); }
   const t = document.createElement('div');
   t.className = 'toast ' + tone;
-  t.innerHTML = '<div class="ic" aria-hidden="true">' + esc(icon) + '</div><div class="tb"><div class="tt">' + esc(title) + '</div>' + (body ? '<div class="td">' + esc(body) + '</div>' : '') + (action ? '<div class="ta"><a href="' + esc(action.href) + '">' + esc(action.label) + '</a></div>' : '') + '</div><button class="tx" type="button" aria-label="Dismiss">&times;</button>';
+  t.innerHTML = '<div class="ic" aria-hidden="true">' + esc(icon) + '</div><div class="tb"><div class="tt">' + esc(title) + '</div>' + (body ? '<div class="td">' + esc(body) + '</div>' : '') + (action ? '<div class="ta"><a' + (action.claim ? ' data-claim="' + esc(action.claim) + '"' : '') + ' href="' + esc(action.href) + '">' + esc(action.label) + '</a></div>' : '') + '</div><button class="tx" type="button" aria-label="Dismiss">&times;</button>';
   let timer;
   const kill = () => { clearTimeout(timer); t.classList.add('out'); setTimeout(() => t.remove(), 230); };
   $('.tx', t).addEventListener('click', kill);
@@ -77,6 +77,14 @@ export function logo(name, cls = 'lg') { return '<svg class="' + cls + '" width=
 // In-app links (toast actions, notification rows) while already on the app page: close open sheets and move to
 // the target screen, or refresh the current one when the address would not change.
 document.addEventListener('click', (e) => {
+  const c = e.target.closest && e.target.closest('a[data-claim]');
+  if (c && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0 && /^\/app\/?$/.test(location.pathname)) {
+    e.preventDefault();
+    document.querySelectorAll('.sheet-back .x').forEach((b) => b.click());
+    document.querySelectorAll('.toast .tx').forEach((b) => b.click());
+    document.dispatchEvent(new CustomEvent('dovi:open-claim', { detail: c.getAttribute('data-claim') }));
+    return;
+  }
   const a = e.target.closest && e.target.closest('a[href^="/app"]');
   if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
   if (!/^\/app\/?$/.test(location.pathname)) return;

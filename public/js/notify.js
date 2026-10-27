@@ -22,7 +22,7 @@ function paintBadge() {
 function onNotification(n) {
   unread++;
   paintBadge();
-  toast({ title: n.title, body: n.body, icon: iconFor(n.type), tone: TONE[n.type] || '', action: n.action ? { label: n.action.label, href: safeHref(n.action.href) } : null });
+  toast({ title: n.title, body: n.body, icon: iconFor(n.type), tone: TONE[n.type] || '', action: n.action ? { label: n.action.label, href: safeHref(n.action.href), claim: /^0x[0-9a-f]{64}$/i.test(n.ref || '') ? n.ref : null } : null });
   document.dispatchEvent(new CustomEvent('dovi:notification', { detail: n }));
 }
 
@@ -49,7 +49,7 @@ export function stopNotifications() { if (es) es.close(); if (poll) clearInterva
 
 export function renderItem(n) {
   const href = n.action ? safeHref(n.action.href) : null;
-  return '<div class="item' + (n.read ? '' : ' unread') + '" data-id="' + n.id + '"><div class="ico' + (['payment_received', 'claim_completed', 'send_confirmed', 'claim_returned'].includes(n.type) ? ' in' : '') + '" aria-hidden="true">' + esc(iconFor(n.type)) + '</div><div class="mid"><div class="t">' + esc(n.title) + '</div><div class="d">' + esc(n.body) + '</div><div class="d">' + esc(timeAgo(n.createdAt)) + '</div>' + (href ? '<div class="row-acts"><a class="btn sm mint" href="' + esc(href) + '">' + esc(n.action.label) + '</a></div>' : '') + '</div></div>';
+  return '<div class="item' + (n.read ? '' : ' unread') + '" data-id="' + n.id + '"><div class="ico' + (['payment_received', 'claim_completed', 'send_confirmed', 'claim_returned'].includes(n.type) ? ' in' : '') + '" aria-hidden="true">' + esc(iconFor(n.type)) + '</div><div class="mid"><div class="t">' + esc(n.title) + '</div><div class="d">' + esc(n.body) + '</div><div class="d">' + esc(timeAgo(n.createdAt)) + '</div>' + (href ? '<div class="row-acts"><a class="btn sm mint"' + (/^0x[0-9a-f]{64}$/i.test(n.ref || '') ? ' data-claim="' + esc(n.ref) + '"' : '') + ' href="' + esc(href) + '">' + esc(n.action.label) + '</a></div>' : '') + '</div></div>';
 }
 
 export async function openPanel() {

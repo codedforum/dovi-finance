@@ -3,7 +3,7 @@ import * as wallet from './wallet.js?v=dev';
 import { signInSheet } from './signin.js?v=dev';
 import { renderHome } from './home.js?v=dev';
 import { renderSend } from './send.js?v=dev';
-import { renderActivity } from './activity.js?v=dev';
+import { renderActivity, openDetail } from './activity.js?v=dev';
 import { renderAgent } from './agent.js?v=dev';
 import { renderLinks } from './links.js?v=dev';
 import { renderInvite } from './invite.js?v=dev';
@@ -32,6 +32,9 @@ function show() {
   view.focus({ preventScroll: true });
 }
 
+let pendingClaim = null;
+document.addEventListener('dovi:open-claim', (ev) => { openDetail(String(ev.detail)); });
+
 async function gate() {
   const params = new URLSearchParams(location.search);
   const pp = params.get('pay');
@@ -42,6 +45,8 @@ async function gate() {
     } catch { /* ignore a bad link */ }
     history.replaceState(null, '', location.pathname + location.hash);
   }
+  const cl = params.get('claim');
+  if (cl && /^0x[0-9a-f]{64}$/i.test(cl)) { pendingClaim = cl; params.delete('claim'); history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params.toString() : '') + location.hash); }
   const le = params.get('login_error');
   if (le) { toast({ title: 'Sign in did not finish', body: le === 'identity_taken' ? 'That X account is already linked to another DOVI account.' : le === 'x_not_configured' ? 'Sign in with X is not switched on yet.' : le === 'invite_required' ? 'DOVI is invite only right now. Enter an invite code and try again.' : 'Please try again.', tone: 'bad', icon: '!' }); history.replaceState(null, '', location.pathname + location.hash); }
   if (params.get('linked') === 'x') { toast({ title: 'X linked', body: 'People can now pay your @handle.', ms: 4000 }); history.replaceState(null, '', location.pathname + location.hash); }
@@ -84,6 +89,7 @@ async function boot() {
   loadAccount().then(setTopAvatar).catch(() => { meBtn.textContent = '•'; });
   api('/api/public/cdp-config').then((c) => { const n = $('#net'); if (c && c.testnet && n) { n.lastChild.textContent = 'Test network, no real money'; n.classList.add('test'); } }).catch(() => {});
   show();
+  if (pendingClaim) { const pc = pendingClaim; pendingClaim = null; setTimeout(() => openDetail(pc), 400); }
 }
 
 $('#bell').addEventListener('click', openPanel);

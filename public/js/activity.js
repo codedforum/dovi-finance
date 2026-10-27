@@ -88,7 +88,7 @@ function timeline(d) {
   return '<ol class="tl">' + ev.map((e) => '<li class="' + e.tone + '"><span class="dot" aria-hidden="true"></span><div><b>' + esc(e.h) + '</b>' + (e.t ? '<time>' + esc(fmtDateTime(e.t)) + '</time>' : '') + '<small>' + esc(e.s) + '</small></div></li>').join('') + '</ol>';
 }
 
-async function openDetail(claimId, { reload }) {
+export async function openDetail(claimId, { reload = () => {} } = {}) {
   const s = sheet('<div class="rv"><div class="skeleton" style="height:240px"></div></div>', { label: 'Payment details', cls: 'rvback' });
   let d;
   try { d = await api('/api/claims/' + claimId + '/detail'); } catch (e) { s.set('<div class="rv"><h2>Not available</h2><p class="err">' + esc(errorText(e)) + '</p><button class="btn block" id="c" type="button">Close</button></div>'); s.el.querySelector('#c').addEventListener('click', s.close); return; }

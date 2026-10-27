@@ -695,3 +695,16 @@ test('Ask answers a greeting with what it can do, and a typo with the balance re
   const b = await (await s.call('POST', '/api/agent', { identity: id, body: { text: 'whats my hodlng' } })).json(); assert.equal(b.intent, 'balance');
   await s.close();
 });
+
+test('claim notifications carry the claim so View can open that exact payment', async () => {
+  const s = await boot();
+  const id = 'email:nr@mail.com'; userFromSession(s.ctx, id);
+  const d = await (await s.call('POST', '/api/claims/draft', { identity: id, body: { to: 'zed@mail.com', amount: '2', address: ADDR.alice, idempotencyKey: 'nr1' } })).json();
+  const row = s.ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(d.claimId);
+  s.ctx.chain.onchainCreate(d.claimId, { sender: ADDR.alice, amount: row.amount_micro, fee: row.fee_micro, expiry: row.expiry, recipientHash: row.recipient_hash });
+  const fr = await s.call('POST', '/api/claims/' + d.claimId + '/funded', { identity: id, body: {} }); assert.equal(fr.status, 200, await fr.text());
+  const list = (await (await s.call('GET', '/api/notifications', { identity: id })).json()).notifications;
+  const n = list.find((x) => x.type === 'claim_created');
+  assert.ok(n, JSON.stringify(list.map((x) => x.type))); assert.equal(n.ref, d.claimId); assert.equal(n.action.href, '/app?claim=' + d.claimId + '#activity');
+  await s.close();
+});
