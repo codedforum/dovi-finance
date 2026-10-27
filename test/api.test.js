@@ -366,6 +366,9 @@ test('waitlist: X login joins with a permanent code, a referral counts once, ema
   const post = (path, body, cookie) => fetch(s.base + path, { method: 'POST', headers: { 'content-type': 'application/json', origin, ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body || {}) });
   assert.equal((await post('/api/waitlist/email', { email: 'nope' }, ca)).status, 400);
   assert.equal((await (await post('/api/waitlist/email', { email: 'Ada@Mail.com' }, ca)).json()).profile.email, 'ada@mail.com');
+  const locked = await post('/api/waitlist/email', { email: 'other@mail.com' }, ca);
+  assert.equal(locked.status, 409); assert.equal((await locked.json()).error, 'email_locked');
+  assert.equal((await (await fetch(s.base + '/api/waitlist/me', { headers: { cookie: ca } })).json()).profile.email, 'ada@mail.com');
   assert.equal((await post('/api/waitlist/email', { email: 'a@b.co' })).status, 401);
   const evil = await fetch(s.base + '/api/waitlist/email', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://evil.test', cookie: ca }, body: JSON.stringify({ email: 'x@y.co' }) });
   assert.equal(evil.status, 403);

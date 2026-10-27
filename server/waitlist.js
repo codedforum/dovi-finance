@@ -77,6 +77,7 @@ function profile(ctx, row) {
 }
 
 function setEmail(ctx, row, email) {
+  if (row.email) throw new WaitlistError('email_locked', 'Your email is already saved and cannot be changed here.', 409);
   const e = String(email || '').trim().toLowerCase();
   if (e.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e)) throw new WaitlistError('bad_email', 'Enter a valid email address.');
   ctx.db.prepare('UPDATE waitlist SET email = ?, email_added_at = ? WHERE id = ?').run(e, now(ctx), row.id);
