@@ -1,0 +1,71 @@
+'use strict';
+const crypto = require('node:crypto');
+
+const API = 'https://api.x.com';
+const enc = (s) => encodeURIComponent(String(s)).replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+
+function oauthHeader(method, url, creds, query = {}, nonce = crypto.randomBytes(16).toString('hex'), ts = Math.floor(Date.now() / 1000)) {
+  const p = { oauth_consumer_key: creds.consumerKey, oauth_nonce: nonce, oauth_signature_method: 'HMAC-SHA1', oauth_timestamp: String(ts), oauth_token: creds.token, oauth_version: '1.0' };
+  const all = { ...query, ...p };
+  const base = [method.toUpperCase(), enc(url), enc(Object.keys(all).sort().map((k) => enc(k) + '=' + enc(all[k])).join('&'))].join('&');
+  p.oauth_signature = crypto.createHmac('sha1', enc(creds.consumerSecret) + '&' + enc(creds.tokenSecret)).update(base).digest('base64');
+  return 'OAuth ' + Object.keys(p).sort().map((k) => enc(k) + '="' + enc(p[k]) + '"').join(', ');
+}
+
+function makeXPoster(env = process.env, f = fetch) {
+  const creds = { consumerKey: env.X_POST_CONSUMER_KEY, consumerSecret: env.X_POST_CONSUMER_SECRET, token: env.X_POST_ACCESS_TOKEN, tokenSecret: env.X_POST_ACCESS_SECRET };
+  if (!creds.consumerKey || !creds.consumerSecret || !creds.token || !creds.tokenSecret) return null;
+  const handle = String(env.DOVI_X_HANDLE || 'DoviFinance').toLowerCase();
+  let verified = false;
+  async function call(method, path, body) {
+    const url = API + path;
+    const r = await f(url, { method, headers: { authorization: oauthHeader(method, url, creds), 'content-type': 'application/json', 'user-agent': 'dovi/1.0' }, body: body ? JSON.stringify(body) : undefined });
+    let j = null; try { j = await r.json(); } catch { j = null; }
+    if (!r.ok) { const e = new Error((j && (j.detail || j.title)) || 'x ' + r.status); e.status = r.status; throw e; }
+    return j;
+  }
+  async function assertAccount() {
+    if (verified) return;
+    const j = await call('GET', '/2/users/me');
+    const got = String(j && j.data && j.data.username || '').toLowerCase();
+    if (got !== handle) throw new Error('x_wrong_account:' + got);
+    verified = true;
+  }
+  return {
+    handle,
+    verify: async () => { await assertAccount(); return handle; },
+    async reply(tweetId, text) {
+      await assertAccount();
+      const j = await call('POST', '/2/tweets', { text: String(text).slice(0, 280), reply: { in_reply_to_tweet_id: String(tweetId) } });
+      return { id: j && j.data && j.data.id };
+    },
+  };
+}
+
+const MAX_PER_RUN = 3;
+const MAX_PER_HOUR = 30;
+
+async function flushOutbox(ctx) {
+  if (!ctx.xposter) return { skipped: true };
+  const now = ctx.now ? ctx.now() : Date.now();
+  const sentLastHour = ctx.db.prepare("SELECT COUNT(*) AS n FROM x_outbox WHERE status = 'sent' AND sent_at > ?").get(now - 3600000).n;
+  let budget = Math.min(MAX_PER_RUN, Math.max(0, MAX_PER_HOUR - sentLastHour));
+  const rows = ctx.db.prepare("SELECT * FROM x_outbox WHERE status = 'queued' ORDER BY id LIMIT ?").all(budget);
+  let sent = 0; let failed = 0;
+  for (const r of rows) {
+    const dup = ctx.db.prepare("SELECT 1 FROM x_outbox WHERE reply_to = ? AND status = 'sent'").get(r.reply_to);
+    if (dup) { ctx.db.prepare("UPDATE x_outbox SET status = 'skipped' WHERE id = ?").run(r.id); continue; }
+    try {
+      await ctx.xposter.reply(r.reply_to, r.text);
+      ctx.db.prepare("UPDATE x_outbox SET status = 'sent', sent_at = ? WHERE id = ?").run(ctx.now ? ctx.now() : Date.now(), r.id); sent++;
+    } catch (e) {
+      const permanent = e.status === 403 || e.status === 400 || /x_wrong_account/.test(e.message);
+      ctx.db.prepare('UPDATE x_outbox SET status = ? WHERE id = ?').run(permanent ? 'failed' : 'queued', r.id); failed++;
+      if (/x_wrong_account/.test(e.message)) break;
+      if (!permanent) break;
+    }
+  }
+  return { sent, failed };
+}
+
+module.exports = { makeXPoster, oauthHeader, flushOutbox, MAX_PER_HOUR };

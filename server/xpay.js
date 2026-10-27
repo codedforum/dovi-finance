@@ -160,21 +160,31 @@ function makeMentionReader(env = process.env, f = fetch) {
   const key = env.TWITTERAPI_IO_KEY; const handle = env.DOVI_X_HANDLE || 'DoviFinance';
   if (!key) return null;
   return {
-    async fetchMentions() {
-      const r = await f('https://api.twitterapi.io/twitter/user/mentions?userName=' + encodeURIComponent(handle), { headers: { 'X-API-Key': key, 'user-agent': 'dovi/1.0' } });
+    async fetchMentions(sinceSec) {
+      const q = 'userName=' + encodeURIComponent(handle) + (sinceSec ? '&sinceTime=' + Number(sinceSec) : '');
+      const r = await f('https://api.twitterapi.io/twitter/user/mentions?' + q, { headers: { 'X-API-Key': key, 'user-agent': 'dovi/1.0' } });
       if (!r.ok) throw new Error('mentions ' + r.status);
       const j = await r.json();
       const list = (j.tweets || (j.data && j.data.tweets) || []);
-      return list.map((t) => ({ id: String(t.id), text: t.text, authorId: String(t.author && t.author.id), authorHandle: t.author && (t.author.userName || t.author.username), createdAt: t.createdAt })).filter((t) => t.id && t.authorId && t.authorId !== 'undefined');
+      return list.map((t) => ({ id: String(t.id), text: t.text, authorId: String(t.author && t.author.id), authorHandle: t.author && (t.author.userName || t.author.username), createdAt: t.createdAt, createdSec: Math.floor(new Date(t.createdAt).getTime() / 1000) || 0, isReplyTo: t.inReplyToUsername || null }))
+        .filter((t) => t.id && t.authorId && t.authorId !== 'undefined' && String(t.authorHandle || '').toLowerCase() !== String(handle).toLowerCase());
     },
   };
 }
 
 async function pollMentions(ctx) {
   if (!ctx.mentions || !ctx.executor) return { skipped: true };
-  const list = await ctx.mentions.fetchMentions();
+  const k = 'xpay:since';
+  const row = ctx.db.prepare('SELECT v FROM kv WHERE k = ?').get(k);
+  const since = row ? Number(row.v) : Math.floor((ctx.now ? ctx.now() : Date.now()) / 1000) - 3600;
+  const list = await ctx.mentions.fetchMentions(since);
   const out = [];
-  for (const m of list.slice().reverse()) out.push(await processMention(ctx, m));
+  let newest = since;
+  for (const m of list.slice().sort((a, b) => a.createdSec - b.createdSec)) {
+    out.push(await processMention(ctx, m));
+    if (m.createdSec > newest) newest = m.createdSec;
+  }
+  ctx.db.prepare('INSERT INTO kv (k, v, updated_at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at').run(k, String(newest), ctx.now ? ctx.now() : Date.now());
   return { count: out.length, sent: out.filter((x) => x.status === 'sent').length };
 }
 

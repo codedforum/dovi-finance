@@ -28,11 +28,11 @@ function buildCtx(env = process.env) {
     reader: makeReader(cfg),
     attester: null,
     near: require('./nearintents').makeNearIntents(env),
-    executor: null, mentions: null,
+    executor: null, mentions: null, xposter: null,
   };
   ctx.notify = makeNotifier(db, hub, ctx.now);
   ctx.mailer = require('../lib/mailer').makeMailer(env);
-  if (env.DOVI_XPAY === '1' && cfg.claim.contract) { try { ctx.executor = require('./executor').makeCdpExecutor(cfg, env); ctx.mentions = require('./xpay').makeMentionReader(env); } catch (e) { console.error('[dovi] pay from X not ready:', e.message); } }
+  if (env.DOVI_XPAY === '1' && cfg.claim.contract) { try { ctx.executor = require('./executor').makeCdpExecutor(cfg, env); ctx.mentions = require('./xpay').makeMentionReader(env); if (env.DOVI_XPOST === '1') ctx.xposter = require('./xposter').makeXPoster(env); } catch (e) { console.error('[dovi] pay from X not ready:', e.message); } }
   try { ctx.attester = makeAttester(cfg, env); } catch (e) { console.error('[dovi] attester not ready:', e.message); }
   return ctx;
 }
@@ -47,6 +47,7 @@ function start() {
   timers.push(setInterval(() => { try { claims.sweep(ctx); } catch (e) { console.error('[dovi] sweep', e.message); } }, 10 * 60 * 1000));
   if (ctx.chain) timers.push(setInterval(() => { syncEvents(ctx, { startBlock: Number(ctx.env.DOVI_CLAIM_DEPLOY_BLOCK || 0) }).catch((e) => console.error('[dovi] index', e.message)); }, 60 * 1000));
   if (ctx.mentions && ctx.executor) timers.push(setInterval(() => { require('./xpay').pollMentions(ctx).catch((e) => console.error('[dovi] x mentions', e.message)); }, 60 * 1000));
+  if (ctx.xposter) timers.push(setInterval(() => { require('./xposter').flushOutbox(ctx).catch((e) => console.error('[dovi] x outbox', e.message)); }, 20 * 1000));
   timers.forEach((t) => t.unref && t.unref());
   const stop = (sig) => { console.log(sig + ' received, closing DOVI'); ctx.hub.close(); server.close(() => process.exit(0)); setTimeout(() => process.exit(1), 10000).unref(); };
   process.on('SIGTERM', () => stop('SIGTERM'));

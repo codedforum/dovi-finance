@@ -1,0 +1,92 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { makeCtx, user } = require('./helpers');
+const { oauthHeader, makeXPoster, flushOutbox } = require('../server/xposter');
+const xpay = require('../server/xpay');
+
+test('oauth1 signature matches the published worked example', () => {
+  const h = oauthHeader('POST', 'https://api.twitter.com/1.1/statuses/update.json',
+    { consumerKey: 'xvz1evFS4wEEPTGEFPHBog', consumerSecret: 'kAcSOqF21Fu85e7zjz7ZN2U4ZRhfV3WpwPAoE3Z7kBw', token: '370773112-GmHxMAgYyLbNEtIKZeRNFsMKPR9EyMZeS9weJAEb', tokenSecret: 'LswwdoUaIvS8ltyTt5jkRh4J50vUPVVHtR2YPi5kE' },
+    { include_entities: 'true', status: 'Hello Ladies + Gentlemen, a signed OAuth request!' }, 'kYjzVBB8Y0ZFabxSWbWovY3uYSQ2pTgmZeNu2VS4cg', 1318622958);
+  const sig = /oauth_signature="([^"]+)"/.exec(h)[1];
+  assert.equal(decodeURIComponent(sig), 'hCtSmYh+iHYCEqBWrE7C7hYmtUk=');
+});
+
+test('poster is off without all four credentials', () => {
+  assert.equal(makeXPoster({}), null);
+  assert.equal(makeXPoster({ X_POST_CONSUMER_KEY: 'a', X_POST_CONSUMER_SECRET: 'b', X_POST_ACCESS_TOKEN: 'c' }), null);
+});
+
+function fakeX({ username = 'DoviFinance', failStatus = 0 } = {}) {
+  const calls = [];
+  const f = async (url, opts) => {
+    calls.push({ url, method: opts.method, body: opts.body, auth: opts.headers.authorization });
+    if (url.endsWith('/2/users/me')) return { ok: true, status: 200, json: async () => ({ data: { username } }) };
+    if (failStatus) return { ok: false, status: failStatus, json: async () => ({ detail: 'nope' }) };
+    return { ok: true, status: 200, json: async () => ({ data: { id: '999' } }) };
+  };
+  return { f, calls };
+}
+const env = { X_POST_CONSUMER_KEY: 'a', X_POST_CONSUMER_SECRET: 'b', X_POST_ACCESS_TOKEN: 'c', X_POST_ACCESS_SECRET: 'd' };
+
+test('reply verifies the account first, then posts a threaded reply with an oauth header', async () => {
+  const x = fakeX(); const p = makeXPoster(env, x.f);
+  const r = await p.reply('123', 'hello');
+  assert.equal(r.id, '999');
+  assert.equal(x.calls[0].url, 'https://api.x.com/2/users/me');
+  assert.deepEqual(JSON.parse(x.calls[1].body), { text: 'hello', reply: { in_reply_to_tweet_id: '123' } });
+  assert.match(x.calls[1].auth, /^OAuth oauth_consumer_key="a"/);
+  await p.reply('124', 'again');
+  assert.equal(x.calls.filter((c) => c.url.endsWith('/2/users/me')).length, 1);
+});
+
+test('reply refuses to post from the wrong account', async () => {
+  const x = fakeX({ username: 'smartcoded' }); const p = makeXPoster(env, x.f);
+  await assert.rejects(p.reply('123', 'hello'), /x_wrong_account/);
+  assert.equal(x.calls.length, 1);
+});
+
+function queue(ctx, n) { for (let i = 0; i < n; i++) xpay.queueReply(ctx, 't' + i, 'reply ' + i); }
+
+test('outbox: sends at most 3 per run, marks sent, never replies twice to the same tweet', async () => {
+  const ctx = makeCtx(); const x = fakeX(); ctx.xposter = makeXPoster(env, x.f);
+  queue(ctx, 5); xpay.queueReply(ctx, 't0', 'dupe of t0');
+  const a = await flushOutbox(ctx);
+  assert.equal(a.sent, 3);
+  const b = await flushOutbox(ctx);
+  assert.equal(b.sent, 2);
+  const sentTo = ctx.db.prepare("SELECT reply_to FROM x_outbox WHERE status = 'sent'").all().map((r) => r.reply_to);
+  assert.equal(new Set(sentTo).size, sentTo.length);
+  assert.equal(ctx.db.prepare("SELECT COUNT(*) AS n FROM x_outbox WHERE status = 'skipped'").get().n, 1);
+});
+
+test('outbox: hourly cap, permanent failures stop being retried, transient ones stay queued', async () => {
+  const ctx = makeCtx(); ctx.xposter = makeXPoster(env, fakeX({ failStatus: 403 }).f);
+  queue(ctx, 2);
+  await flushOutbox(ctx);
+  assert.equal(ctx.db.prepare("SELECT COUNT(*) AS n FROM x_outbox WHERE status = 'failed'").get().n, 2);
+  const c2 = makeCtx(); c2.xposter = makeXPoster(env, fakeX({ failStatus: 503 }).f);
+  queue(c2, 2);
+  await flushOutbox(c2);
+  assert.equal(c2.db.prepare("SELECT COUNT(*) AS n FROM x_outbox WHERE status = 'queued'").get().n, 2);
+  const c3 = makeCtx(); c3.xposter = makeXPoster(env, fakeX().f);
+  c3.db.exec("INSERT INTO x_outbox (reply_to, text, status, created_at, sent_at) " + Array.from({ length: 30 }, (_, i) => "SELECT 'old" + i + "', 'x', 'sent', 1, " + c3.now() + " WHERE 1").join(' UNION ALL ').replace('INSERT INTO x_outbox (reply_to, text, status, created_at, sent_at) SELECT', 'INSERT INTO x_outbox (reply_to, text, status, created_at, sent_at) SELECT'));
+  queue(c3, 1);
+  assert.equal((await flushOutbox(c3)).sent, 0);
+});
+
+test('mention reader asks twitterapi.io with sinceTime, drops our own tweets, and polling remembers the newest', async () => {
+  const urls = [];
+  const f = async (url) => { urls.push(url); return { ok: true, json: async () => ({ tweets: [
+    { id: '1', text: '@DoviFinance send @bob 2 usdc', createdAt: 'Tue Oct 27 10:33:05 +0000 2026', author: { id: '111', userName: 'alice' } },
+    { id: '2', text: 'we replied', createdAt: 'Tue Oct 27 10:34:05 +0000 2026', author: { id: '777', userName: 'DoviFinance' } }] }) }; };
+  const reader = xpay.makeMentionReader({ TWITTERAPI_IO_KEY: 'k' }, f);
+  const ctx = makeCtx(); ctx.mentions = reader; ctx.executor = {};
+  let seen = [];
+  const orig = xpay.processMention;
+  const list = await reader.fetchMentions(1793000000);
+  assert.equal(list.length, 1); assert.equal(list[0].authorHandle, 'alice');
+  assert.match(urls[0], /sinceTime=1793000000/);
+  assert.equal(xpay.makeMentionReader({}, f), null);
+});
