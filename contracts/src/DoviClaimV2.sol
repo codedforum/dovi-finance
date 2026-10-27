@@ -5,10 +5,9 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {DoviClaimUpgradeable} from "./DoviClaimUpgradeable.sol";
 
-/// Upgrade target for the DoviClaimUpgradeable proxy. Inherits the full v1 layout and appends state
-/// after the v1 gap. Adds batch payouts and executor created payments for payers who opted in
-/// with a limit. Funds only ever move from the payer into escrow, never to an executor, and the
-/// payer remains the sender, so reclaim works exactly as before.
+/// Adds batch payouts and executor created payments for payers who opted in with a limit. Funds only
+/// ever move from the payer into escrow, never to an executor, and the payer remains the sender, so
+/// reclaim works exactly as before.
 contract DoviClaimV2 is DoviClaimUpgradeable {
     using SafeERC20 for IERC20;
 

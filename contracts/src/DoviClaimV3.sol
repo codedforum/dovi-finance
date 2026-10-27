@@ -5,7 +5,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {DoviClaimV2} from "./DoviClaimV2.sol";
 
-/// Upgrade target for the DoviClaimV2 proxy. Adds locked payouts: a claim can carry a time before which its sender
+/// Adds locked payouts: a claim can carry a time before which its sender
 /// cannot reclaim it. A lock never blocks the recipient's claim, never extends past the claim's expiry, and applies
 /// while the contract is paused as well. Unlocked claims behave exactly as before.
 contract DoviClaimV3 is DoviClaimV2 {

@@ -10,11 +10,8 @@ import {Ownable2StepUpgradeable} from "openzeppelin-contracts-upgradeable/contra
 import {ReentrancyGuardUpgradeable} from "openzeppelin-contracts-upgradeable/contracts/utils/ReentrancyGuardUpgradeable.sol";
 import {EIP712Upgradeable} from "openzeppelin-contracts-upgradeable/contracts/utils/cryptography/EIP712Upgradeable.sol";
 
-/// Deployed behind an ERC1967 proxy. The proxy address is the contract users approve and the
-/// EIP-712 verifying contract. Upgrades are owner only and go through scheduleUpgrade, a delay,
-/// then upgradeToAndCall with the exact scheduled implementation and calldata.
-/// New state variables must only be appended below the last variable, before __gap, and the gap
-/// size reduced by the number of slots used.
+/// Escrow for payments claimed by recipient hash. The attester signs each claim and the sender can
+/// reclaim an unclaimed payment after it is created.
 contract DoviClaimUpgradeable is
     Initializable,
     Ownable2StepUpgradeable,
