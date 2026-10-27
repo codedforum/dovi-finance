@@ -5,6 +5,7 @@ import { busy, copy, errorText, toast, sheet } from './ui.js?v=dev';
 import { recipientCard, wireAvatars, avatarHtml } from './people.js?v=dev';
 import { particles } from './fx.js?v=dev';
 import { downloadReceipt } from './receipt.js?v=dev';
+import { openAddMoney, roundUpCents } from './addmoney.js?v=dev';
 
 export function microToDecimal(micro) {
   const m = BigInt(micro); const w = m / 1000000n; const f = String(m % 1000000n).padStart(6, '0').replace(/0+$/, '');
@@ -80,7 +81,20 @@ async function openReview({ to, amount, note, paylink }, session, root, onDone, 
     wireAvatars(s.el);
     s.el.querySelector('#cancel').addEventListener('click', s.close);
     s.el.querySelector('#go').addEventListener('click', run);
+    checkFunds();
   };
+  const microOf = (t) => { const [w, f = ''] = String(t).replace(/[$,\s]/g, '').split('.'); return BigInt(w || '0') * 1000000n + BigInt((f + '000000').slice(0, 6)); };
+  async function checkFunds() {
+    try {
+      const need = microOf(lines[lines.length - 1].value);
+      const bal = BigInt((await api('/api/wallet/balance?address=' + encodeURIComponent(session.address))).micro);
+      if (bal >= need) return;
+      const go = s.el.querySelector('#go'); if (!go) return;
+      const fresh = go.cloneNode(true); fresh.textContent = 'Add $' + roundUpCents(need - bal) + ' and send'; go.replaceWith(fresh);
+      fresh.insertAdjacentHTML('beforebegin', '<p class="warn" role="status">Your balance is ' + esc(usd(bal.toString())) + ' and this payment needs ' + esc(usd(need.toString())) + '.</p>');
+      fresh.addEventListener('click', () => openAddMoney(session, { needMicro: need.toString(), onDone: () => run() }));
+    } catch { /* balance unavailable, the normal approve button stays */ }
+  }
   const progress = () => {
     s.set('<div class="rv"><h2>Sending</h2>' + recipientCard(person, { compact: true }) + amountBig(amountMicro) + '<ol class="steps" aria-live="polite">' + STEPS.map((x, i) => '<li data-s="' + x[0] + '" class="todo"><span class="si" aria-hidden="true"></span><div><b>' + esc(x[1]) + (x[0] === 'confirm' ? ' ' + esc(net) : '') + '</b><small></small></div></li>').join('') + '</ol><div class="rv-foot" id="rf">Keep this window open. It usually takes under a minute.</div></div>');
     wireAvatars(s.el);

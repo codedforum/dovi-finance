@@ -536,3 +536,16 @@ button.item:hover{border-color:rgba(12,111,69,.4)}
 .lk-qr{display:flex;flex-direction:column;align-items:center;gap:6px;background:#fff;border-radius:18px;padding:12px;width:max-content;margin:12px 0 0}
 .lk-qr svg{width:132px;height:132px;display:block}
 .lk-qr small{color:#333;font-weight:700;font-size:12px}
+
+/* Add money, activity filters */
+.am .am-chips{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.am .am-chips .chip{min-height:38px;padding:0 16px;font-weight:800;background:var(--white);border:1px solid var(--line);border-radius:999px;cursor:pointer}
+.am .am-chips .chip[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.am-need{display:grid;grid-template-columns:1fr auto;gap:4px 12px;background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin:10px 0}
+.am-need span{color:var(--muted);font-size:13px}.am-need b{text-align:right}
+.hist-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:18px 0 8px}
+.afilter{display:grid;gap:8px;margin-bottom:10px}
+.agroups{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}.agroups::-webkit-scrollbar{display:none}
+.agroups .chip{flex:none;min-height:34px;padding:0 14px;font-weight:700;background:var(--white);border:1px solid var(--line);border-radius:999px;cursor:pointer}
+.agroups .chip[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.arange{min-height:40px;max-width:200px}

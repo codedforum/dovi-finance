@@ -464,3 +464,43 @@ test('recent recipients lists only the signed in user\'s own latest counterparti
   assert.equal((await s.call('GET', '/api/recipients/recent')).status, 401);
   await s.close();
 });
+
+test('activity: filters by group, text and date, pages with before, and exports a safe CSV', async () => {
+  const s = await boot();
+  const u = userFromSession(s.ctx, 'email:alice@mail.com'); const other = userFromSession(s.ctx, 'email:zed@mail.com');
+  const day = 86400000; const t0 = s.ctx.now();
+  const ins = (uid, kind, who, micro, at, ref) => s.ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(uid, kind, ref || 'r' + at, who, micro, 'done', at);
+  ins(u.id, 'send', '@bob', '5000000', t0 - 40 * day); ins(u.id, 'receive', '@kofi', '2500000', t0 - 5 * day); ins(u.id, 'topup', 'Coinbase', '10000000', t0 - 2 * day);
+  ins(u.id, 'claim_returned', '=cmd|x', '1000000', t0 - 1 * day, 'ref,with"quote'); ins(other.id, 'send', '@secret', '9000000', t0);
+  const id = 'email:alice@mail.com';
+  const get = async (qs) => (await (await s.call('GET', '/api/activity' + qs, { identity: id })).json()).activity;
+  assert.equal((await get('')).length, 4);
+  assert.deepEqual((await get('?group=sent')).map((x) => x.counterparty), ['@bob']);
+  assert.deepEqual((await get('?group=added')).map((x) => x.kind), ['topup']);
+  assert.deepEqual((await get('?q=kofi')).map((x) => x.counterparty), ['@kofi']);
+  assert.equal((await get('?q=%25')).length, 0);
+  assert.equal((await get('?since=' + (t0 - 10 * day))).length, 3);
+  const page1 = await get('?limit=2'); assert.equal(page1.length, 2);
+  const page2 = await get('?limit=2&before=' + page1[1].id); assert.equal(page2.length, 2); assert.ok(!page2.some((x) => page1.some((y) => y.id === x.id)));
+  const csv = await s.call('GET', '/api/activity/export?group=returned', { identity: id });
+  assert.match(csv.headers.get('content-type'), /text\/csv/); assert.match(csv.headers.get('content-disposition'), /attachment; filename="dovi-activity-/);
+  const text = await csv.text();
+  assert.match(text, /date_utc,type,direction,counterparty,amount_usd,status,reference/);
+  assert.match(text, /'=cmd\|x/); assert.match(text, /"ref,with""quote"/); assert.ok(!text.includes('@secret'));
+  assert.equal((await s.call('GET', '/api/activity/export')).status, 401);
+  await s.close();
+});
+
+test('top up: confirmed from the chain balance, recorded once in Activity, never more than arrived', async () => {
+  const s = await boot();
+  const id = 'email:alice@mail.com'; userFromSession(s.ctx, id);
+  const post = (body) => s.call('POST', '/api/topup/confirmed', { identity: id, body: { address: ADDR.alice, provider: 'faucet', ...body } });
+  assert.equal((await post({ before: '7000000', after: '7000000' })).status, 400);
+  const r = await (await post({ before: '1000000', after: '99000000' })).json();
+  assert.equal(r.addedMicro, '6000000');
+  const again = await (await post({ before: '1000000', after: '99000000' })).json(); assert.equal(again.duplicate, true);
+  const list = (await (await s.call('GET', '/api/activity', { identity: id })).json()).activity;
+  assert.equal(list.filter((x) => x.kind === 'topup').length, 1); assert.equal(list[0].counterparty, 'Test faucet');
+  assert.equal((await s.call('POST', '/api/topup/confirmed', { body: {} })).status, 401);
+  await s.close();
+});

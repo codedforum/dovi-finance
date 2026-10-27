@@ -1,3 +1,4 @@
+import { openAddMoney } from './addmoney.js?v=dev';
 import { api } from './api.js?v=dev';
 import * as wallet from './wallet.js?v=dev';
 import { esc, usd, timeAgo } from './format.js?v=dev';
@@ -38,7 +39,7 @@ export async function renderHome(root, session, { go }) {
   refreshBalance();
   api('/api/activity?limit=3').then((a) => {
     const rc = root.querySelector('#rc'); if (!rc) return;
-    rc.innerHTML = a.activity.length ? a.activity.map((x) => { const inb = ['claim_received', 'receive', 'claim_returned'].includes(x.kind); const ret = x.kind === 'claim_returned'; return '<div class="item"><div class="ico' + (inb ? ' in' : '') + '" aria-hidden="true">' + (ret ? '↩' : inb ? '↙' : '↗') + '</div><div class="mid"><div class="t">' + (ret ? 'Returned to you' : inb ? 'Received' : 'Sent') + (!ret && x.counterparty ? ' to ' + esc(x.counterparty) : '') + '</div><div class="d">' + esc(timeAgo(x.createdAt)) + '</div></div><div class="amt' + (inb ? ' pos' : '') + '">' + (inb ? '+' : '-') + esc(usd(x.amountMicro).replace('-', '')) + '</div></div>'; }).join('') : '<div class="empty"><div class="big" aria-hidden="true">✉</div><h3>Send your first dollars</h3><p>Type a handle or an email. They claim it with one login.</p><button class="btn mint" data-a="send" type="button">Send dollars</button></div>';
+    rc.innerHTML = a.activity.length ? a.activity.map((x) => { const inb = ['claim_received', 'receive', 'claim_returned', 'topup'].includes(x.kind); const ret = x.kind === 'claim_returned'; return '<div class="item"><div class="ico' + (inb ? ' in' : '') + '" aria-hidden="true">' + (ret ? '↩' : inb ? '↙' : '↗') + '</div><div class="mid"><div class="t">' + (ret ? 'Returned to you' : inb ? 'Received' : 'Sent') + (!ret && x.counterparty ? ' to ' + esc(x.counterparty) : '') + '</div><div class="d">' + esc(timeAgo(x.createdAt)) + '</div></div><div class="amt' + (inb ? ' pos' : '') + '">' + (inb ? '+' : '-') + esc(usd(x.amountMicro).replace('-', '')) + '</div></div>'; }).join('') : '<div class="empty"><div class="big" aria-hidden="true">✉</div><h3>Send your first dollars</h3><p>Type a handle or an email. They claim it with one login.</p><button class="btn mint" data-a="send" type="button">Send dollars</button></div>';
   }).catch(() => { const rc = root.querySelector('#rc'); if (rc) rc.innerHTML = ''; });
   document.addEventListener('dovi:notification', refreshBalance);
 
@@ -54,17 +55,7 @@ export async function renderHome(root, session, { go }) {
     if (k === 'agent') return go('agent');
     if (k === 'request') return requestSheet();
     if (k === 'receive') return receiveSheet(session);
-    if (k === 'add') {
-      const cfgc = await api('/api/public/cdp-config').catch(() => ({}));
-      if (cfgc.testnet) {
-        const s = sheet('<h2>Get test USDC</h2><p class="hint">This is a test network. The money is not real. The Coinbase faucet gives up to 10 test USDC a day to your wallet.</p><button class="btn block mint" id="gf" type="button" style="margin-top:14px">Get 10 test USDC</button><a class="btn block ghost" style="margin-top:10px" href="https://faucet.circle.com/" target="_blank" rel="noopener">Need more? Circle faucet, 20 USDC</a><div id="gm" class="err" role="alert" hidden></div>', { label: 'Get test USDC' });
-        s.el.querySelector('#gf').addEventListener('click', async (ev) => {
-          const gm = s.el.querySelector('#gm'); gm.hidden = true;
-          try { const r = await busy(ev.currentTarget, () => api('/api/faucet/usdc', { method: 'POST', body: { address: session.address } })); s.close(); toast({ title: r.usdc + ' test USDC on the way', body: 'It arrives in a few seconds.' }); setTimeout(refreshBalance, 6000); }
-          catch (e) { gm.hidden = false; gm.textContent = errorText(e); }
-        });
-        return;
-      } try { const r = await busy(a, () => api('/api/onramp/url', { method: 'POST', body: { address: session.address } })); window.open(r.url, '_blank', 'noopener'); if (r.faucet) toast({ title: 'Test USDC', body: 'Paste your address into the Circle faucet, choose Base Sepolia. Copy it from Receive.', ms: 9000 }); } catch (e) { toast({ title: 'Could not open Add money', body: errorText(e), tone: 'bad', icon: '!' }); } }
+    if (k === 'add') return openAddMoney(session, { onDone: () => setTimeout(refreshBalance, 500) });
   });
 }
 

@@ -9,7 +9,7 @@ import { particles } from './fx.js?v=dev';
 const STATUS = { funded: 'Waiting to be claimed', expired: 'Expired', claimed: 'Claimed', returned: 'Taken back', draft: 'Not sent' };
 const KIND = {
   claim_funded: ['↗', 'Sent to', false], claim_sent: ['✓', 'Claimed by', false], claim_expired: ['⏱', 'Expired, sent to', false],
-  claim_returned: ['↩', 'Taken back from', true], claim_received: ['↙', 'Received', true], send: ['↗', 'Sent to', false], receive: ['↙', 'Received', true], withdraw: ['⇥', 'Withdrew to', false],
+  claim_returned: ['↩', 'Taken back from', true], claim_received: ['↙', 'Received', true], send: ['↗', 'Sent to', false], receive: ['↙', 'Received', true], topup: ['↧', 'Added via', true], withdraw: ['⇥', 'Withdrew to', false],
 };
 
 export async function reclaim(claimId, onStep = () => {}) {
@@ -110,19 +110,44 @@ async function openDetail(claimId, { reload }) {
   const tb = s.el.querySelector('#tb'); if (tb) tb.addEventListener('click', () => { s.close(); confirmTakeBack(d, { onDone: reload }); });
 }
 
+const GROUPS = [['', 'All'], ['sent', 'Sent'], ['received', 'Received'], ['returned', 'Returned'], ['added', 'Added'], ['withdrawn', 'Withdrawn']];
+const RANGES = [['', 'All time'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days']];
+
 export async function renderActivity(root) {
-  root.innerHTML = '<h2 class="sec">Waiting to be claimed</h2><div class="list" id="cl"><div class="skeleton" style="height:70px"></div></div><h2 class="sec">History</h2><div class="list" id="al"><div class="skeleton" style="height:60px"></div><div class="skeleton" style="height:60px"></div></div>';
-  const cl = root.querySelector('#cl'); const al = root.querySelector('#al');
-  let claims = [];
+  root.innerHTML = '<h2 class="sec">Waiting to be claimed</h2><div class="list" id="cl"><div class="skeleton" style="height:70px"></div></div><div class="hist-head"><h2 class="sec" style="margin:0">History</h2><a class="btn sm ghost" id="csv" href="/api/activity/export" download>Export CSV</a></div><div class="afilter"><div class="asearch"><input class="input" id="aq" type="search" placeholder="Search a name, handle or email" autocomplete="off" aria-label="Search history"></div><div class="agroups" id="ag">' + GROUPS.map((g, i) => '<button type="button" class="chip" data-g="' + g[0] + '" aria-pressed="' + (i === 0) + '">' + g[1] + '</button>').join('') + '</div><select class="input arange" id="ar" aria-label="Date range">' + RANGES.map((r) => '<option value="' + r[0] + '">' + r[1] + '</option>').join('') + '</select></div><div class="list" id="al"><div class="skeleton" style="height:60px"></div><div class="skeleton" style="height:60px"></div></div><button class="btn block ghost" id="more" type="button" hidden style="margin-top:10px">Load more</button>';
+  const cl = root.querySelector('#cl'); const al = root.querySelector('#al'); const more = root.querySelector('#more');
+  let claims = []; let hist = []; let group = ''; let range = ''; let q = ''; let timer = null; let seq = 0;
+  const params = (extra = {}) => { const p = new URLSearchParams(); if (q) p.set('q', q); if (group) p.set('group', group); if (range) p.set('since', String(Date.now() - Number(range) * 86400000)); Object.entries(extra).forEach(([k, v]) => p.set(k, String(v))); return p; };
+  const csvLink = () => { root.querySelector('#csv').href = '/api/activity/export?' + params().toString(); };
+  const filtered = () => !!(q || group || range);
+  function drawHist(hasMore) {
+    al.innerHTML = hist.length ? hist.map(histRow).join('') : (filtered() ? '<div class="empty"><div class="big" aria-hidden="true">🔎</div><h3>Nothing matches</h3><p>Try a different name or clear the filters.</p></div>' : '<div class="empty"><div class="big" aria-hidden="true">🕘</div><h3>No activity yet</h3><p>Send your first dollars to see them here.</p></div>');
+    more.hidden = !hasMore;
+  }
+  async function loadHist(append = false) {
+    const my = ++seq;
+    try {
+      const last = append && hist.length ? hist[hist.length - 1].id : null;
+      const a = await api('/api/activity?' + params({ limit: 50, ...(last ? { before: last } : {}) }).toString());
+      if (my !== seq) return;
+      hist = append ? hist.concat(a.activity) : a.activity;
+      drawHist(a.activity.length === 50);
+    } catch (e) { if (my === seq) al.innerHTML = '<p class="err">' + esc(errorText(e)) + '</p>'; }
+    csvLink();
+  }
   async function load() {
     try {
-      const [c, a] = await Promise.all([api('/api/claims'), api('/api/activity?limit=50')]);
+      const c = await api('/api/claims');
       claims = c.claims;
       const waiting = c.claims.filter((x) => ['funded', 'expired'].includes(x.status));
       cl.innerHTML = waiting.length ? waiting.map(claimRow).join('') : '<div class="empty"><div class="big" aria-hidden="true">✉</div><h3>Nothing waiting</h3><p>Payments you send to someone new show up here until they claim them.</p></div>';
-      al.innerHTML = a.activity.length ? a.activity.map(histRow).join('') : '<div class="empty"><div class="big" aria-hidden="true">🕘</div><h3>No activity yet</h3><p>Send your first dollars to see them here.</p></div>';
-    } catch (e) { cl.innerHTML = '<p class="err">' + esc(errorText(e)) + '</p>'; al.innerHTML = ''; }
+    } catch (e) { cl.innerHTML = '<p class="err">' + esc(errorText(e)) + '</p>'; }
+    await loadHist(false);
   }
+  root.querySelector('#aq').addEventListener('input', (ev) => { clearTimeout(timer); timer = setTimeout(() => { q = ev.target.value.trim(); loadHist(false); }, 350); });
+  root.querySelector('#ag').addEventListener('click', (ev) => { const b = ev.target.closest('[data-g]'); if (!b) return; group = b.dataset.g; root.querySelectorAll('#ag .chip').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); loadHist(false); });
+  root.querySelector('#ar').addEventListener('change', (ev) => { range = ev.target.value; loadHist(false); });
+  more.addEventListener('click', () => loadHist(true));
   const act = (ev) => {
     const cp = ev.target.closest('[data-copy]'); if (cp) { copy(cp.dataset.copy).then((ok) => { if (ok) toast({ title: 'Link copied', ms: 2000 }); }); return; }
     const rc = ev.target.closest('[data-reclaim]');

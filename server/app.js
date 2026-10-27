@@ -205,10 +205,24 @@ function createApp(ctx) {
   authed('POST', '/api/onramp/url', async ({ body }) => {
     ctx.registry.assertLive('base');
     if (ctx.cfg.base.testnet) return { url: 'https://faucet.circle.com/', faucet: true };
-    return ctx.onramp.onrampUrl({ chain: 'base', address: parseAddress(body.address), provider: body.provider });
+    return ctx.onramp.onrampUrl({ chain: 'base', address: parseAddress(body.address), provider: body.provider, amount: body.amount });
   }, { rl: ['money', 20] });
   pub('GET', '/api/onramp/providers', async () => { try { return { providers: ctx.onramp.providers() }; } catch { return { providers: [] }; } });
 
+
+  authed('POST', '/api/topup/confirmed', async ({ user, body }) => {
+    const address = parseAddress(body.address);
+    const before = BigInt(String(body.before || '0')); const after = BigInt(String(body.after || '0'));
+    if (after <= before) throw new HttpError(400, 'bad_topup', 'Nothing was added.');
+    const current = BigInt(await (ctx.chain || ctx.reader).usdcBalance(address));
+    const added = after - before < current - before ? after - before : current - before;
+    if (added <= 0n) throw new HttpError(409, 'not_confirmed', 'We could not see that money arrive yet.');
+    const ref = 'topup:' + address.toLowerCase() + ':' + after.toString();
+    if (ctx.db.prepare("SELECT 1 FROM activity WHERE user_id = ? AND kind = 'topup' AND ref = ?").get(user.id, ref)) return { ok: true, duplicate: true };
+    const prov = { faucet: 'Test faucet', coinbase: 'Coinbase', transak: 'Transak' }[String(body.provider)] || 'Add money';
+    ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(user.id, 'topup', ref, prov, added.toString(), 'done', ctx.now());
+    return { ok: true, addedMicro: added.toString() };
+  }, { rl: ['money', 30] });
 
   /* pay-me and payment links */
   pub('GET', '/api/pay/handle/:handle', async ({ params }) => {
@@ -294,7 +308,15 @@ function createApp(ctx) {
   authed('POST', '/api/requests/:id/decline', async ({ user, params }) => requests.decline(ctx, { userId: user.id, id: params.id }));
 
   /* activity, notifications, agent, reports */
-  authed('GET', '/api/activity', async ({ user, query }) => ({ activity: listActivity(ctx.db, user.id, { limit: query.get('limit'), before: query.get('before') }) }));
+  const actFilter = (query) => ({ q: query.get('q') || '', group: query.get('group') || '', since: query.get('since') });
+  authed('GET', '/api/activity', async ({ user, query }) => ({ activity: listActivity(ctx.db, user.id, { limit: query.get('limit'), before: query.get('before'), ...actFilter(query) }) }));
+  authed('GET', '/api/activity/export', async ({ user, query, res }) => {
+    const csv = require('./activity').exportCsv(ctx.db, user.id, actFilter(query));
+    audit(ctx.db, { actor: 'user:' + user.id, action: 'activity.export' });
+    res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="dovi-activity-' + new Date(ctx.now()).toISOString().slice(0, 10) + '.csv"', 'cache-control': 'no-store', ...secHeaders() });
+    res.end('\ufeff' + csv);
+    return { __handled: true };
+  }, { rl: ['money', 20] });
   authed('GET', '/api/notifications', async ({ user, query }) => ({ notifications: notifications.listNotifications(ctx.db, user.id, { limit: query.get('limit'), before: query.get('before'), group: query.get('group') }), unread: notifications.unreadCount(ctx.db, user.id) }));
   authed('POST', '/api/notifications/read', async ({ user, body }) => ({ marked: notifications.markRead(ctx.db, user.id, body.ids === 'all' ? 'all' : body.ids, ctx.now()), unread: notifications.unreadCount(ctx.db, user.id) }));
   authed('GET', '/api/notifications/stream', async ({ user, req, res }) => { ctx.hub.subscribe(ctx.db, user.id, res, req.headers['last-event-id']); return { __handled: true }; });
