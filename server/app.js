@@ -25,7 +25,7 @@ const { listActivity } = require('./activity');
 const agent = require('./agent/engine');
 const { earnings } = require('./indexer');
 
-const PAGES = { '/': '/index.html', '/app': '/app.html', '/app/': '/app.html', '/help': '/help.html', '/terms': '/terms.html', '/privacy': '/privacy.html', '/notifications': '/notifications.html' };
+const PAGES = { '/': '/index.html', '/app': '/app.html', '/app/': '/app.html', '/help': '/help.html', '/terms': '/terms.html', '/privacy': '/privacy.html', '/notifications': '/notifications.html', '/live': '/live.html' };
 
 function createApp(ctx) {
   const router = makeRouter();
@@ -321,6 +321,7 @@ function createApp(ctx) {
   authed('POST', '/api/giveaways/:id/cancel', async ({ user, params }) => ({ giveaway: giveaway.cancel(ctx, { userId: user.id, id: params.id }) }), { rl: ['money', 20] });
   authed('GET', '/api/giveaways/:id/pay', async ({ user, params }) => giveaway.payLines(ctx, { userId: user.id, id: params.id }));
 
+  pub('GET', '/api/public/stats', async () => require('./stats').cached(ctx), { rl: ['pay', 60] });
   /* pay-me and payment links */
   pub('GET', '/api/pay/handle/:handle', async ({ params }) => {
     let x;
@@ -523,6 +524,9 @@ function createApp(ctx) {
     const url = new URL(req.url, 'http://localhost');
     const pathname = url.pathname;
     if (ctx.cfg.base.testnet) res.setHeader('x-robots-tag', 'noindex, nofollow');
+    const t0 = Date.now(); const rid = require('node:crypto').randomBytes(6).toString('hex');
+    res.setHeader('x-request-id', rid);
+    if (ctx.reqlog) res.on('finish', () => ctx.reqlog({ ts: new Date(t0).toISOString(), rid, m: req.method, p: require('./reqlog').redact(pathname), s: res.statusCode, ms: Date.now() - t0, u: req.__uid || null }));
     const fail = (e) => {
       const known = e instanceof HttpError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof xpay.XPayError || e instanceof waitlist.WaitlistError || e instanceof paylinks.PaylinkError || e instanceof receipts.ReceiptError || e instanceof giveaway.GiveawayError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
       const status = e instanceof ChainNotLive ? 503 : (e.status || (known ? 400 : 500));
@@ -540,6 +544,7 @@ function createApp(ctx) {
         if (route.opts.rl) { const [bucket, max] = route.opts.rl; if (!hit(bucket + ':' + clientIp(req), max, 60000)) throw new HttpError(429, 'rate_limited', 'Too many requests. Please slow down.'); }
         const identity = sessionIdentity(ctx, req);
         const user = identity ? userFromSession(ctx, identity) : null;
+        req.__uid = user ? user.id : null;
         if (route.opts.auth && !user) throw new HttpError(401, 'sign_in_required', 'Please sign in.');
         if (route.opts.admin && !(ctx.cfg.admins.includes(String(identity).toLowerCase()) || ctx.cfg.admins.includes('user:' + user.id))) throw new HttpError(403, 'forbidden', 'Not allowed.');
         const body = req.method === 'POST' ? await readJson(req) : {};

@@ -592,3 +592,5 @@ button.item:hover{border-color:rgba(12,111,69,.4)}
 .gchecks{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:2px 12px;margin-bottom:6px}
 .gchecks .swrow:first-child{border-top:0}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
+.live-h{font-family:var(--serif);font-weight:600;font-size:28px;line-height:1.1;letter-spacing:-.02em;margin:6px 0 14px}
+.livewrap{max-width:620px}

@@ -28,7 +28,7 @@ function buildCtx(env = process.env) {
     reader: makeReader(cfg),
     attester: null,
     near: require('./nearintents').makeNearIntents(env),
-    executor: null, mentions: null, xposter: null,
+    executor: null, mentions: null, xposter: null, reqlog: require('./reqlog').makeReqLog(env),
   };
   ctx.notify = makeNotifier(db, hub, ctx.now);
   ctx.mailer = require('../lib/mailer').makeMailer(env);

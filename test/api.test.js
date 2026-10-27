@@ -655,3 +655,36 @@ test('giveaway routes: only the owner of a post can start one, the public record
   s.ctx.cfg.giveaway = false; assert.equal((await post({ ...base, tweet: 'https://x.com/bob/status/20100' })).status, 503);
   await s.close();
 });
+
+test('request log: redacts claim codes and hashes, records status, timing and user, and skips static files', async () => {
+  const { makeReqLog, redact } = require('../server/reqlog');
+  assert.equal(redact('/c/2bcDEFgh'), '/c/:code'); assert.equal(redact('/p/2bcDEFghJK'), '/p/:code'); assert.equal(redact('/r/2bcDEFghJKmn'), '/r/:code');
+  assert.equal(redact('/api/claims/0x' + 'ab'.repeat(32) + '/detail'), '/api/claims/:hash/detail'); assert.equal(redact('/api/paylinks/2bcDEFgh'), '/api/paylinks/:code'); assert.equal(redact('/pay/bob'), '/pay/bob');
+  const dir = require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'dovi-log-'));
+  const logger = makeReqLog({ DOVI_REQUEST_LOG: '1', DOVI_LOG_DIR: dir });
+  assert.equal(makeReqLog({}), null);
+  const s = await boot(); s.ctx.reqlog = logger;
+  const r = await s.call('GET', '/api/status'); assert.match(r.headers.get('x-request-id'), /^[0-9a-f]{12}$/);
+  await s.call('GET', '/api/me', { identity: 'email:log@mail.com' }); await fetch(s.base + '/js/api.js'); await fetch(s.base + '/c/2bcDEFgh');
+  await new Promise((res) => setTimeout(res, 50));
+  const lines = require('node:fs').readFileSync(require('node:path').join(dir, 'requests.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.ok(lines.some((l) => l.p === '/api/status' && l.s === 200 && typeof l.ms === 'number'));
+  assert.ok(lines.some((l) => l.p === '/c/:code')); assert.ok(!lines.some((l) => l.p.startsWith('/js/'))); assert.ok(lines.some((l) => l.p === '/api/me' && l.u != null));
+  assert.ok(!JSON.stringify(lines).includes('2bcDEFgh'));
+  await s.close();
+});
+
+test('live numbers: counted from the claims table, cached for a minute, with no private data', async () => {
+  const s = await boot();
+  const a = userFromSession(s.ctx, 'email:alice@mail.com');
+  const ins = (id, status, amt, label, f, c) => s.ctx.db.prepare("INSERT INTO claims (id, sender_user_id, sender_address, recipient_kind, recipient_provider_id, recipient_label, recipient_hash, amount_micro, fee_micro, expiry, status, funded_at, claimed_at, created_at, updated_at) VALUES (?, ?, '0x0000000000000000000000000000000000000001', 'x', ?, ?, ?, ?, '100000', 9999999999, ?, ?, ?, 1, 1)").run(id, a.id, label, label, '0x' + '00'.repeat(32), amt, status, f, c);
+  ins('0x' + '01'.repeat(32), 'claimed', '5000000', '@a', 1000, 61000); ins('0x' + '02'.repeat(32), 'claimed', '2000000', '@b', 1000, 121000); ins('0x' + '03'.repeat(32), 'returned', '1000000', '@c', 1000, null); ins('0x' + '04'.repeat(32), 'funded', '3000000', '@d', 1000, null); ins('0x' + '05'.repeat(32), 'draft', '9000000', '@e', null, null);
+  const d = await (await fetch(s.base + '/api/public/stats')).json();
+  assert.equal(d.payments.sent, 4); assert.equal(d.payments.totalMicro, '11000000'); assert.equal(d.payments.claimed, 2); assert.equal(d.payments.returned, 1); assert.equal(d.payments.waiting, 1);
+  assert.equal(d.claimRatePct, 67); assert.equal(d.handlesPaid, 2); assert.equal(d.avgClaimSeconds, 90);
+  const raw = JSON.stringify(d); assert.ok(!raw.includes('@a') && !raw.includes('alice') && !raw.includes('0x01'));
+  s.ctx.db.prepare("UPDATE claims SET status = 'claimed', claimed_at = 2000 WHERE id = ?").run('0x' + '04'.repeat(32));
+  assert.equal((await (await fetch(s.base + '/api/public/stats')).json()).payments.claimed, 2);
+  assert.equal((await fetch(s.base + '/live')).status, 200);
+  await s.close();
+});
