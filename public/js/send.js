@@ -12,12 +12,12 @@ export function microToDecimal(micro) {
   return f ? w + '.' + f : String(w);
 }
 
-export async function review({ to, amount, note, paylink, lockHours, payOnDelivery }, session) {
+export async function review({ to, amount, note, paylink, lockHours, payOnDelivery, autoRelease }, session) {
   const address = session.address;
-  const protectedSend = !!(lockHours || payOnDelivery);
+  const protectedSend = !!(lockHours || payOnDelivery || autoRelease);
   const prep = protectedSend ? { mode: 'claim' } : await api('/api/send/prepare', { method: 'POST', body: { to, amount, address, paylink } });
   if (prep.mode === 'direct') return { mode: 'direct', prep, to, amount, paylink };
-  const draft = await api('/api/claims/draft', { method: 'POST', body: { to, amount, note, address, paylink, lockHours, payOnDelivery, idempotencyKey: idem() } });
+  const draft = await api('/api/claims/draft', { method: 'POST', body: { to, amount, note, address, paylink, lockHours, payOnDelivery, autoRelease, idempotencyKey: idem() } });
   return { mode: 'claim', draft, to, amount, paylink };
 }
 
@@ -65,18 +65,18 @@ function amountBig(amountMicro) {
   return '<div class="rv-amt" aria-label="' + esc(t) + '"><span class="cur">$</span><span class="w">' + esc(w) + '</span><span class="f">.' + esc(f || '00') + '</span></div>';
 }
 
-async function openReview({ to, amount, note, paylink, lockHours, payOnDelivery }, session, root, onDone, redraw) {
+async function openReview({ to, amount, note, paylink, lockHours, payOnDelivery, autoRelease }, session, root, onDone, redraw) {
   const net = await api('/api/public/cdp-config').then((c) => (c.testnet ? 'Base Sepolia' : 'Base')).catch(() => 'Base');
   const s = sheet('<div class="rv"><h2>Review payment</h2><div class="rcard"><span class="pfp lg"><span class="ph skeleton"></span></span><div class="rc-b"><div class="skeleton" style="height:18px;width:60%"></div><div class="skeleton" style="height:14px;width:40%;margin-top:8px"></div></div></div><div class="skeleton" style="height:70px;margin-top:16px"></div></div>', { label: 'Review payment', cls: 'rvback' });
   let r; let prof;
   try {
-    [r, prof] = await Promise.all([review({ to, amount, note, paylink, lockHours, payOnDelivery }, session), api('/api/recipient/preview', { method: 'POST', body: { to } }).catch(() => null)]);
+    [r, prof] = await Promise.all([review({ to, amount, note, paylink, lockHours, payOnDelivery, autoRelease }, session), api('/api/recipient/preview', { method: 'POST', body: { to } }).catch(() => null)]);
   } catch (e) { s.set('<div class="rv"><h2>We could not prepare that</h2><p class="err" role="alert">' + esc(errorText(e)) + '</p><button class="btn block" id="cl" type="button" style="margin-top:14px">Close</button></div>'); s.el.querySelector('#cl').addEventListener('click', s.close); return; }
   const label = r.mode === 'direct' ? r.prep.target.label : r.draft.to;
   const person = { profile: prof && prof.profile, label, hasAccount: r.mode === 'direct' || !!(prof && prof.hasAccount) };
   const amountMicro = r.mode === 'direct' ? r.prep.amountMicro : r.draft.amountMicro;
   const lines = r.mode === 'direct' ? r.prep.preview.lines : r.draft.preview.lines;
-  const extra = r.mode === 'claim' ? [r.draft.lockUntil ? { label: 'Locked until', value: new Date(r.draft.lockUntil * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) } : null, r.draft.needsRelease ? { label: 'Claims open', value: 'After you approve' } : null].filter(Boolean) : [];
+  const extra = r.mode === 'claim' ? [r.draft.lockUntil ? { label: 'Locked until', value: new Date(r.draft.lockUntil * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) } : null, r.draft.needsRelease ? { label: 'Claims open', value: r.draft.releaseAt ? new Date(r.draft.releaseAt * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'After you approve' } : null].filter(Boolean) : [];
   const viewLines = lines.slice(0, -1).concat(extra, lines.slice(-1));
   const noteText = r.mode === 'direct' ? r.prep.preview.note : r.draft.preview.note;
   const view = () => {
@@ -142,7 +142,7 @@ export function renderSend(root, session, { onDone } = {}) {
   api('/api/public/cdp-config').then((c) => {
     if (!c.lockEnabled) return;
     const btn = form.querySelector('button[type=submit]'); if (!btn) return;
-    btn.insertAdjacentHTML('beforebegin', '<details class="protect" id="sprot"><summary>Protect this payment</summary><label class="field" for="sk">Lock the money for them</label><select class="input" id="sk"><option value="">No lock</option><option value="24">1 day</option><option value="72">3 days</option><option value="168">7 days</option></select><p class="hint">You cannot take it back before the lock ends.</p><label class="swrow"><span>I approve before they can claim</span><input type="checkbox" role="switch" id="spod"></label></details>');
+    btn.insertAdjacentHTML('beforebegin', '<details class="protect" id="sprot"><summary>Protect this payment</summary><label class="field" for="sk">Lock the money for them</label><select class="input" id="sk"><option value="">No lock</option><option value="24">1 day</option><option value="72">3 days</option><option value="168">7 days</option></select><p class="hint">You cannot take it back before the lock ends.</p><label class="field" for="srl">When can they claim?</label><select class="input" id="srl"><option value="now">Right away</option><option value="approve">After I approve</option><option value="time">Automatically at a time</option></select><div id="srx"></div></details>');
   }).catch(() => {});
   const fail = (e) => { msg.hidden = false; msg.textContent = errorText(e); };
   let seq = 0; let timer = null;
@@ -158,13 +158,20 @@ export function renderSend(root, session, { onDone } = {}) {
   });
   let paylink = null;
   form.querySelectorAll('.pc').forEach((b) => b.addEventListener('click', () => { form.querySelector('#am').value = b.dataset.v; form.querySelectorAll('.pc').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); }));
+  form.addEventListener('change', (ev) => {
+    const srl = ev.target.closest('#srl'); if (!srl) return;
+    const pad = (n) => String(n).padStart(2, '0'); const local = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    form.querySelector('#srx').innerHTML = srl.value === 'time' ? '<label class="field" for="sat">Release at</label><input class="input" type="datetime-local" id="sat" value="' + local(new Date(Date.now() + 3600000)) + '" min="' + local(new Date(Date.now() + 20 * 60000)) + '" max="' + local(new Date(Date.now() + 6 * 86400000)) + '"><p class="hint">Held in escrow until then. You can approve earlier or stop the schedule.</p>' : '';
+  });
   form.addEventListener('submit', (ev) => {
     ev.preventDefault(); msg.hidden = true;
     const to = toEl.value.trim(); const amount = form.querySelector('#am').value.trim(); const note = form.querySelector('#nt').value.trim();
     if (!to) return fail(new Error('Enter an X handle or an email.'));
     if (!validAmount(amount)) return fail(new Error('Enter an amount like 5 or 5.50.'));
-    const lk = form.querySelector('#sk'); const pod = form.querySelector('#spod');
-    openReview({ to, amount, note, paylink, lockHours: lk && lk.value ? Number(lk.value) : undefined, payOnDelivery: pod && pod.checked ? true : undefined }, session, root, onDone, () => { form.reset(); rp.innerHTML = ''; paylink = null; });
+    const lk = form.querySelector('#sk'); const mode = (form.querySelector('#srl') || {}).value || 'now';
+    let autoRelease;
+    if (mode === 'time') { const v = (form.querySelector('#sat') || {}).value; const at = v ? Math.floor(new Date(v).getTime() / 1000) : 0; if (!at || at < Math.floor(Date.now() / 1000) + 600) return fail(new Error('Pick a release time at least 10 minutes from now.')); autoRelease = { mode: 'time', at }; }
+    openReview({ to, amount, note, paylink, lockHours: lk && lk.value ? Number(lk.value) : undefined, payOnDelivery: mode === 'approve' ? true : undefined, autoRelease }, session, root, onDone, () => { form.reset(); rp.innerHTML = ''; paylink = null; });
   });
   api('/api/recipients/recent').then((r) => {
     const box = root.querySelector('#rc'); if (!box || !r.recent.length) return;

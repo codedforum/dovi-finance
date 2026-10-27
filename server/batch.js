@@ -35,7 +35,7 @@ function batchTxs(ctx, rows, totalMicro, expiry, lockUntil = null) {
 }
 
 function itemView(ctx, r) {
-  return { claimId: r.id, to: r.recipient_label, kind: r.recipient_kind, amountMicro: r.amount_micro, feeMicro: r.fee_micro, status: claims.effectiveStatus(r, ctx), link: claims.view(ctx, r).link, needsRelease: !!r.needs_release, released: !!r.released_at, lockUntil: r.lock_until || null };
+  return { claimId: r.id, to: r.recipient_label, kind: r.recipient_kind, amountMicro: r.amount_micro, feeMicro: r.fee_micro, status: claims.effectiveStatus(r, ctx), link: claims.view(ctx, r).link, needsRelease: !!r.needs_release, released: !!r.released_at, lockUntil: r.lock_until || null, releaseRule: r.release_rule || null, releaseAt: r.release_at || null, postHours: r.post_hours || null, postId: r.post_id || null, releaseNote: r.release_note || null };
 }
 
 function summaryOf(ctx, b, rows) {
@@ -43,11 +43,11 @@ function summaryOf(ctx, b, rows) {
   for (const r of rows) { const s = claims.effectiveStatus(r, ctx); by[s] = (by[s] || 0) + 1; }
   return {
     batchId: b.id, title: b.title, status: b.status, count: b.item_count, amountMicro: b.amount_micro, feeMicro: b.fee_micro,
-    totalMicro: (BigInt(b.amount_micro) + BigInt(b.fee_micro)).toString(), expiry: b.expiry, createdAt: b.created_at, fundedAt: b.funded_at || null, counts: by, lockUntil: b.lock_until || null, payOnDelivery: !!b.pay_on_delivery,
+    totalMicro: (BigInt(b.amount_micro) + BigInt(b.fee_micro)).toString(), expiry: b.expiry, createdAt: b.created_at, fundedAt: b.funded_at || null, counts: by, lockUntil: b.lock_until || null, payOnDelivery: !!b.pay_on_delivery, releaseMode: b.release_mode || null,
   };
 }
 
-async function draftBatch(ctx, { userId, senderAddress, title, items, lockSeconds = null, payOnDelivery = false }) {
+async function draftBatch(ctx, { userId, senderAddress, title, items, lockSeconds = null, payOnDelivery = false, autoRelease = null }) {
   ctx.registry.assertLive('base');
   if (!ctx.cfg.claim.contract) throw new BatchError('not_configured', 'Payments are not switched on yet.', 503);
   const sender = parseAddress(senderAddress);
@@ -61,7 +61,12 @@ async function draftBatch(ctx, { userId, senderAddress, title, items, lockSecond
       const amount = parseUsd(String(it && it.amount != null ? it.amount : ''));
       if (amount < c.minAmountMicro) throw new BatchError('below_minimum', 'The minimum is ' + formatUsd(c.minAmountMicro) + '.');
       if (amount > c.perClaimCapMicro) throw new BatchError('above_cap', 'The beta limit per payment is ' + formatUsd(c.perClaimCapMicro) + '.');
-      return { line, to: String(it && it.to || '').trim(), amount };
+      let postId = null;
+      if (autoRelease && autoRelease.mode === 'post') {
+        postId = require('./giveaway').tweetIdFromUrl(it && it.post);
+        if (!postId) throw new BatchError('post_required', 'Add the link to their post on this line.');
+      }
+      return { line, to: String(it && it.to || '').trim(), amount, postId };
     } catch (e) { problems.push({ line, message: e.message }); return null; }
   });
   const resolved = await pool(parsed, 4, async (p) => {
@@ -90,6 +95,8 @@ async function draftBatch(ctx, { userId, senderAddress, title, items, lockSecond
   if (BigInt(locked) + amountTotal + feeTotal > c.globalCapMicro) throw new BatchError('global_cap', 'DOVI is at its beta limit for now. Try again soon.');
 
   const lockUntil = claims.lockFor(ctx, lockSeconds);
+  const auto = claims.autoFor(ctx, autoRelease);
+  if (auto) payOnDelivery = true;
   const t = nowMs(ctx); const expiry = nowSec(ctx) + c.expirySeconds; const batchId = newBatchId();
   const rows = [];
   ctx.db.exec('BEGIN IMMEDIATE');
@@ -100,9 +107,10 @@ async function draftBatch(ctx, { userId, senderAddress, title, items, lockSecond
       ctx.db.prepare("INSERT INTO claims (id, sender_user_id, sender_address, recipient_kind, recipient_hash, recipient_provider_id, recipient_label, amount_micro, fee_micro, chain, status, expiry, created_at, updated_at, batch_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'base', 'draft', ?, ?, ?, ?, 'batch')")
         .run(id, userId, sender, r.kind, recipientHash(r.kind, r.pid), r.pid, String(r.label).slice(0, 80), r.amount.toString(), fee.toString(), expiry, t, t, batchId);
       ctx.db.prepare('UPDATE claims SET short = ?, lock_until = ?, needs_release = ? WHERE id = ?').run(claims.newShort(ctx.db), lockUntil, payOnDelivery ? 1 : 0, id);
+      if (auto) ctx.db.prepare('UPDATE claims SET release_rule = ?, release_at = ?, post_hours = ?, post_id = ? WHERE id = ?').run(auto.rule, auto.at, auto.hours, r.postId || null, id);
       rows.push(ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(id));
     }
-    ctx.db.prepare('UPDATE batches SET lock_until = ?, pay_on_delivery = ? WHERE id = ?').run(lockUntil, payOnDelivery ? 1 : 0, batchId);
+    ctx.db.prepare('UPDATE batches SET lock_until = ?, pay_on_delivery = ?, release_mode = ? WHERE id = ?').run(lockUntil, payOnDelivery ? 1 : 0, auto ? auto.rule : null, batchId);
     ctx.db.exec('COMMIT');
   } catch (e) { ctx.db.exec('ROLLBACK'); throw e; }
   audit(ctx.db, { actor: 'user:' + userId, action: 'batch.draft', subject: batchId, data: { count: rows.length, amountTotal, feeTotal } });

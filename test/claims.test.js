@@ -167,7 +167,7 @@ test('public view hides the sender address and the recipient hash', async () => 
   const w = world();
   const d = draft(w);
   const v = claims.publicView(w.ctx, d.claimId);
-  assert.deepEqual(Object.keys(v).sort(), ['amountMicro', 'awaitingRelease', 'claimId', 'claimedAt', 'expiry', 'from', 'kind', 'lockUntil', 'note', 'returnedAt', 'sentAt', 'status', 'to']);
+  assert.deepEqual(Object.keys(v).sort(), ['amountMicro', 'autoReleaseAt', 'autoReleaseRule', 'awaitingRelease', 'claimId', 'claimedAt', 'expiry', 'from', 'kind', 'lockUntil', 'note', 'returnedAt', 'sentAt', 'status', 'to']);
   assert.throws(() => claims.publicView(w.ctx, '0x' + '12'.repeat(32)), (e) => e.code === 'claim_not_found');
   assert.throws(() => claims.publicView(w.ctx, 'nonsense'), (e) => e.code === 'claim_not_found');
 });

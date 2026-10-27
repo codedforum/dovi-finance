@@ -362,6 +362,7 @@ function createApp(ctx) {
     const r = await resolveRecipient(ctx, body.to);
     return { kind: r.kind, label: r.label, hasAccount: !!r.existingUserId, profile: r.profile || null };
   }, { rl: ['money', 40] });
+  authed('POST', '/api/claims/:id/auto-cancel', async ({ user, params }) => require('./autorelease').cancelAuto(ctx, { claimId: params.id, userId: user.id }), { rl: ['money', 30] });
   authed('POST', '/api/claims/:id/release', async ({ user, params }) => claims.release(ctx, { claimId: params.id, userId: user.id }), { rl: ['money', 60] });
   authed('POST', '/api/batches/:id/release', async ({ user, params }) => batch.releaseBatch(ctx, { batchId: params.id, userId: user.id }), { rl: ['money', 30] });
   authed('POST', '/api/claims/draft', async ({ user, body }) => {
@@ -369,7 +370,7 @@ function createApp(ctx) {
     const amount = parseUsd(body.amount);
     const pl = body.paylink ? paylinks.forPayment(ctx, { code: String(body.paylink), payerId: user.id, amountMicro: amount }) : null;
     const r = await resolveRecipient(ctx, pl ? pl.to : body.to);
-    const d = claims.createDraft(ctx, { userId: user.id, senderAddress: body.address, kind: r.kind, providerId: r.providerId, label: r.label, amountMicro: amount, idempotencyKey: body.idempotencyKey ? String(body.idempotencyKey).slice(0, 80) : null, note: body.note || (pl ? pl.link.title : undefined), lockSeconds: body.lockHours ? Math.round(Number(body.lockHours) * 3600) : null, needsRelease: !!body.payOnDelivery });
+    const d = claims.createDraft(ctx, { userId: user.id, senderAddress: body.address, kind: r.kind, providerId: r.providerId, label: r.label, amountMicro: amount, idempotencyKey: body.idempotencyKey ? String(body.idempotencyKey).slice(0, 80) : null, note: body.note || (pl ? pl.link.title : undefined), lockSeconds: body.lockHours ? Math.round(Number(body.lockHours) * 3600) : null, needsRelease: !!body.payOnDelivery, autoRelease: body.autoRelease && body.autoRelease.mode === 'time' ? { mode: 'time', at: Number(body.autoRelease.at) } : null });
     if (pl && d && d.claimId) paylinks.record(ctx, { paylinkId: pl.link.id, kind: 'claim', ref: d.claimId, amountMicro: amount, payerUserId: user.id });
     return d;
   }, { rl: ['money', 30] });
@@ -398,7 +399,7 @@ function createApp(ctx) {
     if (pl && pl.userId !== user.id && out && (out.txHash || body.txHash || out.id)) paylinks.record(ctx, { paylinkId: pl.id, kind: 'direct', ref: out.txHash || body.txHash || out.id, amountMicro: amount, payerUserId: user.id });
     return out;
   }, { rl: ['money', 60] });
-  authed('POST', '/api/batches/draft', async ({ user, body }) => assertActive(user) || batch.draftBatch(ctx, { userId: user.id, senderAddress: body.address, title: body.title, items: body.items, lockSeconds: body.lockHours ? Math.round(Number(body.lockHours) * 3600) : null, payOnDelivery: !!body.payOnDelivery }), { rl: ['money', 10] });
+  authed('POST', '/api/batches/draft', async ({ user, body }) => assertActive(user) || batch.draftBatch(ctx, { userId: user.id, senderAddress: body.address, title: body.title, items: body.items, lockSeconds: body.lockHours ? Math.round(Number(body.lockHours) * 3600) : null, payOnDelivery: !!body.payOnDelivery, autoRelease: body.autoRelease && ['time', 'post'].includes(body.autoRelease.mode) ? { mode: body.autoRelease.mode, at: Number(body.autoRelease.at), hours: Number(body.autoRelease.hours) } : null }), { rl: ['money', 10] });
   authed('POST', '/api/batches/:id/funded', async ({ user, params, body }) => batch.confirmBatchFunded(ctx, { batchId: params.id, userId: user.id, txHash: body.txHash }), { rl: ['money', 90] });
   authed('GET', '/api/batches', async ({ user }) => ({ batches: batch.list(ctx, user.id), max: batch.MAX_ITEMS }));
   authed('GET', '/api/batches/:id', async ({ user, params }) => batch.detail(ctx, { batchId: params.id, userId: user.id }), { rl: ['money', 60] });

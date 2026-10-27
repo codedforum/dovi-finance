@@ -61,7 +61,23 @@ function lockFor(ctx, lockSeconds) {
   return nowSec(ctx) + secs;
 }
 
-function createDraft(ctx, { userId, senderAddress, kind, providerId, label, amountMicro, idempotencyKey = null, note = null, lockSeconds = null, needsRelease = false }) {
+function autoFor(ctx, auto) {
+  if (!auto) return null;
+  const nowS = nowSec(ctx); const latest = nowS + ctx.cfg.claim.expirySeconds - 3600;
+  if (auto.mode === 'time') {
+    const at = Number(auto.at);
+    if (!Number.isInteger(at) || at < nowS + 600 || at > latest) throw new ClaimError('bad_release_time', 'Pick a release time from 10 minutes from now to ' + Math.floor(ctx.cfg.claim.expirySeconds / 86400 - 1) + ' days from now.');
+    return { rule: 'time', at, hours: null };
+  }
+  if (auto.mode === 'post') {
+    const hours = Number(auto.hours);
+    if (!Number.isInteger(hours) || hours < 1 || hours * 3600 > latest - nowS) throw new ClaimError('bad_release_hours', 'Choose 1 hour up to ' + Math.floor((latest - nowS) / 3600) + ' hours.');
+    return { rule: 'post', at: null, hours };
+  }
+  throw new ClaimError('bad_release_mode', 'That release option is not available.');
+}
+
+function createDraft(ctx, { userId, senderAddress, kind, providerId, label, amountMicro, idempotencyKey = null, note = null, lockSeconds = null, needsRelease = false, autoRelease = null, postId = null }) {
   ctx.registry.assertLive('base');
   if (!ctx.cfg.claim.contract) throw new ClaimError('not_configured', 'Payments are not switched on yet.', 503);
   const sender = parseAddress(senderAddress);
@@ -81,6 +97,9 @@ function createDraft(ctx, { userId, senderAddress, kind, providerId, label, amou
   if (!lim.ok) throw new ClaimError(lim.reason, lim.message || 'That amount is not allowed.');
 
   const lockUntil = lockFor(ctx, lockSeconds);
+  const auto = autoFor(ctx, autoRelease);
+  if (auto && auto.rule === 'post' && !postId) throw new ClaimError('post_required', 'Add the link to their post.');
+  if (auto) needsRelease = true;
   const feeMicro = feeFor(amount, ctx.cfg.claim);
   const id = newClaimId();
   const expiry = nowSec(ctx) + ctx.cfg.claim.expirySeconds;
@@ -89,6 +108,7 @@ function createDraft(ctx, { userId, senderAddress, kind, providerId, label, amou
   ctx.db.prepare('INSERT INTO claims (id, sender_user_id, sender_address, recipient_kind, recipient_hash, recipient_provider_id, recipient_label, amount_micro, fee_micro, chain, status, expiry, idempotency_key, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .run(id, userId, sender, kind, hash, pid, String(label || pid).slice(0, 80), amount.toString(), feeMicro.toString(), 'base', 'draft', expiry, idempotencyKey, note ? String(note).slice(0, 140) : null, t, t);
   ctx.db.prepare('UPDATE claims SET short = ?, lock_until = ?, needs_release = ? WHERE id = ?').run(newShort(ctx.db), lockUntil, needsRelease ? 1 : 0, id);
+  if (auto) ctx.db.prepare('UPDATE claims SET release_rule = ?, release_at = ?, post_hours = ?, post_id = ? WHERE id = ?').run(auto.rule, auto.at, auto.hours, postId ? String(postId) : null, id);
   audit(ctx.db, { actor: 'user:' + userId, action: 'claim.draft', subject: id, data: { amount, feeMicro, kind } });
   return view(ctx, ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(id), { includeTxs: true });
 }
@@ -117,7 +137,7 @@ function view(ctx, row, { includeTxs = false } = {}) {
     claimedAt: row.claimed_at || null,
     returnedAt: row.returned_at || null,
     expiredAt: row.expired_at || null,
-    lockUntil: row.lock_until || null, needsRelease: !!row.needs_release, releasedAt: row.released_at || null,
+    lockUntil: row.lock_until || null, needsRelease: !!row.needs_release, releasedAt: row.released_at || null, releaseRule: row.release_rule || null, releaseAt: row.release_at || null, postHours: row.post_hours || null, postId: row.post_id || null, releaseNote: row.release_note || null,
     link: claimLink(ctx, row),
     preview: {
       lines: [
@@ -197,6 +217,8 @@ function publicView(ctx, claimId) {
     note: row.note || null,
     lockUntil: row.lock_until || null,
     awaitingRelease: !!(row.needs_release && !row.released_at),
+    autoReleaseAt: row.release_rule === 'time' && !row.released_at ? row.release_at : null,
+    autoReleaseRule: row.release_rule && !row.released_at ? row.release_rule : null,
   };
 }
 
@@ -302,4 +324,4 @@ function sweep(ctx) {
   return { expiring, expired: Number(done.changes) };
 }
 
-module.exports = { lockFor, release, newShort, detailFor, ClaimError, createDraft, confirmFunded, publicView, prepareClaim, confirmClaimed, prepareReclaim, confirmReclaimed, listForSender, sweep, effectiveStatus, view, ON };
+module.exports = { lockFor, autoFor, release, newShort, detailFor, ClaimError, createDraft, confirmFunded, publicView, prepareClaim, confirmClaimed, prepareReclaim, confirmReclaimed, listForSender, sweep, effectiveStatus, view, ON };
