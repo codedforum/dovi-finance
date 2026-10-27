@@ -15,6 +15,8 @@ function gone(msg) {
 }
 
 async function viewer(handle) {
+  const app = ((document.querySelector('meta[name="dovi-app"]') || {}).content || '').replace(/\/+$/, '');
+  if (app && app !== location.origin) return false;
   try {
     const who = await api('/api/auth/me');
     if (!who.identity) return false;
