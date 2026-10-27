@@ -35,6 +35,12 @@ test('parseCommand reads the forms people will type and rejects the rest', () =>
   assert.equal(xpay.parseCommand('@DoviFinance hello @bob'), null);
   assert.equal(xpay.parseCommand('@DoviFinance send @bob @kofi 1 usdc').error, 'multiple');
   assert.equal(xpay.parseCommand('@DoviFinance send 1 usdc'), null);
+  const rep = xpay.parseCommand('@smartcoded @DoviFinance pay @bob 1 usdc');
+  assert.ok(rep && !rep.error); assert.equal(rep.to, 'bob');
+  const own = xpay.parseCommand('@bob @DoviFinance send 5 usdc', { replyTo: 'bob' });
+  assert.equal(own.to, 'bob'); assert.equal(own.amountMicro, 5000000n);
+  assert.equal(xpay.parseCommand('@bob @DoviFinance send 5 usdc'), null);
+  assert.equal(xpay.parseCommand('send @bob 1 usdc'), null);
 });
 
 test('a valid command makes the executor create the payment and queues a reply with the link', async () => {
