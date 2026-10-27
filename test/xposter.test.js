@@ -76,7 +76,7 @@ test('outbox: hourly cap, permanent failures stop being retried, transient ones 
   assert.equal((await flushOutbox(c3)).sent, 0);
 });
 
-test('mention reader asks twitterapi.io with sinceTime, drops our own tweets, and polling remembers the newest', async () => {
+test('mention reader searches twitterapi.io only for payment wording since the last poll, drops our own tweets, and polling remembers the newest', async () => {
   const urls = [];
   const f = async (url) => { urls.push(url); return { ok: true, json: async () => ({ tweets: [
     { id: '1', text: '@DoviFinance send @bob 2 usdc', createdAt: 'Tue Oct 27 10:33:05 +0000 2026', author: { id: '111', userName: 'alice' } },
@@ -87,6 +87,8 @@ test('mention reader asks twitterapi.io with sinceTime, drops our own tweets, an
   const orig = xpay.processMention;
   const list = await reader.fetchMentions(1793000000);
   assert.equal(list.length, 1); assert.equal(list[0].authorHandle, 'alice');
-  assert.match(urls[0], /sinceTime=1793000000/);
+  const qs = decodeURIComponent(urls[0]);
+  assert.match(qs, /advanced_search/); assert.match(qs, /since_time:1793000000/);
+  assert.match(qs, /@DoviFinance \(send OR pay OR give OR tip OR usdc OR usd/); assert.match(qs, /-from:DoviFinance/);
   assert.equal(xpay.makeMentionReader({}, f), null);
 });

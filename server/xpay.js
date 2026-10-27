@@ -167,8 +167,8 @@ function makeMentionReader(env = process.env, f = fetch) {
   if (!key) return null;
   return {
     async fetchMentions(sinceSec) {
-      const q = 'userName=' + encodeURIComponent(handle) + (sinceSec ? '&sinceTime=' + Number(sinceSec) : '');
-      const r = await f('https://api.twitterapi.io/twitter/user/mentions?' + q, { headers: { 'X-API-Key': key, 'user-agent': 'dovi/1.0' } });
+      const query = '@' + handle + ' (send OR pay OR give OR tip OR usdc OR usd OR dollars OR bucks) -from:' + handle + (sinceSec ? ' since_time:' + Number(sinceSec) : '');
+      const r = await f('https://api.twitterapi.io/twitter/tweet/advanced_search?queryType=Latest&query=' + encodeURIComponent(query), { headers: { 'X-API-Key': key, 'user-agent': 'dovi/1.0' } });
       if (!r.ok) throw new Error('mentions ' + r.status);
       const j = await r.json();
       const list = (j.tweets || (j.data && j.data.tweets) || []);
