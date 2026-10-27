@@ -376,3 +376,18 @@ test('waitlist: X login joins with a permanent code, a referral counts once, ema
   assert.match(bad.headers.get('location'), /^\/waitlist\?error=x_bad_state/);
   await s.close();
 });
+
+test('Ask: a free daily message limit is counted per user, answers carry the usage, and the limit message is a clean refusal', async () => {
+  const s = await boot();
+  s.ctx.cfg.askDailyFree = 3;
+  const id = 'email:ask@mail.com';
+  const ask = (text) => s.call('POST', '/api/agent', { identity: id, body: { text } });
+  const u0 = await (await s.call('GET', '/api/agent/usage', { identity: id })).json();
+  assert.equal(u0.limit, 3); assert.equal(u0.remaining, 3);
+  for (let i = 0; i < 3; i++) { const r = await (await ask('show my history')).json(); assert.equal(r.usage.remaining, 2 - i); }
+  const over = await (await ask('show my history')).json();
+  assert.equal(over.ok, false); assert.equal(over.code, 'ask_limit'); assert.equal(over.usage.remaining, 0); assert.ok(over.usage.resetsAt > s.ctx.now());
+  const other = await (await s.call('POST', '/api/agent', { identity: 'email:other@mail.com', body: { text: 'show my history' } })).json();
+  assert.equal(other.usage.remaining, 2);
+  await s.close();
+});

@@ -259,7 +259,22 @@ function createApp(ctx) {
   authed('GET', '/api/notifications', async ({ user, query }) => ({ notifications: notifications.listNotifications(ctx.db, user.id, { limit: query.get('limit'), before: query.get('before'), group: query.get('group') }), unread: notifications.unreadCount(ctx.db, user.id) }));
   authed('POST', '/api/notifications/read', async ({ user, body }) => ({ marked: notifications.markRead(ctx.db, user.id, body.ids === 'all' ? 'all' : body.ids, ctx.now()), unread: notifications.unreadCount(ctx.db, user.id) }));
   authed('GET', '/api/notifications/stream', async ({ user, req, res }) => { ctx.hub.subscribe(ctx.db, user.id, res, req.headers['last-event-id']); return { __handled: true }; });
-  authed('POST', '/api/agent', async ({ user, body }) => agent.handle(ctx, user.id, body.text), { rl: ['money', 30] });
+  const askDay = () => new Date(ctx.now()).toISOString().slice(0, 10);
+  const askUsage = (userId) => {
+    const limit = ctx.cfg.askDailyFree;
+    const row = ctx.db.prepare('SELECT n FROM ask_usage WHERE user_id = ? AND day = ?').get(userId, askDay());
+    const used = row ? Number(row.n) : 0;
+    const t = new Date(ctx.now()); const resetsAt = Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate() + 1);
+    return { limit, used, remaining: Math.max(0, limit - used), resetsAt };
+  };
+  authed('GET', '/api/agent/usage', async ({ user }) => askUsage(user.id));
+  authed('POST', '/api/agent', async ({ user, body }) => {
+    const u = askUsage(user.id);
+    if (u.remaining <= 0) return { ok: false, code: 'ask_limit', message: 'You have used your ' + u.limit + ' free messages for today. They reset at midnight UTC.', usage: u };
+    ctx.db.prepare('INSERT INTO ask_usage (user_id, day, n) VALUES (?, ?, 1) ON CONFLICT(user_id, day) DO UPDATE SET n = n + 1').run(user.id, askDay());
+    const r = await agent.handle(ctx, user.id, body.text);
+    return { ...r, usage: askUsage(user.id) };
+  }, { rl: ['money', 30] });
   authed('POST', '/api/agent/:id/approve', async ({ user, params }) => agent.approve(ctx, user.id, params.id), { rl: ['money', 30] });
   pub('POST', '/api/report', async ({ user, body }) => {
     const subject = String(body.subject || '').trim().slice(0, 120); const detail = String(body.detail || '').trim().slice(0, 2000);
