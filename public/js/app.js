@@ -68,6 +68,17 @@ async function boot() {
     if (me.user.address !== session.address) await api('/api/me/address', { method: 'POST', body: { address: session.address } });
   } catch (e) { $('#view').innerHTML = '<div class="empty"><div class="big" aria-hidden="true">!</div><h3>Your wallet is not ready</h3><p>' + errorText(e) + '</p><button class="btn" id="rt" type="button">Try again</button></div>'; $('#rt').addEventListener('click', boot); return; }
   startNotifications($('#bell'));
+  const frozenBanner = (on) => {
+    let el = document.getElementById('fzb');
+    if (!on) { if (el) el.remove(); return; }
+    if (el) return;
+    el = document.createElement('div'); el.id = 'fzb'; el.className = 'freezebar'; el.setAttribute('role', 'status');
+    el.innerHTML = '<span>Your account is frozen. Sending is paused.</span><button class="btn sm" id="fzu" type="button">Unfreeze</button>';
+    const tb = document.querySelector('.topbar'); if (tb) tb.insertAdjacentElement('afterend', el);
+    el.querySelector('#fzu').addEventListener('click', async () => { try { await api('/api/account/unfreeze', { method: 'POST', body: {} }); frozenBanner(false); document.dispatchEvent(new CustomEvent('dovi:freeze', { detail: false })); toast({ title: 'Account unfrozen', ms: 3000 }); } catch (e) { toast({ title: 'Could not unfreeze', body: errorText(e), tone: 'bad', icon: '!' }); } });
+  };
+  frozenBanner(!!me.user.frozen);
+  document.addEventListener('dovi:freeze', (ev) => frozenBanner(!!ev.detail));
   const meBtn = $('#me'); meBtn.hidden = false; meBtn.addEventListener('click', () => openAccountSheet(session, { go }));
   loadAccount().then(setTopAvatar).catch(() => { meBtn.textContent = '•'; });
   api('/api/public/cdp-config').then((c) => { const n = $('#net'); if (c && c.testnet && n) { n.lastChild.textContent = 'Test network, no real money'; n.classList.add('test'); } }).catch(() => {});

@@ -577,3 +577,13 @@ button.item:hover{border-color:rgba(12,111,69,.4)}
 .dev .devrow:first-child{border-top:0}
 .devrow b{display:block;font-size:14.5px}.devrow small{color:var(--muted);font-size:12.5px}
 .invbox{margin-bottom:10px}
+
+/* Proof receipt page, freeze */
+.proof-top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.proof-st{font-size:12px;font-weight:800;border-radius:999px;padding:5px 11px;background:rgba(36,228,125,.18);color:var(--green-d)}
+.proof-st.wait{background:rgba(255,229,155,.6);color:#6b4b00}.proof-st.back{background:rgba(222,213,255,.7);color:#4a3a9a}
+.proof-k{display:block;color:var(--muted);font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:12px}
+.proof-amt{font-family:var(--serif);font-size:56px;font-weight:600;letter-spacing:-.03em;line-height:1.05}
+.proof-ft{color:var(--green-d);font-weight:800;margin-bottom:12px}
+.freezebar{position:sticky;top:0;z-index:35;display:flex;align-items:center;justify-content:space-between;gap:10px;background:#ffe59b;color:#4a3300;padding:10px 16px;font-weight:700;font-size:14px}
+.freezebar .btn{min-height:34px}

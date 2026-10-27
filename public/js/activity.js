@@ -105,6 +105,20 @@ async function openDetail(claimId, { reload }) {
       try { await busy(e.currentTarget, () => downloadReceipt({ amountMicro: d.amountMicro, label: d.role === 'sender' ? d.to : (d.from || 'Sender'), kind: d.role === 'sender' ? (d.status === 'returned' ? 'returned' : 'sent') : 'received', feeMicro: d.status === 'claimed' && d.role === 'sender' ? d.chargedFeeMicro : null, when: d.claimedAt || d.createdAt || Date.now(), ref: String(claimId).replace(/^0x/, '').slice(0, 8), testnet: /Sepolia|test/i.test((document.getElementById('net') || {}).textContent || '') })); } catch (er) { toast({ title: 'Could not make the receipt', body: errorText(er), tone: 'bad', icon: '!' }); }
     });
   }
+  if (['funded', 'claimed', 'returned'].includes(d.status)) {
+    const slot = s.el.querySelector('#c');
+    slot.insertAdjacentHTML('beforebegin', '<button class="btn block ghost" id="pfl" type="button" style="margin-bottom:10px">Share proof link</button>');
+    const pfl = s.el.querySelector('#pfl'); let have = null;
+    api('/api/claims/' + claimId + '/receipt').then((r) => { have = r.receipt; if (have) pfl.textContent = 'Stop sharing proof link'; }).catch(() => {});
+    pfl.addEventListener('click', async () => {
+      try {
+        if (have) { await busy(pfl, () => api('/api/receipts/' + have.code + '/revoke', { method: 'POST', body: {} })); have = null; pfl.textContent = 'Share proof link'; toast({ title: 'Proof link turned off', ms: 2500 }); return; }
+        const r = await busy(pfl, () => api('/api/receipts', { method: 'POST', body: { claimId } }));
+        have = { code: r.code, url: r.url }; pfl.textContent = 'Stop sharing proof link';
+        const ok = await copy(r.url); toast({ title: ok ? 'Proof link copied' : 'Proof link ready', body: 'Anyone with it can see this payment. You can turn it off here.', ms: 5000 });
+      } catch (er) { toast({ title: 'Could not share', body: errorText(er), tone: 'bad', icon: '!' }); }
+    });
+  }
   s.el.querySelector('#c').addEventListener('click', s.close);
   const cp = s.el.querySelector('#cp'); if (cp) cp.addEventListener('click', async () => { if (await copy(d.link)) toast({ title: 'Link copied', ms: 2000 }); });
   const tb = s.el.querySelector('#tb'); if (tb) tb.addEventListener('click', () => { s.close(); confirmTakeBack(d, { onDone: reload }); });

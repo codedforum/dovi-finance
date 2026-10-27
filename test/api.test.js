@@ -408,6 +408,8 @@ test('payment links: need a linked X, are public by code, enforce a fixed amount
   const pub = await (await fetch(s.base + '/api/paylinks/' + fixed.code)).json();
   assert.equal(pub.handle, '@bob'); assert.equal(pub.title, 'Logo work'); assert.equal(pub.amountMicro, '5000000');
   assert.ok(!JSON.stringify(pub).includes('mail'));
+  const plHtml = await (await fetch(s.base + '/p/' + fixed.code)).text();
+  assert.match(plHtml, /<title>Logo work \| Pay @bob on DOVI<\/title>/); assert.match(plHtml, /\$5\.00 to @bob in dollars/);
   assert.equal((await fetch(s.base + '/api/paylinks/AAAAAAAA')).status, 404);
   const alice = 'email:alice@mail.com';
   const wrong = await s.call('POST', '/api/claims/draft', { identity: alice, body: { paylink: fixed.code, to: '@someone', amount: '6', address: ADDR.alice } });
@@ -578,5 +580,49 @@ test('invite only: a new account needs a real code, an existing account does not
   assert.equal(Number(s.ctx.db.prepare('SELECT COUNT(*) n FROM users WHERE invited_by IS NOT NULL').get().n), 1);
   assert.equal((await verify('new@mail.com')).status, 200);
   const cfg = await (await fetch(s.base + '/api/public/cdp-config')).json(); assert.equal(cfg.inviteOnly, true);
+  await s.close();
+});
+
+test('freeze: sending routes refuse with 423 while frozen, receiving and take backs stay open, and unfreeze restores sending', async () => {
+  const s = await boot();
+  const id = 'email:fz@mail.com'; userFromSession(s.ctx, id);
+  const me = async () => (await (await s.call('GET', '/api/me', { identity: id })).json()).user;
+  assert.equal((await me()).frozen, false);
+  assert.equal((await s.call('POST', '/api/account/freeze', { identity: id, body: {} })).status, 200);
+  assert.equal((await me()).frozen, true);
+  for (const [p, b] of [['/api/claims/draft', { to: '@bob', amount: '5', address: ADDR.alice }], ['/api/send/prepare', { to: '@bob', amount: '5', address: ADDR.alice }], ['/api/batches/draft', { items: [] }], ['/api/withdraw/prepare', { route: 'public' }]]) {
+    const r = await s.call('POST', p, { identity: id, body: b }); assert.equal(r.status, 423, p); assert.equal((await r.json()).error, 'account_frozen');
+  }
+  const back = await s.call('POST', '/api/claims/0x' + '11'.repeat(32) + '/prepare-reclaim', { identity: id, body: {} });
+  assert.notEqual(back.status, 423);
+  assert.equal((await s.call('POST', '/api/account/unfreeze', { identity: id, body: {} })).status, 200);
+  const ok = await s.call('POST', '/api/send/prepare', { identity: id, body: { to: '@bob', amount: '5', address: ADDR.alice } });
+  assert.notEqual(ok.status, 423);
+  assert.equal((await s.call('POST', '/api/account/freeze', { body: {} })).status, 401);
+  await s.close();
+});
+
+test('proof receipts: only a party to the payment can share it, the public page has no private data, and it can be turned off', async () => {
+  const s = await boot();
+  const alice = 'email:alice@mail.com'; const bob = 'x:555';
+  const a = userFromSession(s.ctx, alice); userFromSession(s.ctx, bob); userFromSession(s.ctx, 'email:eve@mail.com');
+  s.ctx.db.prepare("UPDATE identities SET label = '@bob' WHERE kind = 'x' AND provider_id = '555'").run();
+  const d = await (await s.call('POST', '/api/claims/draft', { identity: alice, body: { to: '@bob', amount: '5', address: ADDR.alice, idempotencyKey: 'rc1' } })).json();
+  const mk = (identity) => s.call('POST', '/api/receipts', { identity, body: { claimId: d.claimId } });
+  assert.equal((await mk(alice)).status, 409);
+  s.ctx.db.prepare("UPDATE claims SET status = 'funded', fund_tx = ? WHERE id = ?").run('0x' + 'ab'.repeat(32), d.claimId);
+  assert.equal((await mk('email:eve@mail.com')).status, 404);
+  const r = await (await mk(alice)).json();
+  assert.match(r.code, /^[2-9a-hj-km-np-zA-HJ-NP-Z]{12}$/); assert.match(r.url, /\/r\/[2-9a-zA-Z]{12}$/);
+  assert.equal((await (await mk(alice)).json()).code, r.code);
+  const pub = await (await fetch(s.base + '/api/receipt/' + r.code)).json();
+  assert.equal(pub.amountMicro, '5000000'); assert.equal(pub.status, 'funded'); assert.equal(pub.role, 'sender'); assert.equal(pub.txs.send, '0x' + 'ab'.repeat(32));
+  const raw = JSON.stringify(pub); assert.ok(!raw.includes(d.claimId) && !raw.includes('claimId') && !raw.includes('/c/'));
+  const page = await (await fetch(s.base + '/r/' + r.code)).text(); assert.match(page, /<title>Receipt: \$5\.00 sent to @bob \| DOVI<\/title>/); assert.match(page, /twitter:card/);
+  assert.equal((await fetch(s.base + '/api/receipt/AAAAAAAAAAAA')).status, 404);
+  assert.equal((await s.call('POST', '/api/receipts/' + r.code + '/revoke', { identity: 'email:eve@mail.com', body: {} })).status, 404);
+  assert.equal((await s.call('POST', '/api/receipts/' + r.code + '/revoke', { identity: alice, body: {} })).status, 200);
+  assert.equal((await fetch(s.base + '/api/receipt/' + r.code)).status, 404);
+  assert.equal((await s.call('GET', '/api/claims/' + d.claimId + '/receipt', { identity: alice })).status, 200);
   await s.close();
 });

@@ -7,7 +7,8 @@ const { startXLogin, finishXLogin, XLoginError } = require('./auth/xlogin');
 const { resolveRecipient, lookupXHandle } = require('./auth/resolve');
 const waitlist = require('./waitlist');
 const paylinks = require('./paylinks');
-const { parseUsd, MoneyError } = require('./money');
+const receipts = require('./receipts');
+const { parseUsd, formatUsd, MoneyError } = require('./money');
 const { IdError, parseAddress } = require('./ids');
 const { ChainNotLive } = require('./chains');
 const { audit, recentAudit } = require('./audit');
@@ -67,6 +68,8 @@ function createApp(ctx) {
     network: ctx.cfg.base.cdpNetwork, chainId: ctx.cfg.base.chainId, testnet: !!ctx.cfg.base.testnet,
     googleClientId: ctx.env.GOOGLE_CLIENT_ID || null, emailAuth: true, inviteOnly: !!ctx.cfg.inviteOnly, xAuth: !!(ctx.cfg.x.clientId && ctx.cfg.x.redirectUri), mock: !!ctx.devMock,
   }));
+
+  const assertActive = (user) => { if (user && user.frozen_at) throw new HttpError(423, 'account_frozen', 'Your account is frozen, so sending is paused. Unfreeze it in Account to continue.'); };
 
   /* auth */
   pub('POST', '/api/auth/email/start', async ({ body }) => {
@@ -174,7 +177,7 @@ function createApp(ctx) {
 
   /* me */
   authed('GET', '/api/me', async ({ user }) => ({
-    user: { id: user.id, name: user.display_name, identities: userIdentities(ctx.db, user.id).map((i) => ({ kind: i.kind, label: i.label || i.provider_id })), address: getAddress(ctx.db, user.id, 'base') },
+    user: { id: user.id, frozen: !!user.frozen_at, name: user.display_name, identities: userIdentities(ctx.db, user.id).map((i) => ({ kind: i.kind, label: i.label || i.provider_id })), address: getAddress(ctx.db, user.id, 'base') },
     unread: notifications.unreadCount(ctx.db, user.id),
   }));
   authed('GET', '/api/me/summary', async ({ user }) => {
@@ -263,6 +266,29 @@ function createApp(ctx) {
     return prefView(user.id);
   }, { rl: ['money', 30] });
 
+  /* account freeze */
+  authed('POST', '/api/account/freeze', async ({ user }) => {
+    ctx.db.prepare('UPDATE users SET frozen_at = COALESCE(frozen_at, ?) WHERE id = ?').run(ctx.now(), user.id);
+    audit(ctx.db, { actor: 'user:' + user.id, action: 'account.freeze' });
+    try { ctx.notify(user.id, { type: 'system', title: 'Your account is frozen', privateTitle: 'Your account is frozen', body: 'Sending is paused. You can still receive money and take payments back.' }); } catch { /* notify is best effort */ }
+    return { ok: true, frozen: true };
+  }, { rl: ['auth', 10] });
+  authed('POST', '/api/account/unfreeze', async ({ user }) => {
+    ctx.db.prepare('UPDATE users SET frozen_at = NULL WHERE id = ?').run(user.id);
+    audit(ctx.db, { actor: 'user:' + user.id, action: 'account.unfreeze' });
+    return { ok: true, frozen: false };
+  }, { rl: ['auth', 10] });
+
+  /* proof receipt pages */
+  authed('POST', '/api/receipts', async ({ user, body }) => receipts.create(ctx, { userId: user.id, claimId: body.claimId }), { rl: ['money', 20] });
+  authed('POST', '/api/receipts/:code/revoke', async ({ user, params }) => receipts.revoke(ctx, { userId: user.id, code: params.code }), { rl: ['money', 20] });
+  authed('GET', '/api/claims/:id/receipt', async ({ user, params }) => ({ receipt: receipts.forClaim(ctx, { userId: user.id, claimId: params.id }) }));
+  pub('GET', '/api/receipt/:code', async ({ params }) => {
+    const v = receipts.view(ctx, params.code);
+    if (!v) throw new HttpError(404, 'receipt_off', 'This receipt link is not active.');
+    return v;
+  }, { rl: ['pay', 60] });
+
   /* pay-me and payment links */
   pub('GET', '/api/pay/handle/:handle', async ({ params }) => {
     let x;
@@ -297,6 +323,7 @@ function createApp(ctx) {
     return { kind: r.kind, label: r.label, hasAccount: !!r.existingUserId, profile: r.profile || null };
   }, { rl: ['money', 40] });
   authed('POST', '/api/claims/draft', async ({ user, body }) => {
+    assertActive(user);
     const amount = parseUsd(body.amount);
     const pl = body.paylink ? paylinks.forPayment(ctx, { code: String(body.paylink), payerId: user.id, amountMicro: amount }) : null;
     const r = await resolveRecipient(ctx, pl ? pl.to : body.to);
@@ -317,6 +344,7 @@ function createApp(ctx) {
   authed('POST', '/api/claims/:id/reclaimed', async ({ user, params, body }) => claims.confirmReclaimed(ctx, { claimId: params.id, userId: user.id, txHash: body.txHash }), { rl: ['money', 60] });
   authed('GET', '/api/claims', async ({ user }) => ({ claims: claims.listForSender(ctx, user.id) }));
   authed('POST', '/api/send/prepare', async ({ user, body }) => {
+    assertActive(user);
     const amount = parseUsd(body.amount);
     const pl = body.paylink ? paylinks.forPayment(ctx, { code: String(body.paylink), payerId: user.id, amountMicro: amount }) : null;
     return send.prepareDirect(ctx, { userId: user.id, senderAddress: body.address, text: pl ? pl.to : body.to, amountMicro: amount });
@@ -328,12 +356,12 @@ function createApp(ctx) {
     if (pl && pl.userId !== user.id && out && (out.txHash || body.txHash || out.id)) paylinks.record(ctx, { paylinkId: pl.id, kind: 'direct', ref: out.txHash || body.txHash || out.id, amountMicro: amount, payerUserId: user.id });
     return out;
   }, { rl: ['money', 60] });
-  authed('POST', '/api/batches/draft', async ({ user, body }) => batch.draftBatch(ctx, { userId: user.id, senderAddress: body.address, title: body.title, items: body.items }), { rl: ['money', 10] });
+  authed('POST', '/api/batches/draft', async ({ user, body }) => assertActive(user) || batch.draftBatch(ctx, { userId: user.id, senderAddress: body.address, title: body.title, items: body.items }), { rl: ['money', 10] });
   authed('POST', '/api/batches/:id/funded', async ({ user, params, body }) => batch.confirmBatchFunded(ctx, { batchId: params.id, userId: user.id, txHash: body.txHash }), { rl: ['money', 90] });
   authed('GET', '/api/batches', async ({ user }) => ({ batches: batch.list(ctx, user.id), max: batch.MAX_ITEMS }));
   authed('GET', '/api/batches/:id', async ({ user, params }) => batch.detail(ctx, { batchId: params.id, userId: user.id }), { rl: ['money', 60] });
   authed('GET', '/api/withdraw/options', async () => withdraw.options(ctx));
-  authed('POST', '/api/withdraw/prepare', async ({ user, body }) => withdraw.prepare(ctx, { userId: user.id, route: body.route, to: body.to, amountMicro: parseUsd(body.amount) }), { rl: ['money', 20] });
+  authed('POST', '/api/withdraw/prepare', async ({ user, body }) => assertActive(user) || withdraw.prepare(ctx, { userId: user.id, route: body.route, to: body.to, amountMicro: parseUsd(body.amount) }), { rl: ['money', 20] });
   authed('POST', '/api/withdraw/:id/confirm', async ({ user, params, body }) => withdraw.confirm(ctx, { userId: user.id, id: params.id, txHash: body.txHash }), { rl: ['money', 90] });
   authed('GET', '/api/withdraw/:id', async ({ user, params }) => withdraw.get(ctx, { userId: user.id, id: params.id }), { rl: ['money', 90] });
   authed('GET', '/api/withdraw', async ({ user }) => ({ withdrawals: withdraw.list(ctx, user.id) }));
@@ -375,7 +403,7 @@ function createApp(ctx) {
     const r = await agent.handle(ctx, user.id, body.text);
     return { ...r, usage: askUsage(user.id) };
   }, { rl: ['money', 30] });
-  authed('POST', '/api/agent/:id/approve', async ({ user, params }) => agent.approve(ctx, user.id, params.id), { rl: ['money', 30] });
+  authed('POST', '/api/agent/:id/approve', async ({ user, params }) => assertActive(user) || agent.approve(ctx, user.id, params.id), { rl: ['money', 30] });
   pub('POST', '/api/report', async ({ user, body }) => {
     const subject = String(body.subject || '').trim().slice(0, 120); const detail = String(body.detail || '').trim().slice(0, 2000);
     if (subject.length < 3 || detail.length < 10) throw new HttpError(400, 'report_too_short', 'Please add a short subject and a few details.');
@@ -428,12 +456,29 @@ function createApp(ctx) {
     res.end(html); return true;
   }
 
+
+  async function serveProofPage(req, res, pathname) {
+    let html;
+    try { html = require('node:fs').readFileSync(require('node:path').join(ctx.cfg.publicDir, 'proof.html'), 'utf8'); } catch { return false; }
+    let title = 'DOVI receipt'; let desc = 'A payment receipt shared from DOVI. Anyone can check it on the block explorer.';
+    try {
+      const v = receipts.view(ctx, pathname.split('/')[2], { count: false });
+      if (v) { title = 'Receipt: ' + formatUsd(BigInt(v.amountMicro)) + (v.role === 'sender' ? ' sent to ' + v.to : ' from ' + v.from) + ' | DOVI'; desc = 'A DOVI payment receipt on ' + v.network + '. The transactions can be checked on the block explorer.'; }
+    } catch { /* keep defaults */ }
+    const img = ctx.cfg.ogImage || (ctx.cfg.publicUrl + '/brand/dovi-og-background-20260828.png');
+    const meta = '<title>' + attr(title) + '</title><meta name="description" content="' + attr(desc) + '"><meta name="dovi-app" content="' + attr(ctx.cfg.publicUrl) + '"><meta property="og:url" content="' + attr(ctx.cfg.payBaseUrl + pathname) + '"><meta property="og:type" content="website"><meta property="og:site_name" content="DOVI"><meta property="og:title" content="' + attr(title) + '"><meta property="og:description" content="' + attr(desc) + '"><meta property="og:image" content="' + attr(img) + '"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="' + attr(title) + '"><meta name="twitter:description" content="' + attr(desc) + '"><meta name="twitter:image" content="' + attr(img) + '">';
+    html = html.replace(/<title>[\s\S]*?<\/title>/, meta);
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', ...secHeaders() });
+    if (req.method === 'HEAD') { res.end(); return true; }
+    res.end(html); return true;
+  }
+
   async function handler(req, res) {
     const url = new URL(req.url, 'http://localhost');
     const pathname = url.pathname;
     if (ctx.cfg.base.testnet) res.setHeader('x-robots-tag', 'noindex, nofollow');
     const fail = (e) => {
-      const known = e instanceof HttpError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof xpay.XPayError || e instanceof waitlist.WaitlistError || e instanceof paylinks.PaylinkError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
+      const known = e instanceof HttpError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof xpay.XPayError || e instanceof waitlist.WaitlistError || e instanceof paylinks.PaylinkError || e instanceof receipts.ReceiptError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
       const status = e instanceof ChainNotLive ? 503 : (e.status || (known ? 400 : 500));
       if (!known) console.error('[dovi] unhandled', e && e.stack || e);
       const code = e instanceof ChainNotLive ? 'chain_not_live' : (e.code || 'server_error');
@@ -459,6 +504,8 @@ function createApp(ctx) {
         if (out && out.__cookie) { h['set-cookie'] = out.__cookie; delete out.__cookie; }
         return json(res, 200, out, h);
       }
+      const proofPage = /^\/r\/[2-9a-hj-km-np-zA-HJ-NP-Z]{12}$/.test(pathname);
+      if (proofPage && (req.method === 'GET' || req.method === 'HEAD')) { if (await serveProofPage(req, res, pathname)) return; }
       const payPage = /^\/(?:pay\/@?[A-Za-z0-9_]{1,15}|p\/[2-9a-hj-km-np-zA-HJ-NP-Z]{8})$/.test(pathname);
       if (payPage && (req.method === 'GET' || req.method === 'HEAD')) { if (await servePayPage(req, res, pathname)) return; }
       if (pathname === '/robots.txt' && ctx.cfg.base.testnet) { res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-cache' }); return res.end('User-agent: *\nDisallow: /\n'); }

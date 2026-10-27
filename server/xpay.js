@@ -60,6 +60,7 @@ async function processMention(ctx, m) {
 
   const user = findUserByIdentity(ctx.db, 'x', String(m.authorId));
   if (!user) { queueReply(ctx, id, who + ' set up DOVI first, then turn on pay from X: ' + appLink(ctx, 'autopay')); return done('needs_account'); }
+  if (user.frozen_at) { queueReply(ctx, id, who + ' your DOVI account is frozen, so I did not send that. Unfreeze it in the app: ' + appLink(ctx, 'account')); return done('rejected', 'account_frozen'); }
   const ap = ctx.db.prepare('SELECT * FROM autopay WHERE user_id = ? AND enabled = 1').get(user.id);
   const payer = userAddress(ctx.db, user.id, 'base');
   if (!ap || !payer) { queueReply(ctx, id, who + ' turn on pay from X in DOVI first, you set the limits: ' + appLink(ctx, 'autopay')); return done('needs_autopay'); }
