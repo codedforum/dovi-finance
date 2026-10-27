@@ -1,5 +1,5 @@
 export class ApiError extends Error {
-  constructor(status, code, message) { super(message); this.name = 'ApiError'; this.status = status; this.code = code; }
+  constructor(status, code, message, details) { super(message); this.name = 'ApiError'; this.status = status; this.code = code; this.details = details || null; }
 }
 
 export async function api(path, { method = 'GET', body } = {}) {
@@ -11,7 +11,7 @@ export async function api(path, { method = 'GET', body } = {}) {
   }
   let j = null;
   try { j = await r.json(); } catch { /* not json */ }
-  if (!r.ok) throw new ApiError(r.status, j && j.error, (j && j.message) || 'Something went wrong. Please try again.');
+  if (!r.ok) throw new ApiError(r.status, j && j.error, (j && j.message) || 'Something went wrong. Please try again.', j && j.details);
   return j;
 }
 

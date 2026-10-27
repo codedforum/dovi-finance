@@ -8,7 +8,7 @@ import { particles } from './fx.js?v=dev';
 const STATUS = { funded: 'Waiting to be claimed', expired: 'Expired', claimed: 'Claimed', returned: 'Taken back', draft: 'Not sent' };
 const KIND = {
   claim_funded: ['↗', 'Sent to', false], claim_sent: ['✓', 'Claimed by', false], claim_expired: ['⏱', 'Expired, sent to', false],
-  claim_returned: ['↩', 'Taken back from', true], claim_received: ['↙', 'Received', true], send: ['↗', 'Sent to', false], receive: ['↙', 'Received', true],
+  claim_returned: ['↩', 'Taken back from', true], claim_received: ['↙', 'Received', true], send: ['↗', 'Sent to', false], receive: ['↙', 'Received', true], withdraw: ['⇥', 'Withdrew to', false],
 };
 
 export async function reclaim(claimId, onStep = () => {}) {

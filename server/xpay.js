@@ -1,0 +1,181 @@
+'use strict';
+const { encodeFunctionData } = require('viem');
+const abi = require('./abi/DoviClaim.json');
+const { ERC20_ABI } = require('./chain-client');
+const { parseUsd, formatUsd, feeFor } = require('./money');
+const { resolveRecipient } = require('./auth/resolve');
+const { findUserByIdentity, getAddress: userAddress, userHasIdentity } = require('./identity');
+const { utcDay } = require('./limits');
+const { audit } = require('./audit');
+const claims = require('./claims');
+
+class XPayError extends Error {
+  constructor(code, message, status = 400) { super(message || code); this.name = 'XPayError'; this.code = code; this.status = status; }
+}
+
+const nowMs = (ctx) => (ctx.now ? ctx.now() : Date.now());
+const BOT = 'dovifinance';
+const ALLOWANCE_DAYS = 7n;
+
+function parseCommand(text, bot = BOT) {
+  const raw = String(text || '').replace(/https?:\/\/\S+/g, ' ');
+  const handles = [...raw.matchAll(/(?:^|[^A-Za-z0-9_])@([A-Za-z0-9_]{1,15})\b/g)].map((m) => m[1]).filter((h) => h.toLowerCase() !== bot);
+  if (!handles.length) return null;
+  if (new Set(handles.map((h) => h.toLowerCase())).size > 1) return { error: 'multiple' };
+  const body = raw.replace(/@[A-Za-z0-9_]{1,15}/g, ' ').replace(/\s+/g, ' ').trim();
+  const verb = /\b(send|pay|give|tip)\b/i.test(body);
+  const m = body.match(/\$\s*(\d+(?:\.\d{1,6})?)|(\d+(?:\.\d{1,6})?)\s*(?:\$|(?:usdc|usd|dollars?|bucks)\b)|\b(?:send|pay|give|tip)\s+(\d+(?:\.\d{1,6})?)\b/i);
+  if (!m) return null;
+  const amountText = m[1] || m[2] || m[3];
+  if (!verb && !/\$|usdc|usd/i.test(body)) return null;
+  let amountMicro; try { amountMicro = parseUsd(amountText); } catch { return { error: 'amount' }; }
+  return { to: handles[0], amountMicro };
+}
+
+function queueReply(ctx, replyTo, text) {
+  ctx.db.prepare('INSERT INTO x_outbox (reply_to, text, status, created_at) VALUES (?, ?, ?, ?)').run(String(replyTo), String(text).slice(0, 270), 'queued', nowMs(ctx));
+}
+
+const appLink = (ctx, hash) => ctx.cfg.publicUrl + '/app#' + hash;
+
+async function processMention(ctx, m) {
+  const id = String(m.id);
+  const seen = ctx.db.prepare('SELECT status FROM x_mentions WHERE tweet_id = ?').get(id);
+  if (seen) return { status: seen.status, duplicate: true };
+  const done = (status, detail, claimId) => {
+    ctx.db.prepare('INSERT INTO x_mentions (tweet_id, author_id, author_handle, text, status, detail, claim_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, String(m.authorId), m.authorHandle || null, String(m.text || '').slice(0, 400), status, detail || null, claimId || null, nowMs(ctx));
+    return { status, detail: detail || null, claimId: claimId || null };
+  };
+  const cmd = parseCommand(m.text);
+  if (!cmd) return done('ignored');
+  const who = '@' + (m.authorHandle || 'there');
+  if (cmd.error === 'multiple') { queueReply(ctx, id, who + ' one person at a time please. Try: send @name 5 usdc'); return done('rejected', 'multiple_recipients'); }
+  if (cmd.error) { queueReply(ctx, id, who + ' I could not read that amount. Try: send @name 5 usdc'); return done('rejected', 'bad_amount'); }
+
+  const user = findUserByIdentity(ctx.db, 'x', String(m.authorId));
+  if (!user) { queueReply(ctx, id, who + ' set up DOVI first, then turn on pay from X: ' + appLink(ctx, 'autopay')); return done('needs_account'); }
+  const ap = ctx.db.prepare('SELECT * FROM autopay WHERE user_id = ? AND enabled = 1').get(user.id);
+  const payer = userAddress(ctx.db, user.id, 'base');
+  if (!ap || !payer) { queueReply(ctx, id, who + ' turn on pay from X in DOVI first, you set the limits: ' + appLink(ctx, 'autopay')); return done('needs_autopay'); }
+
+  const c = ctx.cfg.claim; const amount = cmd.amountMicro;
+  const fail = (code, text, status = 'rejected') => { queueReply(ctx, id, who + ' ' + text); return done(status, code); };
+  if (amount < c.minAmountMicro) return fail('below_minimum', 'the minimum is ' + formatUsd(c.minAmountMicro) + '.');
+  if (amount > c.perClaimCapMicro) return fail('above_cap', 'the beta limit per payment is ' + formatUsd(c.perClaimCapMicro) + '.');
+  if (amount > BigInt(ap.per_payment_micro)) return fail('above_autopay', 'that is above your pay from X limit of ' + formatUsd(BigInt(ap.per_payment_micro)) + ' per payment. Change it here: ' + appLink(ctx, 'autopay'));
+  const day = ctx.db.prepare('SELECT spent_micro FROM limits_usage WHERE user_id = ? AND day = ?').get(user.id, utcDay(nowMs(ctx)));
+  const spent = day ? BigInt(day.spent_micro) : 0n;
+  if (spent + amount > BigInt(ap.per_day_micro)) return fail('above_autopay_day', 'that would pass your daily pay from X limit of ' + formatUsd(BigInt(ap.per_day_micro)) + '.');
+  if (spent + amount > c.perUserDayCapMicro) return fail('day_cap', 'the beta limit per day is ' + formatUsd(c.perUserDayCapMicro) + '.');
+
+  let target;
+  try { target = await resolveRecipient(ctx, '@' + cmd.to); } catch (e) { return fail('recipient', e.message || 'I could not find that account.'); }
+  if (userHasIdentity(ctx.db, user.id, target.kind, target.providerId)) return fail('self_send', 'you cannot pay yourself.');
+  const fee = feeFor(amount, c); const total = amount + fee;
+  const [bal, allow, onchain] = await Promise.all([ctx.chain.usdcBalance(payer), ctx.chain.readAllowance(payer), ctx.chain.readAutoPay(payer)]);
+  if (onchain.perPayment < amount || onchain.perDay === 0n) return fail('autopay_off_chain', 'pay from X needs to be turned on again: ' + appLink(ctx, 'autopay'), 'needs_autopay');
+  if (BigInt(bal) < total) return fail('insufficient', 'you do not have enough USDC in DOVI. Add money here: ' + appLink(ctx, 'home'), 'insufficient');
+  if (BigInt(allow) < total) return fail('allowance', 'your pay from X allowance is used up. Renew it here: ' + appLink(ctx, 'autopay'), 'needs_autopay');
+  if (!ctx.executor) return fail('executor_off', 'pay from X is not switched on yet.', 'unavailable');
+
+  const d = claims.createDraft(ctx, { userId: user.id, senderAddress: payer, kind: target.kind, providerId: target.providerId, label: target.label, amountMicro: amount, idempotencyKey: 'x:' + id });
+  ctx.db.prepare("UPDATE claims SET source = 'x', x_tweet_id = ? WHERE id = ?").run(id, d.claimId);
+  const row = ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(d.claimId);
+  try {
+    const r = await ctx.executor.createClaimFor({ payer, id: row.id, recipientHash: row.recipient_hash, amountMicro: row.amount_micro, expiry: row.expiry });
+    const v = await claims.confirmFunded(ctx, { claimId: row.id, userId: user.id, txHash: r.txHash });
+    audit(ctx.db, { actor: 'x:' + m.authorId, action: 'xpay.sent', subject: row.id, data: { tweet: id, amount: amount.toString() } });
+    queueReply(ctx, id, target.label + ' you have ' + formatUsd(amount) + ' from ' + who + ' on DOVI. Claim it with one login: ' + v.link);
+    return done('sent', null, row.id);
+  } catch (e) {
+    audit(ctx.db, { actor: 'x:' + m.authorId, action: 'xpay.failed', subject: row.id, data: { tweet: id, error: String(e && e.message || e).slice(0, 160) } });
+    queueReply(ctx, id, who + ' I could not send that one. Nothing was taken from you. Try again in DOVI: ' + appLink(ctx, 'send'));
+    return done('failed', String(e && e.message || e).slice(0, 160), row.id);
+  }
+}
+
+/* settings: the on chain opt in plus an allowance, confirmed by reading the chain */
+function allowanceFor(perDayMicro) { return BigInt(perDayMicro) * ALLOWANCE_DAYS * 102n / 100n; }
+
+function getSettings(ctx, userId) {
+  const ap = ctx.db.prepare('SELECT * FROM autopay WHERE user_id = ?').get(userId);
+  const xLinked = !!ctx.db.prepare("SELECT 1 FROM identities WHERE user_id = ? AND kind = 'x'").get(userId);
+  return {
+    enabled: !!(ap && ap.enabled), perPaymentMicro: ap ? ap.per_payment_micro : null, perDayMicro: ap ? ap.per_day_micro : null, xLinked,
+    available: !!ctx.executor, allowanceDays: Number(ALLOWANCE_DAYS),
+    examples: ['@DoviFinance send @name 5 usdc', '@DoviFinance pay @name $5'],
+    maxPerPaymentMicro: ctx.cfg.claim.perClaimCapMicro.toString(), maxPerDayMicro: ctx.cfg.claim.perUserDayCapMicro.toString(),
+  };
+}
+
+function prepareEnable(ctx, { userId, perPaymentMicro, perDayMicro }) {
+  const c = ctx.cfg.claim;
+  if (!ctx.db.prepare("SELECT 1 FROM identities WHERE user_id = ? AND kind = 'x'").get(userId)) throw new XPayError('x_required', 'Link your X account first. Pay from X works from the X account you link.', 409);
+  if (!userAddress(ctx.db, userId, 'base')) throw new XPayError('no_wallet', 'Your wallet is still being created. Try again in a moment.', 409);
+  const pp = BigInt(perPaymentMicro); const pd = BigInt(perDayMicro);
+  if (pp < c.minAmountMicro) throw new XPayError('below_minimum', 'The per payment limit must be at least ' + formatUsd(c.minAmountMicro) + '.');
+  if (pp > c.perClaimCapMicro) throw new XPayError('above_cap', 'The beta limit per payment is ' + formatUsd(c.perClaimCapMicro) + '.');
+  if (pd < pp) throw new XPayError('bad_limits', 'The daily limit cannot be lower than the per payment limit.');
+  if (pd > c.perUserDayCapMicro) throw new XPayError('above_cap', 'The beta limit per day is ' + formatUsd(c.perUserDayCapMicro) + '.');
+  const allowance = allowanceFor(pd);
+  return {
+    perPaymentMicro: pp.toString(), perDayMicro: pd.toString(), allowanceMicro: allowance.toString(),
+    txs: [
+      { to: ctx.cfg.base.usdc, value: '0', data: encodeFunctionData({ abi: ERC20_ABI, functionName: 'approve', args: [c.contract, allowance] }), label: 'Allow' },
+      { to: c.contract, value: '0', data: encodeFunctionData({ abi, functionName: 'setAutoPay', args: [pp, pd] }), label: 'Turn on' },
+    ],
+    preview: { lines: [{ label: 'Per payment', value: 'up to ' + formatUsd(pp) }, { label: 'Per day', value: 'up to ' + formatUsd(pd) }, { label: 'Allowance', value: formatUsd(allowance) + ' (' + ALLOWANCE_DAYS + ' days at your daily limit)' }], note: 'DOVI can only create payments from you that you tweet, inside these limits. You can cancel any payment in the app until it is claimed, and turn this off at any time.' },
+  };
+}
+
+async function confirmEnable(ctx, { userId, perPaymentMicro, perDayMicro }) {
+  const payer = userAddress(ctx.db, userId, 'base');
+  const on = await ctx.chain.readAutoPay(payer);
+  if (on.perPayment !== BigInt(perPaymentMicro) || on.perDay !== BigInt(perDayMicro)) throw new XPayError('not_confirmed', 'Pay from X is not confirmed on Base yet.', 409);
+  const t = nowMs(ctx);
+  ctx.db.prepare('INSERT INTO autopay (user_id, per_payment_micro, per_day_micro, enabled, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?) ON CONFLICT(user_id) DO UPDATE SET per_payment_micro = excluded.per_payment_micro, per_day_micro = excluded.per_day_micro, enabled = 1, updated_at = excluded.updated_at').run(userId, String(perPaymentMicro), String(perDayMicro), t, t);
+  audit(ctx.db, { actor: 'user:' + userId, action: 'autopay.on', data: { perPaymentMicro: String(perPaymentMicro), perDayMicro: String(perDayMicro) } });
+  return getSettings(ctx, userId);
+}
+
+function prepareDisable(ctx, { userId }) {
+  const c = ctx.cfg.claim;
+  return { txs: [
+    { to: c.contract, value: '0', data: encodeFunctionData({ abi, functionName: 'setAutoPay', args: [0n, 0n] }), label: 'Turn off' },
+    { to: ctx.cfg.base.usdc, value: '0', data: encodeFunctionData({ abi: ERC20_ABI, functionName: 'approve', args: [c.contract, 0n] }), label: 'Remove allowance' },
+  ] };
+}
+
+async function confirmDisable(ctx, { userId }) {
+  const payer = userAddress(ctx.db, userId, 'base');
+  const on = await ctx.chain.readAutoPay(payer);
+  if (on.perPayment !== 0n || on.perDay !== 0n) throw new XPayError('not_confirmed', 'Turning off is not confirmed on Base yet.', 409);
+  ctx.db.prepare('UPDATE autopay SET enabled = 0, updated_at = ? WHERE user_id = ?').run(nowMs(ctx), userId);
+  audit(ctx.db, { actor: 'user:' + userId, action: 'autopay.off' });
+  return getSettings(ctx, userId);
+}
+
+/* mention intake: twitterapi.io search of mentions, newest first, remembered by tweet id */
+function makeMentionReader(env = process.env, f = fetch) {
+  const key = env.TWITTERAPI_IO_KEY; const handle = env.DOVI_X_HANDLE || 'DoviFinance';
+  if (!key) return null;
+  return {
+    async fetchMentions() {
+      const r = await f('https://api.twitterapi.io/twitter/user/mentions?userName=' + encodeURIComponent(handle), { headers: { 'X-API-Key': key, 'user-agent': 'dovi/1.0' } });
+      if (!r.ok) throw new Error('mentions ' + r.status);
+      const j = await r.json();
+      const list = (j.tweets || (j.data && j.data.tweets) || []);
+      return list.map((t) => ({ id: String(t.id), text: t.text, authorId: String(t.author && t.author.id), authorHandle: t.author && (t.author.userName || t.author.username), createdAt: t.createdAt })).filter((t) => t.id && t.authorId && t.authorId !== 'undefined');
+    },
+  };
+}
+
+async function pollMentions(ctx) {
+  if (!ctx.mentions || !ctx.executor) return { skipped: true };
+  const list = await ctx.mentions.fetchMentions();
+  const out = [];
+  for (const m of list.slice().reverse()) out.push(await processMention(ctx, m));
+  return { count: out.length, sent: out.filter((x) => x.status === 'sent').length };
+}
+
+module.exports = { XPayError, parseCommand, processMention, getSettings, prepareEnable, confirmEnable, prepareDisable, confirmDisable, makeMentionReader, pollMentions, allowanceFor, queueReply };

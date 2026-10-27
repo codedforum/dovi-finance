@@ -13,6 +13,9 @@ const { setAddress, getAddress, userIdentities } = require('./identity');
 const claims = require('./claims');
 const send = require('./send');
 const requests = require('./requests');
+const batch = require('./batch');
+const withdraw = require('./withdraw');
+const xpay = require('./xpay');
 const notifications = require('./notifications');
 const { listActivity } = require('./activity');
 const agent = require('./agent/engine');
@@ -174,6 +177,20 @@ function createApp(ctx) {
   authed('GET', '/api/claims', async ({ user }) => ({ claims: claims.listForSender(ctx, user.id) }));
   authed('POST', '/api/send/prepare', async ({ user, body }) => send.prepareDirect(ctx, { userId: user.id, senderAddress: body.address, text: body.to, amountMicro: parseUsd(body.amount) }), { rl: ['money', 30] });
   authed('POST', '/api/send/confirmed', async ({ user, body }) => send.confirmDirect(ctx, { userId: user.id, txHash: body.txHash || null, from: body.address || null, to: parseAddress(body.to), amountMicro: parseUsd(body.amount), label: body.label }), { rl: ['money', 60] });
+  authed('POST', '/api/batches/draft', async ({ user, body }) => batch.draftBatch(ctx, { userId: user.id, senderAddress: body.address, title: body.title, items: body.items }), { rl: ['money', 10] });
+  authed('POST', '/api/batches/:id/funded', async ({ user, params, body }) => batch.confirmBatchFunded(ctx, { batchId: params.id, userId: user.id, txHash: body.txHash }), { rl: ['money', 90] });
+  authed('GET', '/api/batches', async ({ user }) => ({ batches: batch.list(ctx, user.id), max: batch.MAX_ITEMS }));
+  authed('GET', '/api/batches/:id', async ({ user, params }) => batch.detail(ctx, { batchId: params.id, userId: user.id }), { rl: ['money', 60] });
+  authed('GET', '/api/withdraw/options', async () => withdraw.options(ctx));
+  authed('POST', '/api/withdraw/prepare', async ({ user, body }) => withdraw.prepare(ctx, { userId: user.id, route: body.route, to: body.to, amountMicro: parseUsd(body.amount) }), { rl: ['money', 20] });
+  authed('POST', '/api/withdraw/:id/confirm', async ({ user, params, body }) => withdraw.confirm(ctx, { userId: user.id, id: params.id, txHash: body.txHash }), { rl: ['money', 90] });
+  authed('GET', '/api/withdraw/:id', async ({ user, params }) => withdraw.get(ctx, { userId: user.id, id: params.id }), { rl: ['money', 90] });
+  authed('GET', '/api/withdraw', async ({ user }) => ({ withdrawals: withdraw.list(ctx, user.id) }));
+  authed('GET', '/api/autopay', async ({ user }) => xpay.getSettings(ctx, user.id));
+  authed('POST', '/api/autopay/prepare', async ({ user, body }) => xpay.prepareEnable(ctx, { userId: user.id, perPaymentMicro: parseUsd(body.perPayment), perDayMicro: parseUsd(body.perDay) }), { rl: ['money', 40] });
+  authed('POST', '/api/autopay/confirm', async ({ user, body }) => xpay.confirmEnable(ctx, { userId: user.id, perPaymentMicro: parseUsd(body.perPayment), perDayMicro: parseUsd(body.perDay) }), { rl: ['money', 90] });
+  authed('POST', '/api/autopay/prepare-off', async ({ user }) => xpay.prepareDisable(ctx, { userId: user.id }), { rl: ['money', 40] });
+  authed('POST', '/api/autopay/confirm-off', async ({ user }) => xpay.confirmDisable(ctx, { userId: user.id }), { rl: ['money', 90] });
   authed('POST', '/api/requests', async ({ user, body }) => requests.createRequest(ctx, { userId: user.id, text: body.to, amountMicro: parseUsd(body.amount), note: body.note }), { rl: ['money', 20] });
   authed('GET', '/api/requests', async ({ user }) => requests.listRequests(ctx, user.id));
   authed('POST', '/api/requests/:id/decline', async ({ user, params }) => requests.decline(ctx, { userId: user.id, id: params.id }));
@@ -205,18 +222,20 @@ function createApp(ctx) {
     audit(ctx.db, { actor: 'admin:' + user.id, action: 'chain.status', subject: body.id, data: { status: body.status } });
     return { ok: true, chains: ctx.registry.publicView() };
   });
+  admin('GET', '/api/admin/x-outbox', async () => ({ queued: ctx.db.prepare("SELECT id, reply_to, text, status, created_at FROM x_outbox ORDER BY id DESC LIMIT 50").all(), mentions: ctx.db.prepare('SELECT tweet_id, author_handle, status, detail, claim_id, created_at FROM x_mentions ORDER BY created_at DESC LIMIT 50').all() }));
+  admin('POST', '/api/admin/x-outbox/:id/sent', async ({ params }) => { ctx.db.prepare("UPDATE x_outbox SET status = 'sent', sent_at = ? WHERE id = ?").run(ctx.now ? ctx.now() : Date.now(), Number(params.id)); return { ok: true }; });
   admin('POST', '/api/admin/sweep', async () => claims.sweep(ctx));
 
   async function handler(req, res) {
     const url = new URL(req.url, 'http://localhost');
     const pathname = url.pathname;
     const fail = (e) => {
-      const known = e instanceof HttpError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
+      const known = e instanceof HttpError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof xpay.XPayError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
       const status = e instanceof ChainNotLive ? 503 : (e.status || (known ? 400 : 500));
       if (!known) console.error('[dovi] unhandled', e && e.stack || e);
       const code = e instanceof ChainNotLive ? 'chain_not_live' : (e.code || 'server_error');
       const message = e instanceof ChainNotLive ? 'DOVI is paused on this network right now. Please try again soon.' : (known ? e.message : 'Something went wrong. Please try again.');
-      if (!res.headersSent) json(res, status, { error: code, message }, secHeaders());
+      if (!res.headersSent) json(res, status, e && e.details ? { error: code, message, details: e.details } : { error: code, message }, secHeaders());
     };
     try {
       if (pathname.startsWith('/cdpapi') || pathname.startsWith('/cdpwallet')) return ctx.cdpProxy(req, res, url);

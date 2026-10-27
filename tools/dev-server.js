@@ -30,6 +30,8 @@ ctx.onramp = { onrampUrl: async ({ address }) => ({ url: 'about:blank#' + addres
 const XUSERS = { amara: '42', bob: '555', kofi: '43', carol: '777' };
 ctx.fetch = async (url) => { const h = String(url).split('/').pop().toLowerCase(); return XUSERS[h] ? { status: 200, json: async () => ({ user: { id: XUSERS[h], screen_name: h, protected: false, name: h[0].toUpperCase() + h.slice(1) + ' Obi', followers: 12400, verification: { verified: h === 'amara' }, description: 'Builder, runner, coffee person. Lagos.' } }) } : { status: 302, json: async () => ({}) }; };
 ctx.chain.usdcBalance = async () => 7000000n;
+ctx.executor = { async createClaimFor({ payer, id, recipientHash, amountMicro, expiry }) { ctx.chain.onchainCreate(id, { sender: payer, amount: BigInt(amountMicro), fee: feeFor(BigInt(amountMicro), ctx.cfg.claim), expiry, recipientHash }); return { txHash: '0x' + crypto.randomBytes(32).toString('hex') }; } };
+ctx.chain.readAutoPay = async (payer) => ctx.chain.autoPays.get(String(payer).toLowerCase()) || { perPayment: 0n, perDay: 0n };
 const { handler } = createApp(ctx);
 
 async function readBody(req) { const c = []; for await (const x of req) c.push(x); return c.length ? JSON.parse(Buffer.concat(c).toString()) : {}; }
@@ -44,15 +46,28 @@ http.createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': 'application/json', 'set-cookie': cookieFor(ctx.sessions.mint(identity), { secure: false }) });
     return res.end(JSON.stringify({ ok: true, userId: user.id }));
   }
+  if (u.pathname === '/api/dev/mention' && req.method === 'POST') {
+    const m = await readBody(req);
+    const r = await require('../server/xpay').processMention(ctx, m);
+    const out = ctx.db.prepare('SELECT text FROM x_outbox ORDER BY id DESC LIMIT 1').get();
+    return json(res, 200, { result: r, reply: out && out.text });
+  }
   if (u.pathname === '/api/dev/execute' && req.method === 'POST') {
     const { from, calls } = await readBody(req);
     for (const c of calls) {
       if (c.to.toLowerCase() === ctx.cfg.claim.contract.toLowerCase()) {
         const d = decodeFunctionData({ abi, data: c.data });
         if (d.functionName === 'createClaim') { const [id, hash, amount, expiry] = d.args; ctx.chain.onchainCreate(id, { sender: from, amount, fee: feeFor(amount, ctx.cfg.claim), expiry, recipientHash: hash }); }
+        if (d.functionName === 'createBatch') { const [ids, hashes, amounts, expiry] = d.args; ids.forEach((id, i) => ctx.chain.onchainCreate(id, { sender: from, amount: amounts[i], fee: feeFor(amounts[i], ctx.cfg.claim), expiry, recipientHash: hashes[i] })); }
+        if (d.functionName === 'setAutoPay') ctx.chain.onchainSetAutoPay(from, d.args[0], d.args[1]);
         if (d.functionName === 'claim') ctx.chain.onchainClaim(d.args[0]);
         if (d.functionName === 'reclaim') ctx.chain.onchainReclaim(d.args[0]);
-      } else if (c.data.startsWith('0xa9059cbb')) { ctx.chain.found = { txHash: '0x' + crypto.randomBytes(32).toString('hex') }; }
+      } else if (c.data.startsWith('0xa9059cbb')) {
+        const to = '0x' + c.data.slice(34, 74); const value = BigInt('0x' + c.data.slice(74, 138));
+        const h = '0x' + crypto.randomBytes(32).toString('hex');
+        ctx.chain.found = { txHash: h };
+        ctx.chain.transfers.set(h, { status: 'success', transfers: [{ token: ctx.cfg.base.usdc, from, to, value: value.toString() }] });
+      } else if (c.data.startsWith('0x095ea7b3')) { ctx.chain.onchainApprove(from, BigInt('0x' + c.data.slice(74, 138))); }
     }
     return json(res, 200, { hash: '0x' + crypto.randomBytes(32).toString('hex') });
   }

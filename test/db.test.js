@@ -7,9 +7,9 @@ const { audit, recentAudit } = require('../server/audit');
 test('migrations apply once and are idempotent', () => {
   const db = openDb(':memory:');
   const n1 = db.prepare('SELECT COUNT(*) AS n FROM schema_version').get().n;
-  assert.equal(n1, 3);
+  assert.equal(n1, require('node:fs').readdirSync(require('node:path').join(__dirname, '..', 'server', 'migrations')).filter((f) => /^\d+_.*\.sql$/.test(f)).length);
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name);
-  for (const t of ['users', 'identities', 'claims', 'notifications', 'audit', 'chain_events', 'limits_usage']) assert.ok(tables.includes(t), t);
+  for (const t of ['users', 'identities', 'claims', 'notifications', 'audit', 'chain_events', 'limits_usage', 'batches', 'autopay', 'x_mentions', 'x_outbox', 'withdrawals']) assert.ok(tables.includes(t), t);
 });
 
 test('one identity can only belong to one user', () => {

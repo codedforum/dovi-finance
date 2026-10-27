@@ -6,7 +6,7 @@ import { avatarHtml, wireAvatars, fmtCount } from './people.js?v=dev';
 import { reportSheet } from './more.js?v=dev';
 
 const NAMES = { x: 'X', email: 'Email', google: 'Google', telegram: 'Telegram' };
-const KL = { claim_funded: 'Sent to', claim_sent: 'Claimed by', claim_returned: 'Taken back from', claim_expired: 'Expired, sent to', claim_received: 'Received', send: 'Sent to', receive: 'Received' };
+const KL = { claim_funded: 'Sent to', claim_sent: 'Claimed by', claim_returned: 'Taken back from', claim_expired: 'Expired, sent to', claim_received: 'Received', send: 'Sent to', receive: 'Received', withdraw: 'Withdrew to' };
 const ICON = { x: 'x', email: 'mail', google: 'google', telegram: 'telegram' };
 
 export async function loadAccount() {

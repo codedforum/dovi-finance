@@ -3,6 +3,7 @@ const abi = require('./abi/DoviClaim.json');
 
 const ERC20_ABI = [
   { type: 'function', name: 'approve', stateMutability: 'nonpayable', inputs: [{ name: 'spender', type: 'address' }, { name: 'amount', type: 'uint256' }], outputs: [{ type: 'bool' }] },
+  { type: 'function', name: 'allowance', stateMutability: 'view', inputs: [{ name: 'o', type: 'address' }, { name: 's', type: 'address' }], outputs: [{ type: 'uint256' }] },
   { type: 'function', name: 'balanceOf', stateMutability: 'view', inputs: [{ name: 'a', type: 'address' }], outputs: [{ type: 'uint256' }] },
 ];
 
@@ -17,6 +18,8 @@ function makeChainClient(cfg) {
       return { sender: r[0], amount: BigInt(r[1]), fee: BigInt(r[2]), expiry: Number(r[3]), status: Number(r[4]), recipientHash: r[5] };
     },
     async usdcBalance(owner) { return pc.readContract({ address: cfg.base.usdc, abi: ERC20_ABI, functionName: 'balanceOf', args: [owner] }); },
+    async readAutoPay(payer) { const r = await pc.readContract({ address, abi, functionName: 'autoPay', args: [payer] }); return { perPayment: BigInt(r[0]), perDay: BigInt(r[1]) }; },
+    async readAllowance(owner) { return BigInt(await pc.readContract({ address: cfg.base.usdc, abi: ERC20_ABI, functionName: 'allowance', args: [owner, address] })); },
     async blockNumber() { return pc.getBlockNumber(); },
     async getEvents(fromBlock, toBlock) {
       const logs = await pc.getLogs({ address, fromBlock, toBlock, events: [

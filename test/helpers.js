@@ -25,6 +25,12 @@ function fakeChain() {
     async getEvents() { const e = this.events; this.events = []; return e; },
     async usdcBalance() { return 7000000n; },
     onchainCreate(id, { sender, amount, fee, expiry, recipientHash }) { claims.set(id, { sender, amount: BigInt(amount), fee: BigInt(fee), expiry: Number(expiry), status: 1, recipientHash }); },
+    autoPays: new Map(),
+    allowances: new Map(),
+    async readAutoPay(payer) { return this.autoPays.get(String(payer).toLowerCase()) || { perPayment: 0n, perDay: 0n }; },
+    async readAllowance(owner) { return this.allowances.get(String(owner).toLowerCase()) || 0n; },
+    onchainSetAutoPay(payer, perPayment, perDay) { this.autoPays.set(String(payer).toLowerCase(), { perPayment: BigInt(perPayment), perDay: BigInt(perDay) }); },
+    onchainApprove(owner, amount) { this.allowances.set(String(owner).toLowerCase(), BigInt(amount)); },
     onchainClaim(id) { const c = claims.get(id); claims.set(id, { ...c, status: 2 }); },
     onchainReclaim(id) { const c = claims.get(id); claims.set(id, { ...c, status: 3 }); },
   };

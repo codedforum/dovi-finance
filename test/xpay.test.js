@@ -1,0 +1,119 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { decodeFunctionData } = require('viem');
+const { makeCtx, user, ADDR } = require('./helpers');
+const xpay = require('../server/xpay');
+const abi = require('../server/abi/DoviClaim.json');
+const { setAddress } = require('../server/identity');
+
+function world() {
+  const ctx = makeCtx();
+  ctx.cfg.claim.perClaimCapMicro = 20000000n; ctx.cfg.claim.perUserDayCapMicro = 100000000n;
+  const alice = user(ctx, 'x:111', [['x', '111', '@alice']]);
+  setAddress(ctx.db, alice.id, 'base', ADDR.alice, ctx.now());
+  ctx.fetch = async (url) => { const h = String(url).split('/').pop().toLowerCase(); const ids = { bob: '555', kofi: '43' }; return ids[h] ? { status: 200, json: async () => ({ user: { id: ids[h], screen_name: h, protected: false, name: h } }) } : { status: 404, json: async () => ({}) }; };
+  ctx.lookupDelayMs = 0;
+  ctx.chain.onchainSetAutoPay(ADDR.alice, 5000000n, 10000000n);
+  ctx.chain.onchainApprove(ADDR.alice, 100000000n);
+  ctx.executor = { calls: [], async createClaimFor(a) { this.calls.push(a); ctx.chain.onchainCreate(a.id, { sender: a.payer, amount: a.amountMicro, fee: 100000n, expiry: a.expiry, recipientHash: a.recipientHash }); return { txHash: '0x' + 'cd'.repeat(32) }; } };
+  ctx.db.prepare('INSERT INTO autopay (user_id, per_payment_micro, per_day_micro, enabled, created_at, updated_at) VALUES (?, ?, ?, 1, 1, 1)').run(alice.id, '5000000', '10000000');
+  return { ctx, alice };
+}
+const mention = (text, over = {}) => ({ id: String(Math.floor(Math.random() * 1e12)), authorId: '111', authorHandle: 'alice', text, ...over });
+const outbox = (ctx) => ctx.db.prepare('SELECT text FROM x_outbox ORDER BY id').all().map((r) => r.text);
+
+test('parseCommand reads the forms people will type and rejects the rest', () => {
+  const ok = (t, to, usd) => { const c = xpay.parseCommand(t); assert.ok(c && !c.error, t); assert.equal(c.to, to); assert.equal(c.amountMicro, usd); };
+  ok('@DoviFinance send @bob 1 usdc', 'bob', 1000000n);
+  ok('@DoviFinance pay @smartcoded 1 usdc', 'smartcoded', 1000000n);
+  ok('@DoviFinance pay @bob $2.50', 'bob', 2500000n);
+  ok('@DoviFinance @bob 1$', 'bob', 1000000n);
+  ok('@DoviFinance @bob 5 USDC thanks for the help', 'bob', 5000000n);
+  ok('@DoviFinance pay @bob 3', 'bob', 3000000n);
+  assert.equal(xpay.parseCommand('@DoviFinance gm'), null);
+  assert.equal(xpay.parseCommand('@DoviFinance hello @bob'), null);
+  assert.equal(xpay.parseCommand('@DoviFinance send @bob @kofi 1 usdc').error, 'multiple');
+  assert.equal(xpay.parseCommand('@DoviFinance send 1 usdc'), null);
+});
+
+test('a valid command makes the executor create the payment and queues a reply with the link', async () => {
+  const w = world();
+  const r = await xpay.processMention(w.ctx, mention('@DoviFinance send @bob 2 usdc'));
+  assert.equal(r.status, 'sent');
+  assert.equal(w.ctx.executor.calls.length, 1);
+  assert.equal(w.ctx.executor.calls[0].payer, ADDR.alice);
+  const row = w.ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(r.claimId);
+  assert.equal(row.status, 'funded'); assert.equal(row.source, 'x'); assert.equal(row.amount_micro, '2000000');
+  assert.match(outbox(w.ctx)[0], /@bob you have \$2\.00 from @alice on DOVI\. Claim it with one login: https:\/\/dovi\.test\/c\//);
+});
+
+test('the same tweet is never paid twice', async () => {
+  const w = world();
+  const m = mention('@DoviFinance send @bob 2 usdc');
+  await xpay.processMention(w.ctx, m);
+  const again = await xpay.processMention(w.ctx, m);
+  assert.equal(again.duplicate, true);
+  assert.equal(w.ctx.executor.calls.length, 1);
+});
+
+test('no account, no opt in, and chain opt in missing each get a helpful reply and no payment', async () => {
+  const w = world();
+  const stranger = await xpay.processMention(w.ctx, mention('@DoviFinance send @bob 2 usdc', { authorId: '999', authorHandle: 'nobody' }));
+  assert.equal(stranger.status, 'needs_account');
+  w.ctx.db.prepare('UPDATE autopay SET enabled = 0').run();
+  assert.equal((await xpay.processMention(w.ctx, mention('@DoviFinance send @bob 2 usdc'))).status, 'needs_autopay');
+  w.ctx.db.prepare('UPDATE autopay SET enabled = 1').run();
+  w.ctx.chain.onchainSetAutoPay(ADDR.alice, 0n, 0n);
+  assert.equal((await xpay.processMention(w.ctx, mention('@DoviFinance send @bob 2 usdc'))).status, 'needs_autopay');
+  assert.equal(w.ctx.executor.calls.length, 0);
+  assert.ok(outbox(w.ctx).every((t) => /autopay|DOVI/.test(t)));
+});
+
+test('limits: per payment, per day, allowance, balance, self and unknown handle never reach the executor', async () => {
+  const w = world();
+  const run = (t) => xpay.processMention(w.ctx, mention(t));
+  assert.equal((await run('@DoviFinance send @bob 6 usdc')).detail, 'above_autopay');
+  assert.equal((await run('@DoviFinance send @nobodyhere 2 usdc')).detail, 'recipient');
+  assert.equal((await run('@DoviFinance send @alice 2 usdc')).detail, 'recipient');
+  w.ctx.chain.onchainApprove(ADDR.alice, 1000000n);
+  assert.equal((await run('@DoviFinance send @bob 2 usdc')).detail, 'allowance');
+  w.ctx.chain.onchainApprove(ADDR.alice, 100000000n);
+  w.ctx.chain.usdcBalance = async () => 1000000n;
+  assert.equal((await run('@DoviFinance send @bob 2 usdc')).detail, 'insufficient');
+  w.ctx.chain.usdcBalance = async () => 7000000n;
+  assert.equal((await run('@DoviFinance send @bob 5 usdc')).status, 'sent');
+  assert.equal((await run('@DoviFinance send @kofi 5 usdc')).status, 'sent');
+  assert.equal((await run('@DoviFinance send @bob 2 usdc')).detail, 'above_autopay_day');
+  assert.equal(w.ctx.executor.calls.length, 2);
+});
+
+test('an executor failure leaves nothing taken and tells the user', async () => {
+  const w = world();
+  w.ctx.executor.createClaimFor = async () => { throw new Error('rpc down'); };
+  const r = await xpay.processMention(w.ctx, mention('@DoviFinance send @bob 2 usdc'));
+  assert.equal(r.status, 'failed');
+  assert.match(outbox(w.ctx)[0], /Nothing was taken/);
+  assert.equal(w.ctx.db.prepare("SELECT status FROM claims WHERE id = ?").get(r.claimId).status, 'draft');
+});
+
+test('settings: enable needs X linked, validates limits, builds approve then setAutoPay, confirms from the chain', async () => {
+  const w = world();
+  const e = user(w.ctx, 'email:e@mail.com', [['email', 'e@mail.com', 'e@mail.com']]);
+  setAddress(w.ctx.db, e.id, 'base', ADDR.bob, w.ctx.now());
+  assert.throws(() => xpay.prepareEnable(w.ctx, { userId: e.id, perPaymentMicro: 2000000n, perDayMicro: 4000000n }), { code: 'x_required' });
+  assert.throws(() => xpay.prepareEnable(w.ctx, { userId: w.alice.id, perPaymentMicro: 500000n, perDayMicro: 4000000n }), { code: 'below_minimum' });
+  assert.throws(() => xpay.prepareEnable(w.ctx, { userId: w.alice.id, perPaymentMicro: 30000000n, perDayMicro: 40000000n }), { code: 'above_cap' });
+  assert.throws(() => xpay.prepareEnable(w.ctx, { userId: w.alice.id, perPaymentMicro: 4000000n, perDayMicro: 2000000n }), { code: 'bad_limits' });
+  const p = xpay.prepareEnable(w.ctx, { userId: w.alice.id, perPaymentMicro: 3000000n, perDayMicro: 6000000n });
+  assert.equal(p.txs.length, 2);
+  assert.equal(decodeFunctionData({ abi, data: p.txs[1].data }).functionName, 'setAutoPay');
+  assert.equal(p.allowanceMicro, String(6000000n * 7n * 102n / 100n));
+  await assert.rejects(xpay.confirmEnable(w.ctx, { userId: w.alice.id, perPaymentMicro: 3000000n, perDayMicro: 6000000n }), { code: 'not_confirmed' });
+  w.ctx.chain.onchainSetAutoPay(ADDR.alice, 3000000n, 6000000n);
+  const s = await xpay.confirmEnable(w.ctx, { userId: w.alice.id, perPaymentMicro: 3000000n, perDayMicro: 6000000n });
+  assert.equal(s.enabled, true); assert.equal(s.perPaymentMicro, '3000000');
+  await assert.rejects(xpay.confirmDisable(w.ctx, { userId: w.alice.id }), { code: 'not_confirmed' });
+  w.ctx.chain.onchainSetAutoPay(ADDR.alice, 0n, 0n);
+  assert.equal((await xpay.confirmDisable(w.ctx, { userId: w.alice.id })).enabled, false);
+});

@@ -5,11 +5,14 @@ import { renderHome } from './home.js?v=dev';
 import { renderSend } from './send.js?v=dev';
 import { renderActivity } from './activity.js?v=dev';
 import { renderAgent } from './agent.js?v=dev';
+import { renderBatch } from './batch.js?v=dev';
+import { renderWithdraw } from './withdraw.js?v=dev';
+import { renderAutopay } from './autopay.js?v=dev';
 import { renderAccount, openAccountSheet, loadAccount, setTopAvatar } from './account.js?v=dev';
 import { startNotifications, openPanel } from './notify.js?v=dev';
 import { $, $$, toast, errorText } from './ui.js?v=dev';
 
-const SCREENS = { home: renderHome, send: renderSend, activity: renderActivity, agent: renderAgent, account: renderAccount };
+const SCREENS = { home: renderHome, send: renderSend, activity: renderActivity, agent: renderAgent, account: renderAccount, batch: renderBatch, withdraw: renderWithdraw, autopay: renderAutopay };
 const session = { address: null, user: null };
 
 function current() { const h = (location.hash || '#home').slice(1); return SCREENS[h] ? h : 'home'; }
