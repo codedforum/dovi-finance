@@ -292,3 +292,40 @@ test('CSP reports are counted per directive and blocked origin, capped, and only
   assert.equal((await s.call('GET', '/api/admin/csp', { identity: 'email:someone@else.co' })).status, 403);
   assert.equal((await s.call('GET', '/api/admin/csp')).status, 401);
 });
+
+test('a signed in X user can link an email, and the same email cannot be linked to a second account', async () => {
+  const s = await boot();
+  const a = await s.call('POST', '/api/auth/email/verify', { identity: 'x:555', body: { email: 'Bob@Mail.com', code: '123456', link: true } });
+  assert.equal(a.status, 200);
+  const j = await a.json(); assert.equal(j.linked, true); assert.equal(a.headers.get('set-cookie'), null);
+  s.ctx.db.prepare("INSERT OR IGNORE INTO users (cdp_sub, created_at) VALUES ('x:555', 1)").run();
+  const mine = await (await s.call('GET', '/api/me', { identity: 'x:555' })).json();
+  assert.ok(mine.user.identities.some((i) => i.kind === 'email' && i.label === 'bob@mail.com'));
+  const login = await s.call('POST', '/api/auth/email/verify', { body: { email: 'bob@mail.com', code: '123456' } });
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+  const again = await (await fetch(s.base + '/api/me', { headers: { cookie } })).json();
+  assert.equal(again.user.id, mine.user.id);
+  const other = await s.call('POST', '/api/auth/email/verify', { identity: 'email:someone@else.com', body: { email: 'bob@mail.com', code: '123456', link: true } });
+  assert.equal(other.status, 409);
+  assert.equal((await other.json()).error, 'identity_taken');
+  const anon = await s.call('POST', '/api/auth/email/verify', { body: { email: 'bob@mail.com', code: '123456', link: true } });
+  assert.equal(anon.status, 401);
+  await s.close();
+});
+
+test('X link from a signed in email user adds the X identity to the same account and returns with linked=x', async () => {
+  const s = await boot({ fetch: async (url) => (String(url).includes('oauth2/token') ? { ok: true, json: async () => ({ access_token: 't' }) } : { ok: true, json: async () => ({ data: { id: '777', username: 'amara', name: 'Amara' } }) }) });
+  const login = await s.call('POST', '/api/auth/email/verify', { body: { email: 'amara@mail.com', code: '123456' } });
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+  const me0 = await (await fetch(s.base + '/api/me', { headers: { cookie } })).json();
+  const start = await fetch(s.base + '/api/auth/x/start?return=' + encodeURIComponent('/app#account'), { redirect: 'manual', headers: { cookie } });
+  const state = new URL(start.headers.get('location')).searchParams.get('state');
+  const cb = await s.call('GET', '/api/auth/x/callback?code=abc&state=' + state);
+  assert.equal(cb.status, 302);
+  assert.equal(cb.headers.get('location'), '/app?linked=x#account');
+  assert.equal(cb.headers.get('set-cookie'), null);
+  const me1 = await (await fetch(s.base + '/api/me', { headers: { cookie } })).json();
+  assert.equal(me1.user.id, me0.user.id);
+  assert.deepEqual(me1.user.identities.map((i) => i.kind).sort(), ['email', 'x']);
+  await s.close();
+});

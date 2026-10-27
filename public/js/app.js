@@ -31,7 +31,8 @@ function show() {
 async function gate() {
   const params = new URLSearchParams(location.search);
   const le = params.get('login_error');
-  if (le) { toast({ title: 'Sign in did not finish', body: le === 'identity_taken' ? 'That X account is already linked to another DOVI account.' : 'Please try again.', tone: 'bad', icon: '!' }); history.replaceState(null, '', location.pathname + location.hash); }
+  if (le) { toast({ title: 'Sign in did not finish', body: le === 'identity_taken' ? 'That X account is already linked to another DOVI account.' : le === 'x_not_configured' ? 'Sign in with X is not switched on yet.' : 'Please try again.', tone: 'bad', icon: '!' }); history.replaceState(null, '', location.pathname + location.hash); }
+  if (params.get('linked') === 'x') { toast({ title: 'X linked', body: 'People can now pay your @handle.', ms: 4000 }); history.replaceState(null, '', location.pathname + location.hash); }
   let me = null;
   const who = await api('/api/auth/me');
   if (who.identity) me = await api('/api/me');

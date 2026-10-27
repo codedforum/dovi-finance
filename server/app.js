@@ -72,13 +72,23 @@ function createApp(ctx) {
     try { r = await ctx.emailOtp.start(body.email); } catch (e) { throw new HttpError(400, 'email_failed', String(e.message || 'Could not send the code.')); }
     return { ok: true, sent: r.sent };
   }, { rl: ['auth', 8] });
-  pub('POST', '/api/auth/email/verify', async ({ body }) => {
+  pub('POST', '/api/auth/email/verify', async ({ body, user }) => {
     let v;
     try { v = ctx.emailOtp.verify(body.email, body.code); } catch (e) { throw new HttpError(400, 'bad_code', String(e.message || 'That code did not work.')); }
+    if (body.link) {
+      if (!user) throw new HttpError(401, 'sign_in_required', 'Sign in first.');
+      let l;
+      try { l = loginWithIdentity(ctx, { kind: 'email', providerId: v.email, label: v.email, linkToUserId: user.id }); } catch (e) {
+        if (e && e.code === 'identity_taken') throw new HttpError(409, 'identity_taken', 'That email is already linked to another DOVI account.');
+        throw e;
+      }
+      audit(ctx.db, { actor: 'user:' + user.id, action: 'auth.email.link' });
+      return { ok: true, linked: true, email: v.email, label: l.label };
+    }
     const l = loginWithIdentity(ctx, { kind: 'email', providerId: v.email, label: v.email });
     audit(ctx.db, { actor: 'user:' + l.user.id, action: 'auth.email' });
     return { ok: true, email: v.email, __cookie: cookieFor(ctx.sessions.mint(l.identity), { secure }) };
-  }, { rl: ['auth', 12] });
+  }, { rl: ['auth', 12], soft: true });
   pub('POST', '/api/auth/google', async ({ body }) => {
     const clientId = ctx.env.GOOGLE_CLIENT_ID;
     if (!clientId) throw new HttpError(400, 'google_not_configured', 'Google sign in is not switched on yet.');
@@ -98,7 +108,12 @@ function createApp(ctx) {
       const l = loginWithIdentity(ctx, { kind: 'x', providerId: r.xId, label: '@' + r.handle, linkToUserId: r.linkUserId });
       if (!r.linkUserId && l.user.display_name == null) ctx.db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run('@' + r.handle, l.user.id);
       audit(ctx.db, { actor: 'user:' + l.user.id, action: 'auth.x' });
-      return { __redirect: r.returnTo || '/app', __cookie: cookieFor(ctx.sessions.mint(l.identity), { secure }) };
+      const back = r.returnTo || '/app';
+      if (r.linkUserId) {
+        const h = back.indexOf('#'); const path = h < 0 ? back : back.slice(0, h); const hash = h < 0 ? '' : back.slice(h);
+        return { __redirect: path + (path.includes('?') ? '&' : '?') + 'linked=x' + hash };
+      }
+      return { __redirect: back, __cookie: cookieFor(ctx.sessions.mint(l.identity), { secure }) };
     } catch (e) {
       if (e instanceof XLoginError || e.code === 'identity_taken') return { __redirect: '/app?login_error=' + encodeURIComponent(e.code || 'x_failed') };
       throw e;

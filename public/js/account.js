@@ -1,7 +1,7 @@
 import { api } from './api.js?v=dev';
 import * as wallet from './wallet.js?v=dev';
 import { esc, usd, fmtDateTime, timeAgo } from './format.js?v=dev';
-import { sheet, copy, toast, errorText, logo } from './ui.js?v=dev';
+import { sheet, copy, toast, errorText, logo, busy } from './ui.js?v=dev';
 import { avatarHtml, wireAvatars, fmtCount } from './people.js?v=dev';
 import { reportSheet } from './more.js?v=dev';
 
@@ -34,7 +34,7 @@ function identityRows(a) {
   const have = new Set(a.ids.map((i) => i.kind));
   const rows = a.ids.map((i) => '<div class="lrow"><span class="lic">' + logo(ICON[i.kind] || 'mail', 'lg') + '</span><div class="lb"><b>' + esc(NAMES[i.kind] || i.kind) + '</b><small>' + esc(i.label) + '</small></div><span class="status done">Linked</span></div>');
   if (!have.has('x')) rows.push('<div class="lrow"><span class="lic">' + logo('x', 'lg') + '</span><div class="lb"><b>X</b><small>Link it so people can pay your @handle</small></div>' + (a.xReady ? '<a class="btn sm mint" id="lx" href="/api/auth/x/start?return=%2Fapp%23account">Link X</a>' : '<span class="status draft">Coming soon</span>') + '</div>');
-  if (!a.ids.some((i) => i.kind === 'email' || i.kind === 'google')) rows.push('<div class="lrow"><span class="lic">' + logo('mail', 'lg') + '</span><div class="lb"><b>Email</b><small>Add an email for recovery and receipts</small></div><span class="status draft">Coming soon</span></div>');
+  if (!a.ids.some((i) => i.kind === 'email' || i.kind === 'google')) rows.push('<div class="lrow"><span class="lic">' + logo('mail', 'lg') + '</span><div class="lb"><b>Email</b><small>Add an email for recovery and receipts</small></div><button class="btn sm mint" id="le" type="button">Link email</button></div>');
   rows.push('<div class="lrow dim"><span class="lic">' + logo('telegram', 'lg') + '</span><div class="lb"><b>Telegram</b><small>Pay and get paid from a chat</small></div><span class="status draft">Later</span></div>');
   return rows.join('');
 }
@@ -56,6 +56,33 @@ function walletCard(a, session) {
   return '<div class="card wal"><div class="lrow"><span class="lic">' + logo('base', 'lg') + '</span><div class="lb"><b>Your wallet on ' + esc(a.net) + '</b><small class="mono">' + esc(addr.slice(0, 10) + '…' + addr.slice(-8)) + '</small></div><button class="btn sm ghost" id="cw" type="button">Copy</button></div>' + (a.explorer ? '<a class="note" target="_blank" rel="noopener" href="' + esc(a.explorer + addr) + '">View on the block explorer</a>' : '') + '</div>';
 }
 
+function linkEmailSheet(onDone) {
+  const s = sheet('<h2>Link your email</h2><p class="hint">Add an email so you can sign in either way and get receipts. We send a 6 digit code to confirm it is yours.</p><form id="ef" novalidate><label class="field" for="em">Email</label><input class="input" id="em" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required><button class="btn block mint" type="submit" style="margin-top:12px">Send me a code</button></form><div id="msg" class="err" role="alert" hidden></div>', { label: 'Link your email' });
+  const msg = s.el.querySelector('#msg'); const ef = s.el.querySelector('#ef');
+  const fail = (e) => { msg.hidden = false; msg.textContent = errorText(e); };
+  ef.addEventListener('submit', async (ev) => {
+    ev.preventDefault(); msg.hidden = true;
+    const email = s.el.querySelector('#em').value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(new Error('Enter a valid email address.'));
+    try {
+      await busy(ef.querySelector('button'), () => api('/api/auth/email/start', { method: 'POST', body: { email } }));
+      ef.outerHTML = '<form id="cf" novalidate><p class="hint">We sent a 6 digit code to <b>' + esc(email) + '</b>.</p><label class="field" for="cd">Code</label><input class="input" id="cd" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"><button class="btn block mint" type="submit" style="margin-top:12px">Link email</button></form>';
+      const cf = s.el.querySelector('#cf'); cf.querySelector('#cd').focus();
+      cf.addEventListener('submit', async (e2) => {
+        e2.preventDefault(); msg.hidden = true;
+        try {
+          await busy(cf.querySelector('button'), () => api('/api/auth/email/verify', { method: 'POST', body: { email, code: cf.querySelector('#cd').value.trim(), link: true } }));
+          s.close(); toast({ title: 'Email linked', body: email, ms: 4000 }); onDone();
+        } catch (e3) { fail(e3); }
+      });
+    } catch (e) { fail(e); }
+  });
+}
+
+function wireLinks(el, onDone) {
+  const le = el.querySelector('#le'); if (le) le.addEventListener('click', () => linkEmailSheet(onDone));
+}
+
 async function signOutNow() { await wallet.signOut(); location.href = '/'; }
 
 export async function openAccountSheet(session, { go }) {
@@ -69,6 +96,7 @@ export async function openAccountSheet(session, { go }) {
   s.el.querySelector('#dash').addEventListener('click', () => { s.close(); go('account'); });
   s.el.querySelector('#rep').addEventListener('click', () => { s.close(); reportSheet(); });
   s.el.querySelector('#so').addEventListener('click', signOutNow);
+  wireLinks(s.el, () => { s.close(); openAccountSheet(session, { go }); });
   const cw = s.el.querySelector('#cw'); if (cw) cw.addEventListener('click', async () => { if (await copy(a.address)) toast({ title: 'Address copied', ms: 2000 }); });
 }
 
@@ -83,5 +111,6 @@ export async function renderAccount(root, session, { go }) {
   wireAvatars(root);
   root.querySelector('#rep').addEventListener('click', reportSheet);
   root.querySelector('#so').addEventListener('click', signOutNow);
+  wireLinks(root, () => renderAccount(root, session, { go }));
   const cw = root.querySelector('#cw'); if (cw) cw.addEventListener('click', async () => { if (await copy(a.address)) toast({ title: 'Address copied', ms: 2000 }); });
 }
