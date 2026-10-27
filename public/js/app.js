@@ -32,6 +32,14 @@ function show() {
 
 async function gate() {
   const params = new URLSearchParams(location.search);
+  const pp = params.get('pay');
+  if (pp) {
+    try {
+      const j = JSON.parse(decodeURIComponent(escape(atob(pp.replace(/-/g, '+').replace(/_/g, '/')))));
+      if (j && typeof j.to === 'string' && /^@?[A-Za-z0-9_]{1,15}$/.test(j.to) && /^\d{1,9}(\.\d{1,6})?$/.test(String(j.amount))) sessionStorage.setItem('dovi.pay', JSON.stringify({ to: j.to, amount: String(j.amount), note: String(j.note || '').slice(0, 140), paylink: /^[2-9a-hj-km-np-zA-HJ-NP-Z]{8}$/.test(String(j.paylink || '')) ? j.paylink : null }));
+    } catch { /* ignore a bad link */ }
+    history.replaceState(null, '', location.pathname + location.hash);
+  }
   const le = params.get('login_error');
   if (le) { toast({ title: 'Sign in did not finish', body: le === 'identity_taken' ? 'That X account is already linked to another DOVI account.' : le === 'x_not_configured' ? 'Sign in with X is not switched on yet.' : 'Please try again.', tone: 'bad', icon: '!' }); history.replaceState(null, '', location.pathname + location.hash); }
   if (params.get('linked') === 'x') { toast({ title: 'X linked', body: 'People can now pay your @handle.', ms: 4000 }); history.replaceState(null, '', location.pathname + location.hash); }

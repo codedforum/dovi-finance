@@ -50,8 +50,10 @@ async function main() {
     const amount = fixed ? (Number(fixed) / 1e6).toString() : am.value.trim();
     if (!validAmount(amount)) { msg.hidden = false; msg.textContent = 'Enter an amount like 5 or 5.50.'; return; }
     const note = $('#nt').value.trim();
-    try { sessionStorage.setItem('dovi.pay', JSON.stringify({ to: handle, amount, note, paylink: byCode ? byCode[1] : null })); } catch { /* storage blocked */ }
-    location.href = '/app#send';
+    const payload = JSON.stringify({ to: handle, amount, note, paylink: byCode ? byCode[1] : null });
+    const app = ((document.querySelector('meta[name="dovi-app"]') || {}).content || '').replace(/\/+$/, '');
+    const b64 = btoa(unescape(encodeURIComponent(payload))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    location.href = (app || '') + '/app?pay=' + b64 + '#send';
   });
 }
 

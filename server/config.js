@@ -47,6 +47,8 @@ function loadConfig(env = process.env) {
     },
     attester: { mode: env.DOVI_ATTESTER_MODE || 'local', keyEnv: 'DOVI_ATTESTER_KEY' },
     admins: String(env.DOVI_ADMINS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
+    payBaseUrl: (env.DOVI_PAY_URL || env.DOVI_URL || 'http://localhost:3225').replace(/\/+$/, ''),
+    ogImage: env.DOVI_OG_IMAGE || '',
     askDailyFree: Math.max(1, Number(env.DOVI_ASK_DAILY || 20)),
     x: { clientId: env.X_CLIENT_ID || '', clientSecret: env.X_CLIENT_SECRET || '', redirectUri: env.X_REDIRECT_URI || '' },
   };

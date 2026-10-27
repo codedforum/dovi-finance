@@ -64,7 +64,7 @@ function stats(ctx, id) {
 function list(ctx, userId) {
   return ctx.db.prepare('SELECT * FROM paylinks WHERE user_id = ? ORDER BY id DESC').all(userId).map((r) => {
     const s = stats(ctx, r.id);
-    return { code: r.code, title: r.title, amountMicro: r.amount_micro, active: !!r.active, createdAt: r.created_at, payments: s.count, totalMicro: s.totalMicro, url: ctx.cfg.publicUrl + '/p/' + r.code };
+    return { code: r.code, title: r.title, amountMicro: r.amount_micro, active: !!r.active, createdAt: r.created_at, payments: s.count, totalMicro: s.totalMicro, url: ctx.cfg.payBaseUrl + '/p/' + r.code };
   });
 }
 

@@ -223,7 +223,7 @@ function createApp(ctx) {
     try { profile = (await lookupXHandle(ctx, v.handle.replace(/^@/, ''))).profile || null; } catch { profile = null; }
     return { code: v.code, title: v.title, amountMicro: v.amountMicro, handle: v.handle, profile };
   }, { rl: ['pay', 40] });
-  authed('GET', '/api/paylinks', async ({ user }) => ({ handle: paylinks.xHandleOf(ctx, user.id), payMeUrl: paylinks.xHandleOf(ctx, user.id) ? ctx.cfg.publicUrl + '/pay/' + paylinks.xHandleOf(ctx, user.id).replace(/^@/, '') : null, links: paylinks.list(ctx, user.id) }));
+  authed('GET', '/api/paylinks', async ({ user }) => ({ handle: paylinks.xHandleOf(ctx, user.id), payMeUrl: paylinks.xHandleOf(ctx, user.id) ? ctx.cfg.payBaseUrl + '/pay/' + paylinks.xHandleOf(ctx, user.id).replace(/^@/, '') : null, links: paylinks.list(ctx, user.id) }));
   authed('POST', '/api/paylinks', async ({ user, body }) => {
     const made = paylinks.create(ctx, { userId: user.id, title: body.title, amountMicro: body.amount ? parseUsd(body.amount) : null });
     return { link: paylinks.list(ctx, user.id).find((x) => x.code === made.code) };
@@ -338,6 +338,31 @@ function createApp(ctx) {
   const waitlistOrigins = new Set(String((ctx.env && ctx.env.DOVI_WAITLIST_ORIGINS) || 'https://dovi.finance,https://www.dovi.finance').split(',').map((x) => x.trim()).filter(Boolean));
   const waitlistOriginOk = (req) => waitlistOrigins.has(String(req.headers.origin || ''));
 
+
+  const attr = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  async function servePayPage(req, res, pathname) {
+    let html;
+    try { html = require('node:fs').readFileSync(require('node:path').join(ctx.cfg.publicDir, 'pay.html'), 'utf8'); } catch { return false; }
+    let title = 'Pay on DOVI'; let desc = 'Pay in dollars with just an X handle or an email. They claim with one login. No wallet needed.';
+    try {
+      const code = /^\/p\/(.+)$/.exec(pathname);
+      if (code) {
+        const v = paylinks.publicView(ctx, code[1]);
+        if (v && v.active) { title = v.title + ' | Pay ' + v.handle + ' on DOVI'; desc = (v.amountMicro ? formatUsd(BigInt(v.amountMicro)) + ' to ' : 'Pay ') + v.handle + ' in dollars. Sign in, check the details and approve. No wallet needed.'; }
+      } else {
+        const h = '@' + pathname.split('/')[2].replace(/^@/, '');
+        title = 'Pay ' + h + ' on DOVI'; desc = 'Pay ' + h + ' in dollars with just their X handle. They claim with one login. No wallet needed.';
+      }
+    } catch { /* keep defaults */ }
+    const img = ctx.cfg.ogImage || (ctx.cfg.publicUrl + '/brand/dovi-og-background-20260828.png');
+    const self = ctx.cfg.payBaseUrl + pathname;
+    const meta = '<title>' + attr(title) + '</title><meta name="description" content="' + attr(desc) + '"><meta name="dovi-app" content="' + attr(ctx.cfg.publicUrl) + '"><meta property="og:url" content="' + attr(self) + '"><meta property="og:type" content="website"><meta property="og:site_name" content="DOVI"><meta property="og:title" content="' + attr(title) + '"><meta property="og:description" content="' + attr(desc) + '"><meta property="og:image" content="' + attr(img) + '"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="' + attr(title) + '"><meta name="twitter:description" content="' + attr(desc) + '"><meta name="twitter:image" content="' + attr(img) + '">';
+    html = html.replace(/<title>[\s\S]*?<\/title>/, meta);
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', ...secHeaders() });
+    if (req.method === 'HEAD') { res.end(); return true; }
+    res.end(html); return true;
+  }
+
   async function handler(req, res) {
     const url = new URL(req.url, 'http://localhost');
     const pathname = url.pathname;
@@ -370,7 +395,7 @@ function createApp(ctx) {
         return json(res, 200, out, h);
       }
       const payPage = /^\/(?:pay\/@?[A-Za-z0-9_]{1,15}|p\/[2-9a-hj-km-np-zA-HJ-NP-Z]{8})$/.test(pathname);
-      if (payPage && (req.method === 'GET' || req.method === 'HEAD')) { if (serveStatic(ctx.cfg.publicDir, '/pay.html', req, res)) return; }
+      if (payPage && (req.method === 'GET' || req.method === 'HEAD')) { if (await servePayPage(req, res, pathname)) return; }
       if (pathname === '/robots.txt' && ctx.cfg.base.testnet) { res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-cache' }); return res.end('User-agent: *\nDisallow: /\n'); }
       const claimPage = /^\/(?:claim\/0x[0-9a-f]{64}|c\/[2-9a-hj-km-np-zA-HJ-NP-Z]{8})$/.exec(pathname);
       if (claimPage && (req.method === 'GET' || req.method === 'HEAD')) { if (serveStatic(ctx.cfg.publicDir, '/claim.html', req, res)) return; }

@@ -441,3 +441,15 @@ test('pay-me page routes serve the pay page, and the test network says noindex',
   assert.match(await (await fetch(s.base + '/robots.txt')).text(), /Disallow: \//);
   await s.close();
 });
+
+test('pay pages carry link preview tags on the public domain and hand the payment to the app by URL', async () => {
+  const s = await boot();
+  s.ctx.cfg.payBaseUrl = 'https://dovi.finance'; s.ctx.cfg.ogImage = 'https://dovi.finance/assets/og.jpg';
+  const html = await (await fetch(s.base + '/pay/bob')).text();
+  assert.match(html, /<title>Pay @bob on DOVI<\/title>/); assert.match(html, /property="og:url" content="https:\/\/dovi\.finance\/pay\/bob"/);
+  assert.match(html, /property="og:image" content="https:\/\/dovi\.finance\/assets\/og\.jpg"/); assert.match(html, /name="twitter:card" content="summary_large_image"/);
+  assert.match(html, /name="dovi-app" content="http/);
+  assert.equal((html.match(/<title>/g) || []).length, 1);
+  const evil = await (await fetch(s.base + '/pay/%3Cscript%3E')).status; assert.equal(evil, 404);
+  await s.close();
+});
