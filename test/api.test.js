@@ -391,3 +391,53 @@ test('Ask: a free daily message limit is counted per user, answers carry the usa
   assert.equal(other.usage.remaining, 2);
   await s.close();
 });
+
+test('payment links: need a linked X, are public by code, enforce a fixed amount, count funded payments, and can be turned off', async () => {
+  const s = await boot();
+  const bob = 'x:555';
+  userFromSession(s.ctx, bob);
+  s.ctx.db.prepare("UPDATE identities SET label = '@bob' WHERE kind = 'x' AND provider_id = '555'").run();
+  userFromSession(s.ctx, 'email:alice@mail.com');
+  const mk = (identity, body) => s.call('POST', '/api/paylinks', { identity, body });
+  { const r0 = await mk('email:carol@mail.com', { title: 'Logo work' }); const t0 = await r0.text(); assert.equal(r0.status, 400, 'BODY ' + t0); }
+  assert.equal((await mk(bob, { title: 'x' })).status, 400);
+  assert.equal((await mk(bob, { title: 'Logo work', amount: '99999999' })).status, 400);
+  const fr = await mk(bob, { title: 'Logo work', amount: '5' }); const fj = await fr.json(); assert.equal(fr.status, 200, 'BODY ' + JSON.stringify(fj)); const fixed = fj.link;
+  const open = (await (await mk(bob, { title: 'Tip jar' })).json()).link;
+  assert.match(fixed.url, /\/p\/[2-9a-hj-km-np-zA-HJ-NP-Z]{8}$/); assert.equal(fixed.amountMicro, '5000000'); assert.equal(open.amountMicro, null);
+  const pub = await (await fetch(s.base + '/api/paylinks/' + fixed.code)).json();
+  assert.equal(pub.handle, '@bob'); assert.equal(pub.title, 'Logo work'); assert.equal(pub.amountMicro, '5000000');
+  assert.ok(!JSON.stringify(pub).includes('mail'));
+  assert.equal((await fetch(s.base + '/api/paylinks/AAAAAAAA')).status, 404);
+  const alice = 'email:alice@mail.com';
+  const wrong = await s.call('POST', '/api/claims/draft', { identity: alice, body: { paylink: fixed.code, to: '@someone', amount: '6', address: ADDR.alice } });
+  assert.equal(wrong.status, 400); assert.equal((await wrong.json()).error, 'amount_fixed');
+  const own = await s.call('POST', '/api/claims/draft', { identity: bob, body: { paylink: fixed.code, amount: '5', address: ADDR.bob || ADDR.alice } });
+  assert.equal(own.status, 400); assert.equal((await own.json()).error, 'own_link');
+  const d = await (await s.call('POST', '/api/claims/draft', { identity: alice, body: { paylink: fixed.code, to: '@ignored', amount: '5', address: ADDR.alice, idempotencyKey: 'pl1' } })).json();
+  assert.ok(d.claimId, JSON.stringify(d));
+  const rec = () => s.ctx.db.prepare("SELECT COUNT(*) n FROM paylink_payments").get().n;
+  assert.equal(Number(rec()), 1);
+  let list = (await (await s.call('GET', '/api/paylinks', { identity: bob })).json());
+  assert.equal(list.handle, '@bob'); assert.match(list.payMeUrl, /\/pay\/bob$/);
+  assert.equal(list.links.find((l) => l.code === fixed.code).payments, 0);
+  s.ctx.db.prepare("UPDATE claims SET status = 'funded' WHERE id = ?").run(d.claimId);
+  list = (await (await s.call('GET', '/api/paylinks', { identity: bob })).json());
+  const row = list.links.find((l) => l.code === fixed.code); assert.equal(row.payments, 1); assert.equal(row.totalMicro, '5000000');
+  assert.equal((await s.call('POST', '/api/paylinks/' + fixed.code + '/active', { identity: alice, body: { active: false } })).status, 404);
+  const off = await (await s.call('POST', '/api/paylinks/' + fixed.code + '/active', { identity: bob, body: { active: false } })).json();
+  assert.equal(off.link.active, false);
+  assert.equal((await fetch(s.base + '/api/paylinks/' + fixed.code)).status, 404);
+  const gone = await s.call('POST', '/api/claims/draft', { identity: alice, body: { paylink: fixed.code, amount: '5', address: ADDR.alice } });
+  assert.equal(gone.status, 404);
+  await s.close();
+});
+
+test('pay-me page routes serve the pay page, and the test network says noindex', async () => {
+  const s = await boot();
+  s.ctx.cfg.base.testnet = true;
+  for (const p of ['/pay/bob', '/pay/@bob', '/p/2bcDEFgh']) { const r = await fetch(s.base + p); assert.equal(r.status, 200, p); assert.match(r.headers.get('x-robots-tag') || '', /noindex/); }
+  assert.equal((await fetch(s.base + '/p/short')).status, 404);
+  assert.match(await (await fetch(s.base + '/robots.txt')).text(), /Disallow: \//);
+  await s.close();
+});

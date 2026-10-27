@@ -5,6 +5,7 @@ import { esc, usd, inTime, fmtDateTime } from './format.js?v=dev';
 import { busy, errorText, $ } from './ui.js?v=dev';
 import { avatarHtml, wireAvatars, recipientCard } from './people.js?v=dev';
 import { particles, countUp } from './fx.js?v=dev';
+import { downloadReceipt } from './receipt.js?v=dev';
 
 const id = (location.pathname.match(/\/claim\/(0x[0-9a-f]{64})/) || location.pathname.match(/\/c\/([2-9a-hj-km-np-zA-HJ-NP-Z]{8})$/) || [])[1];
 let fullId = id;
@@ -63,7 +64,8 @@ async function main() {
       await until(() => { n++; if (n > 1) setStep('claim', 'active', 'Still confirming, check ' + n); return api('/api/claims/' + fullId + '/claimed', { method: 'POST', body: {} }); }, { tries: 40, delay: 2000 });
       setStep('claim', 'done'); setStep('done', 'done');
       await new Promise((r) => setTimeout(r, 650));
-      card('<div class="okmark" aria-hidden="true"><svg viewBox="0 0 52 52" width="64" height="64"><circle cx="26" cy="26" r="24" fill="none" stroke="currentColor" stroke-width="3" class="oc"/><path d="M15 27l8 8 14-16" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" class="op"/></svg></div><h2>You got</h2><div class="amt" id="amt">' + esc(amt) + '</div><p>It is in your new DOVI account. No wallet to install and no seed phrase.</p><a class="btn mint lg" href="/app">Open DOVI</a>', 'claimed', 34);
+      card('<div class="okmark" aria-hidden="true"><svg viewBox="0 0 52 52" width="64" height="64"><circle cx="26" cy="26" r="24" fill="none" stroke="currentColor" stroke-width="3" class="oc"/><path d="M15 27l8 8 14-16" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" class="op"/></svg></div><h2>You got</h2><div class="amt" id="amt">' + esc(amt) + '</div><p>It is in your new DOVI account. No wallet to install and no seed phrase.</p><a class="btn mint lg" href="/app">Open DOVI</a><button class="btn block ghost" id="rcp" type="button" style="margin-top:10px">Download receipt</button>', 'claimed', 34);
+      $('#rcp').addEventListener('click', async (e) => { try { await busy(e.currentTarget, () => downloadReceipt({ amountMicro: c.amountMicro, label: c.from, kind: 'received', when: Date.now(), ref: String(fullId || '').replace(/^0x/, '').slice(0, 8), testnet: /Sepolia|test/i.test((document.getElementById('net') || {}).textContent || '') })); } catch (er) { /* receipt is optional */ } });
       countUp($('#amt'), Number(c.amountMicro), (v) => usd(Math.round(v / 10000) * 10000), 900);
     } catch (e) {
       const act = $('#act');

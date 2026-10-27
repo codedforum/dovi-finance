@@ -6,6 +6,7 @@ const { loginWithIdentity, userFromSession } = require('./auth/login');
 const { startXLogin, finishXLogin, XLoginError } = require('./auth/xlogin');
 const { resolveRecipient, lookupXHandle } = require('./auth/resolve');
 const waitlist = require('./waitlist');
+const paylinks = require('./paylinks');
 const { parseUsd, MoneyError } = require('./money');
 const { IdError, parseAddress } = require('./ids');
 const { ChainNotLive } = require('./chains');
@@ -208,6 +209,27 @@ function createApp(ctx) {
   }, { rl: ['money', 20] });
   pub('GET', '/api/onramp/providers', async () => { try { return { providers: ctx.onramp.providers() }; } catch { return { providers: [] }; } });
 
+
+  /* pay-me and payment links */
+  pub('GET', '/api/pay/handle/:handle', async ({ params }) => {
+    let x;
+    try { x = await lookupXHandle(ctx, String(params.handle).replace(/^@/, '').slice(0, 15)); } catch (e) { throw new HttpError(404, e.code || 'not_found', e.message || 'We could not find that account.'); }
+    return { handle: x.label, profile: x.profile || null };
+  }, { rl: ['pay', 40] });
+  pub('GET', '/api/paylinks/:code', async ({ params }) => {
+    const v = paylinks.publicView(ctx, params.code);
+    if (!v || !v.active) throw new HttpError(404, 'link_off', 'This payment link is not active.');
+    let profile = null;
+    try { profile = (await lookupXHandle(ctx, v.handle.replace(/^@/, ''))).profile || null; } catch { profile = null; }
+    return { code: v.code, title: v.title, amountMicro: v.amountMicro, handle: v.handle, profile };
+  }, { rl: ['pay', 40] });
+  authed('GET', '/api/paylinks', async ({ user }) => ({ handle: paylinks.xHandleOf(ctx, user.id), payMeUrl: paylinks.xHandleOf(ctx, user.id) ? ctx.cfg.publicUrl + '/pay/' + paylinks.xHandleOf(ctx, user.id).replace(/^@/, '') : null, links: paylinks.list(ctx, user.id) }));
+  authed('POST', '/api/paylinks', async ({ user, body }) => {
+    const made = paylinks.create(ctx, { userId: user.id, title: body.title, amountMicro: body.amount ? parseUsd(body.amount) : null });
+    return { link: paylinks.list(ctx, user.id).find((x) => x.code === made.code) };
+  }, { rl: ['money', 20] });
+  authed('POST', '/api/paylinks/:code/active', async ({ user, params, body }) => ({ link: paylinks.setActive(ctx, { userId: user.id, code: params.code, active: !!body.active }) }), { rl: ['money', 30] });
+
   /* claims and sends */
   authed('POST', '/api/claims/resolve', async ({ body }) => {
     const r = await resolveRecipient(ctx, body.to);
@@ -219,8 +241,11 @@ function createApp(ctx) {
   }, { rl: ['money', 40] });
   authed('POST', '/api/claims/draft', async ({ user, body }) => {
     const amount = parseUsd(body.amount);
-    const r = await resolveRecipient(ctx, body.to);
-    return claims.createDraft(ctx, { userId: user.id, senderAddress: body.address, kind: r.kind, providerId: r.providerId, label: r.label, amountMicro: amount, idempotencyKey: body.idempotencyKey ? String(body.idempotencyKey).slice(0, 80) : null, note: body.note });
+    const pl = body.paylink ? paylinks.forPayment(ctx, { code: String(body.paylink), payerId: user.id, amountMicro: amount }) : null;
+    const r = await resolveRecipient(ctx, pl ? pl.to : body.to);
+    const d = claims.createDraft(ctx, { userId: user.id, senderAddress: body.address, kind: r.kind, providerId: r.providerId, label: r.label, amountMicro: amount, idempotencyKey: body.idempotencyKey ? String(body.idempotencyKey).slice(0, 80) : null, note: body.note || (pl ? pl.link.title : undefined) });
+    if (pl && d && d.claimId) paylinks.record(ctx, { paylinkId: pl.link.id, kind: 'claim', ref: d.claimId, amountMicro: amount, payerUserId: user.id });
+    return d;
   }, { rl: ['money', 30] });
   authed('POST', '/api/claims/:id/funded', async ({ user, params, body }) => claims.confirmFunded(ctx, { claimId: params.id, userId: user.id, txHash: body.txHash }), { rl: ['money', 60] });
   pub('GET', '/api/claims/:id', async ({ params }) => {
@@ -234,8 +259,18 @@ function createApp(ctx) {
   authed('POST', '/api/claims/:id/prepare-reclaim', async ({ user, params }) => claims.prepareReclaim(ctx, { claimId: params.id, userId: user.id }), { rl: ['money', 20] });
   authed('POST', '/api/claims/:id/reclaimed', async ({ user, params, body }) => claims.confirmReclaimed(ctx, { claimId: params.id, userId: user.id, txHash: body.txHash }), { rl: ['money', 60] });
   authed('GET', '/api/claims', async ({ user }) => ({ claims: claims.listForSender(ctx, user.id) }));
-  authed('POST', '/api/send/prepare', async ({ user, body }) => send.prepareDirect(ctx, { userId: user.id, senderAddress: body.address, text: body.to, amountMicro: parseUsd(body.amount) }), { rl: ['money', 30] });
-  authed('POST', '/api/send/confirmed', async ({ user, body }) => send.confirmDirect(ctx, { userId: user.id, txHash: body.txHash || null, from: body.address || null, to: parseAddress(body.to), amountMicro: parseUsd(body.amount), label: body.label }), { rl: ['money', 60] });
+  authed('POST', '/api/send/prepare', async ({ user, body }) => {
+    const amount = parseUsd(body.amount);
+    const pl = body.paylink ? paylinks.forPayment(ctx, { code: String(body.paylink), payerId: user.id, amountMicro: amount }) : null;
+    return send.prepareDirect(ctx, { userId: user.id, senderAddress: body.address, text: pl ? pl.to : body.to, amountMicro: amount });
+  }, { rl: ['money', 30] });
+  authed('POST', '/api/send/confirmed', async ({ user, body }) => {
+    const amount = parseUsd(body.amount);
+    const out = await send.confirmDirect(ctx, { userId: user.id, txHash: body.txHash || null, from: body.address || null, to: parseAddress(body.to), amountMicro: amount, label: body.label });
+    const pl = body.paylink ? paylinks.get(ctx, String(body.paylink)) : null;
+    if (pl && pl.userId !== user.id && out && (out.txHash || body.txHash || out.id)) paylinks.record(ctx, { paylinkId: pl.id, kind: 'direct', ref: out.txHash || body.txHash || out.id, amountMicro: amount, payerUserId: user.id });
+    return out;
+  }, { rl: ['money', 60] });
   authed('POST', '/api/batches/draft', async ({ user, body }) => batch.draftBatch(ctx, { userId: user.id, senderAddress: body.address, title: body.title, items: body.items }), { rl: ['money', 10] });
   authed('POST', '/api/batches/:id/funded', async ({ user, params, body }) => batch.confirmBatchFunded(ctx, { batchId: params.id, userId: user.id, txHash: body.txHash }), { rl: ['money', 90] });
   authed('GET', '/api/batches', async ({ user }) => ({ batches: batch.list(ctx, user.id), max: batch.MAX_ITEMS }));
@@ -306,8 +341,9 @@ function createApp(ctx) {
   async function handler(req, res) {
     const url = new URL(req.url, 'http://localhost');
     const pathname = url.pathname;
+    if (ctx.cfg.base.testnet) res.setHeader('x-robots-tag', 'noindex, nofollow');
     const fail = (e) => {
-      const known = e instanceof HttpError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof xpay.XPayError || e instanceof waitlist.WaitlistError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
+      const known = e instanceof HttpError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof xpay.XPayError || e instanceof waitlist.WaitlistError || e instanceof paylinks.PaylinkError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
       const status = e instanceof ChainNotLive ? 503 : (e.status || (known ? 400 : 500));
       if (!known) console.error('[dovi] unhandled', e && e.stack || e);
       const code = e instanceof ChainNotLive ? 'chain_not_live' : (e.code || 'server_error');
@@ -333,6 +369,9 @@ function createApp(ctx) {
         if (out && out.__cookie) { h['set-cookie'] = out.__cookie; delete out.__cookie; }
         return json(res, 200, out, h);
       }
+      const payPage = /^\/(?:pay\/@?[A-Za-z0-9_]{1,15}|p\/[2-9a-hj-km-np-zA-HJ-NP-Z]{8})$/.test(pathname);
+      if (payPage && (req.method === 'GET' || req.method === 'HEAD')) { if (serveStatic(ctx.cfg.publicDir, '/pay.html', req, res)) return; }
+      if (pathname === '/robots.txt' && ctx.cfg.base.testnet) { res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-cache' }); return res.end('User-agent: *\nDisallow: /\n'); }
       const claimPage = /^\/(?:claim\/0x[0-9a-f]{64}|c\/[2-9a-hj-km-np-zA-HJ-NP-Z]{8})$/.exec(pathname);
       if (claimPage && (req.method === 'GET' || req.method === 'HEAD')) { if (serveStatic(ctx.cfg.publicDir, '/claim.html', req, res)) return; }
       if ((req.method === 'GET' || req.method === 'HEAD') && serveStatic(ctx.cfg.publicDir, pathname, req, res, PAGES)) return;

@@ -18,6 +18,7 @@ export async function renderHome(root, session, { go }) {
     '<button class="tile t-mint" data-a="batch" type="button"><span class="ti2" aria-hidden="true">⇶</span><b>Pay many people</b><small>Giveaways and payouts, one list.</small></button>',
     '<button class="tile t-gold" data-a="autopay" type="button"><span class="ti2" aria-hidden="true">@</span><b>Pay from X</b><small>Tweet a payment, DOVI sends it.</small></button>',
     '<button class="tile t-lilac" data-a="withdraw" type="button"><span class="ti2" aria-hidden="true">⇥</span><b>Withdraw</b><small>To your Base wallet or, soon, cash.</small></button>',
+    '<button class="tile t-mint" data-a="links" type="button"><span class="ti2" aria-hidden="true">&#8734;</span><b>Payment links</b><small>Your pay-me link and reusable links.</small></button>',
     '<button class="tile t-blue" data-a="receive" type="button"><span class="ti2" aria-hidden="true">↓</span><b>Receive</b><small>Your handle and address.</small></button>',
     '<button class="tile t-lilac" data-a="activity" type="button"><span class="ti2" aria-hidden="true">≡</span><b>Activity</b><small>Receipts, claims and returns.</small></button>',
     '<button class="tile t-blue" data-a="agent" type="button"><span class="ti2" aria-hidden="true">✦</span><b>Ask the agent</b><small>Plain words in, exact preview out.</small></button>',
@@ -47,6 +48,7 @@ export async function renderHome(root, session, { go }) {
     if (k === 'send') return go('send');
     if (k === 'batch') return go('batch');
     if (k === 'autopay') return go('autopay');
+    if (k === 'links') return go('links');
     if (k === 'withdraw') return go('withdraw');
     if (k === 'activity') return go('activity');
     if (k === 'agent') return go('agent');

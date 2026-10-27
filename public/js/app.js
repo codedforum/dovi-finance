@@ -5,6 +5,7 @@ import { renderHome } from './home.js?v=dev';
 import { renderSend } from './send.js?v=dev';
 import { renderActivity } from './activity.js?v=dev';
 import { renderAgent } from './agent.js?v=dev';
+import { renderLinks } from './links.js?v=dev';
 import { renderBatch } from './batch.js?v=dev';
 import { renderWithdraw } from './withdraw.js?v=dev';
 import { renderAutopay } from './autopay.js?v=dev';
@@ -12,7 +13,7 @@ import { renderAccount, openAccountSheet, loadAccount, setTopAvatar } from './ac
 import { startNotifications, openPanel } from './notify.js?v=dev';
 import { $, $$, toast, errorText } from './ui.js?v=dev';
 
-const SCREENS = { home: renderHome, send: renderSend, activity: renderActivity, agent: renderAgent, account: renderAccount, batch: renderBatch, withdraw: renderWithdraw, autopay: renderAutopay };
+const SCREENS = { home: renderHome, send: renderSend, activity: renderActivity, agent: renderAgent, account: renderAccount, batch: renderBatch, withdraw: renderWithdraw, autopay: renderAutopay, links: renderLinks };
 const session = { address: null, user: null };
 
 function current() { const h = (location.hash || '#home').slice(1); return SCREENS[h] ? h : 'home'; }
@@ -20,6 +21,7 @@ function current() { const h = (location.hash || '#home').slice(1); return SCREE
 function go(name) { if (location.hash !== '#' + name) location.hash = name; else show(); }
 
 function show() {
+  try { if (sessionStorage.getItem('dovi.pay') && current() !== 'send') { location.hash = 'send'; return; } } catch { /* storage blocked */ }
   const name = current();
   $$('.tab').forEach((t) => (t.dataset.t === name ? t.setAttribute('aria-current', 'page') : t.removeAttribute('aria-current')));
   const view = $('#view'); view.innerHTML = ''; view.dataset.screen = name;

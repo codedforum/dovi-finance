@@ -487,3 +487,43 @@ button.item:hover{border-color:rgba(12,111,69,.4)}
 .ask-send:hover{transform:scale(1.06)}
 .ask-send svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 @media(prefers-reduced-motion:reduce){.typing i,.msg{animation:none!important}}
+
+/* Pay links, pay page, amount chips */
+.amount-chips,.pay-chips{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 10px}
+.amount-chips .chip,.pay-chips .chip{min-height:38px;padding:0 16px;font-weight:800;background:var(--white);border:1px solid var(--line);border-radius:999px;cursor:pointer;transition:transform .15s,border-color .15s,background .15s}
+.amount-chips .chip:hover,.pay-chips .chip:hover{border-color:var(--green-d);transform:translateY(-1px)}
+.amount-chips .chip[aria-pressed=true],.pay-chips .chip[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.payshell{max-width:520px}
+.paycard{padding:24px;display:flex;flex-direction:column;gap:6px}
+.pay-head{display:flex;align-items:center;gap:14px;margin-bottom:12px}
+.pay-who{min-width:0}.pay-n{font-family:var(--serif);font-weight:600;font-size:26px;letter-spacing:-.02em;line-height:1.05}
+.pay-h{color:var(--muted);font-weight:700;margin:2px 0 6px}
+.pay-title{background:linear-gradient(135deg,#0c1c16,#12241c);color:var(--paper);border-radius:18px;padding:14px 16px;margin:4px 0 10px}
+.pay-title small,.pay-fixed small{display:block;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#9db0a6;font-weight:700}
+.pay-title b{display:block;font-size:19px;margin-top:2px}
+.pay-fixed{background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:14px 16px;margin:2px 0 6px}
+.pay-fixed small{color:var(--muted)}.pay-fixed b{display:block;font-family:var(--serif);font-size:40px;letter-spacing:-.03em;line-height:1.1}
+.pay-own{display:flex;flex-direction:column;gap:10px}.pay-own p{margin:0;color:var(--muted)}
+.pay-gone{text-align:center;padding:12px 4px}.pay-gone span{width:52px;height:52px;border-radius:16px;background:rgba(222,213,255,.7);color:#4a3a9a;display:grid;place-items:center;margin:0 auto 10px;font-weight:900;font-size:24px}
+.pay-gone h2{font-family:var(--serif);font-weight:600;margin:0 0 6px}.pay-gone p{color:var(--muted);margin:0 0 14px}
+.lk-hero{background:linear-gradient(135deg,#0c1c16,#12241c 60%,#0f2a1d);color:var(--paper);border-radius:26px;padding:20px;position:relative;overflow:hidden;margin-bottom:14px}
+.lk-hero:after{content:"";position:absolute;right:-50px;top:-70px;width:200px;height:200px;border-radius:50%;background:radial-gradient(circle,rgba(36,228,125,.3),transparent 65%);pointer-events:none}
+.lk-hero>*{position:relative;z-index:1}
+.lk-h-top{display:flex;gap:12px;align-items:flex-start;margin-bottom:14px}
+.lk-h-top b{font-family:var(--serif);font-size:22px;font-weight:600;letter-spacing:-.01em}
+.lk-h-top p{margin:4px 0 0;color:#9db0a6;font-size:14px;line-height:1.45}
+.lk-ic{flex:none;width:42px;height:42px;border-radius:13px;background:var(--green);color:var(--ink);display:grid;place-items:center}
+.lk-ic svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.lk-url{display:flex;gap:8px;align-items:center;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:6px 6px 6px 14px;word-break:break-all;font-size:13.5px}
+.lk-url span{flex:1}
+.lk-acts{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.lk-acts .btn.ghost{color:var(--paper);border-color:rgba(255,255,255,.25);background:transparent}
+.lk-acts svg{width:14px;height:14px;vertical-align:-2px}
+.lk-form{margin-bottom:12px}
+.lk-list{display:grid;gap:10px}
+.lk-row{display:flex;gap:12px;align-items:center;justify-content:space-between;background:var(--white);border:1px solid var(--line);border-radius:18px;padding:14px;box-shadow:0 6px 22px rgba(7,19,15,.05)}
+.lk-row.off{opacity:.55}
+.lk-mid{min-width:0;display:flex;flex-direction:column;gap:2px}.lk-mid b{font-size:16px}.lk-mid small{color:var(--muted);font-size:13px}
+.lk-u{font-size:12px;color:var(--green-d);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
+.lk-btns{display:flex;flex-direction:column;gap:6px;flex:none}
+@media(max-width:420px){.lk-row{flex-direction:column;align-items:stretch}.lk-btns{flex-direction:row}.lk-btns .btn{flex:1}}

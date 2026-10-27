@@ -43,6 +43,7 @@ http.createServer(async (req, res) => {
     const { identity, label } = await readBody(req);
     const user = userFromSession(ctx, identity, { label });
     if (label) ctx.db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(label, user.id);
+    if (label && /^x:/.test(identity)) ctx.db.prepare("UPDATE identities SET label = ? WHERE user_id = ? AND kind = 'x'").run(label, user.id);
     res.writeHead(200, { 'content-type': 'application/json', 'set-cookie': cookieFor(ctx.sessions.mint(identity), { secure: false }) });
     return res.end(JSON.stringify({ ok: true, userId: user.id }));
   }

@@ -4,18 +4,19 @@ import { esc, usd, validAmount } from './format.js?v=dev';
 import { busy, copy, errorText, toast, sheet } from './ui.js?v=dev';
 import { recipientCard, wireAvatars, avatarHtml } from './people.js?v=dev';
 import { particles } from './fx.js?v=dev';
+import { downloadReceipt } from './receipt.js?v=dev';
 
 export function microToDecimal(micro) {
   const m = BigInt(micro); const w = m / 1000000n; const f = String(m % 1000000n).padStart(6, '0').replace(/0+$/, '');
   return f ? w + '.' + f : String(w);
 }
 
-export async function review({ to, amount, note }, session) {
+export async function review({ to, amount, note, paylink }, session) {
   const address = session.address;
-  const prep = await api('/api/send/prepare', { method: 'POST', body: { to, amount, address } });
-  if (prep.mode === 'direct') return { mode: 'direct', prep, to, amount };
-  const draft = await api('/api/claims/draft', { method: 'POST', body: { to, amount, note, address, idempotencyKey: idem() } });
-  return { mode: 'claim', draft, to, amount };
+  const prep = await api('/api/send/prepare', { method: 'POST', body: { to, amount, address, paylink } });
+  if (prep.mode === 'direct') return { mode: 'direct', prep, to, amount, paylink };
+  const draft = await api('/api/claims/draft', { method: 'POST', body: { to, amount, note, address, paylink, idempotencyKey: idem() } });
+  return { mode: 'claim', draft, to, amount, paylink };
 }
 
 export async function approve(r, session, onStep = () => {}) {
@@ -26,7 +27,7 @@ export async function approve(r, session, onStep = () => {}) {
     onStep('send', 'done');
     let n = 0;
     onStep('confirm', 'active', 'Waiting for the network');
-    await until(() => { n++; if (n > 1) onStep('confirm', 'active', 'Still confirming, check ' + n); return api('/api/send/confirmed', { method: 'POST', body: { address: session.address, to: r.prep.to, amount: microToDecimal(r.prep.amountMicro), label: r.prep.target.label } }); }, { tries: 40, delay: 2000 });
+    await until(() => { n++; if (n > 1) onStep('confirm', 'active', 'Still confirming, check ' + n); return api('/api/send/confirmed', { method: 'POST', body: { address: session.address, to: r.prep.to, amount: microToDecimal(r.prep.amountMicro), label: r.prep.target.label, paylink: r.paylink } }); }, { tries: 40, delay: 2000 });
     onStep('confirm', 'done'); onStep('done', 'done');
     return { mode: 'direct', label: r.prep.target.label, amountMicro: r.prep.amountMicro };
   }
@@ -62,12 +63,12 @@ function amountBig(amountMicro) {
   return '<div class="rv-amt" aria-label="' + esc(t) + '"><span class="cur">$</span><span class="w">' + esc(w) + '</span><span class="f">.' + esc(f || '00') + '</span></div>';
 }
 
-async function openReview({ to, amount, note }, session, root, onDone, redraw) {
+async function openReview({ to, amount, note, paylink }, session, root, onDone, redraw) {
   const net = await api('/api/public/cdp-config').then((c) => (c.testnet ? 'Base Sepolia' : 'Base')).catch(() => 'Base');
   const s = sheet('<div class="rv"><h2>Review payment</h2><div class="rcard"><span class="pfp lg"><span class="ph skeleton"></span></span><div class="rc-b"><div class="skeleton" style="height:18px;width:60%"></div><div class="skeleton" style="height:14px;width:40%;margin-top:8px"></div></div></div><div class="skeleton" style="height:70px;margin-top:16px"></div></div>', { label: 'Review payment', cls: 'rvback' });
   let r; let prof;
   try {
-    [r, prof] = await Promise.all([review({ to, amount, note }, session), api('/api/recipient/preview', { method: 'POST', body: { to } }).catch(() => null)]);
+    [r, prof] = await Promise.all([review({ to, amount, note, paylink }, session), api('/api/recipient/preview', { method: 'POST', body: { to } }).catch(() => null)]);
   } catch (e) { s.set('<div class="rv"><h2>We could not prepare that</h2><p class="err" role="alert">' + esc(errorText(e)) + '</p><button class="btn block" id="cl" type="button" style="margin-top:14px">Close</button></div>'); s.el.querySelector('#cl').addEventListener('click', s.close); return; }
   const label = r.mode === 'direct' ? r.prep.target.label : r.draft.to;
   const person = { profile: prof && prof.profile, label, hasAccount: r.mode === 'direct' || !!(prof && prof.hasAccount) };
@@ -106,7 +107,8 @@ async function openReview({ to, amount, note }, session, root, onDone, redraw) {
   }
   function success(res) {
     const text = 'I sent you ' + usd(res.amountMicro) + ' on DOVI. Claim it with one login: ' + res.link;
-    s.set('<div class="rv ok"><div class="burst" id="bu" aria-hidden="true"></div><div class="okmark" aria-hidden="true"><svg viewBox="0 0 52 52" width="64" height="64"><circle cx="26" cy="26" r="24" fill="none" stroke="currentColor" stroke-width="3" class="oc"/><path d="M15 27l8 8 14-16" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" class="op"/></svg></div>' + (res.mode === 'direct' ? '<h2>Sent</h2><p class="rv-sub">' + esc(usd(res.amountMicro)) + ' is on its way to ' + esc(res.label) + '.</p>' : '<h2>Ready to claim</h2><p class="rv-sub">' + esc(usd(res.amountMicro)) + ' is waiting for ' + esc(res.label) + '. Send them this link.</p><div class="linkbox"><span id="lk">' + esc(res.link) + '</span><button class="btn sm" id="cp" type="button">Copy</button></div><div class="rv-actions"><a class="btn block mint" target="_blank" rel="noopener" href="https://twitter.com/intent/tweet?text=' + encodeURIComponent(text) + '">Share on X</a><button class="btn block ghost" id="cm" type="button">Copy message</button></div><p class="note">If they do not claim it in time, you can take it back from Activity. No fee is charged then.</p>') + '<button class="btn block ghost" id="done" type="button" style="margin-top:10px">Done</button></div>');
+    s.set('<div class="rv ok"><div class="burst" id="bu" aria-hidden="true"></div><div class="okmark" aria-hidden="true"><svg viewBox="0 0 52 52" width="64" height="64"><circle cx="26" cy="26" r="24" fill="none" stroke="currentColor" stroke-width="3" class="oc"/><path d="M15 27l8 8 14-16" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" class="op"/></svg></div>' + (res.mode === 'direct' ? '<h2>Sent</h2><p class="rv-sub">' + esc(usd(res.amountMicro)) + ' is on its way to ' + esc(res.label) + '.</p>' : '<h2>Ready to claim</h2><p class="rv-sub">' + esc(usd(res.amountMicro)) + ' is waiting for ' + esc(res.label) + '. Send them this link.</p><div class="linkbox"><span id="lk">' + esc(res.link) + '</span><button class="btn sm" id="cp" type="button">Copy</button></div><div class="rv-actions"><a class="btn block mint" target="_blank" rel="noopener" href="https://twitter.com/intent/tweet?text=' + encodeURIComponent(text) + '">Share on X</a><button class="btn block ghost" id="cm" type="button">Copy message</button></div><p class="note">If they do not claim it in time, you can take it back from Activity. No fee is charged then.</p>') + '<button class="btn block ghost" id="rcp" type="button" style="margin-top:10px">Download receipt</button><button class="btn block ghost" id="done" type="button" style="margin-top:10px">Done</button></div>');
+    const rcp = s.el.querySelector('#rcp'); if (rcp) rcp.addEventListener('click', async (e) => { try { await busy(e.currentTarget, () => downloadReceipt({ amountMicro: res.amountMicro, label: res.label, kind: 'sent', note, feeMicro: res.mode === 'direct' ? '0' : null, when: Date.now(), ref: res.claimId ? String(res.claimId).slice(2, 10) : '', testnet: net.indexOf('Sepolia') >= 0 })); } catch (er) { toast({ title: 'Could not make the receipt', body: errorText(er), tone: 'bad', icon: '!' }); } });
     particles(s.el.querySelector('#bu'), 22);
     const cp = s.el.querySelector('#cp'); if (cp) cp.addEventListener('click', async () => { if (await copy(res.link)) toast({ title: 'Link copied', ms: 2000 }); });
     const cm = s.el.querySelector('#cm'); if (cm) cm.addEventListener('click', async () => { if (await copy(text)) toast({ title: 'Message copied', ms: 2000 }); });
@@ -118,7 +120,7 @@ async function openReview({ to, amount, note }, session, root, onDone, redraw) {
 }
 
 export function renderSend(root, session, { onDone } = {}) {
-  root.innerHTML = '<h2 class="sec">Send dollars</h2><form class="card sendform" id="sf" novalidate><label class="field" for="to" style="margin-top:0">To</label><input class="input" id="to" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@handle or email"><div id="rp" class="rp" aria-live="polite"></div><p class="hint">They do not need a wallet. They sign in and claim it.</p><label class="field" for="am">Amount in USD</label><div class="amount-wrap"><span class="cur" aria-hidden="true">$</span><input class="input" id="am" inputmode="decimal" autocomplete="off" placeholder="5.00"></div><label class="field" for="nt">Note (optional)</label><input class="input" id="nt" maxlength="140" placeholder="For lunch"><div id="msg" class="err" role="alert" hidden></div><button class="btn block mint" type="submit" style="margin-top:16px">Review</button></form>';
+  root.innerHTML = '<h2 class="sec">Send dollars</h2><form class="card sendform" id="sf" novalidate><label class="field" for="to" style="margin-top:0">To</label><input class="input" id="to" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@handle or email"><div id="rp" class="rp" aria-live="polite"></div><p class="hint">They do not need a wallet. They sign in and claim it.</p><label class="field" for="am">Amount in USD</label><div class="amount-chips" id="chips">' + ['1', '5', '10', '20'].map((c) => '<button type="button" class="chip pc" data-v="' + c + '">$' + c + '</button>').join('') + '</div><div class="amount-wrap"><span class="cur" aria-hidden="true">$</span><input class="input" id="am" inputmode="decimal" autocomplete="off" placeholder="5.00"></div><label class="field" for="nt">Note (optional)</label><input class="input" id="nt" maxlength="140" placeholder="For lunch"><div id="msg" class="err" role="alert" hidden></div><button class="btn block mint" type="submit" style="margin-top:16px">Review</button></form>';
   const form = root.querySelector('#sf'); const msg = root.querySelector('#msg'); const rp = root.querySelector('#rp'); const toEl = form.querySelector('#to');
   const fail = (e) => { msg.hidden = false; msg.textContent = errorText(e); };
   let seq = 0; let timer = null;
@@ -132,11 +134,20 @@ export function renderSend(root, session, { onDone } = {}) {
       catch (e) { if (my !== seq) return; rp.innerHTML = '<p class="hint" style="color:var(--red)">' + esc(errorText(e)) + '</p>'; }
     }, 650);
   });
+  let paylink = null;
+  form.querySelectorAll('.pc').forEach((b) => b.addEventListener('click', () => { form.querySelector('#am').value = b.dataset.v; form.querySelectorAll('.pc').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); }));
   form.addEventListener('submit', (ev) => {
     ev.preventDefault(); msg.hidden = true;
     const to = toEl.value.trim(); const amount = form.querySelector('#am').value.trim(); const note = form.querySelector('#nt').value.trim();
     if (!to) return fail(new Error('Enter an X handle or an email.'));
     if (!validAmount(amount)) return fail(new Error('Enter an amount like 5 or 5.50.'));
-    openReview({ to, amount, note }, session, root, onDone, () => { form.reset(); rp.innerHTML = ''; });
+    openReview({ to, amount, note, paylink }, session, root, onDone, () => { form.reset(); rp.innerHTML = ''; paylink = null; });
   });
+  let pre = null;
+  try { pre = JSON.parse(sessionStorage.getItem('dovi.pay') || 'null'); sessionStorage.removeItem('dovi.pay'); } catch { pre = null; }
+  if (pre && pre.to && validAmount(pre.amount)) {
+    toEl.value = pre.to; form.querySelector('#am').value = pre.amount; form.querySelector('#nt').value = pre.note || ''; paylink = pre.paylink || null;
+    toEl.dispatchEvent(new Event('input'));
+    setTimeout(() => form.requestSubmit(), 50);
+  }
 }
