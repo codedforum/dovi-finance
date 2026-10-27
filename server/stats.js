@@ -13,7 +13,7 @@ function compute(ctx) {
   return {
     network: ctx.cfg.base.testnet ? 'Base Sepolia' : 'Base', testnet: !!ctx.cfg.base.testnet,
     payments: { sent: Number(sent.n), totalMicro: String(sent.s), claimed: Number(claimed.n), returned: Number(returned.n), waiting: Number(waiting.n) },
-    claimRatePct: settled ? Math.round((Number(claimed.n) / settled) * 100) : null,
+    claimRatePct: settled >= 3 ? Math.round((Number(claimed.n) / settled) * 100) : null,
     handlesPaid: Number(claimed.handles),
     avgClaimSeconds: claimed.avgsec == null ? null : Math.round(Number(claimed.avgsec)),
     accounts: Number(users.n), waitlist: Number(waitlist.n),

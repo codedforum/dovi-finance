@@ -16,7 +16,7 @@ async function main() {
     + tile('Total sent', usd(d.payments.totalMicro), 'Sum of those payments, USDC', 't-blue')
     + tile('Claimed', String(p.claimed), 'Payments a recipient claimed', 't-gold')
     + tile('Taken back', String(p.returned), 'Returned to the sender, no fee', 't-lilac')
-    + tile('Claim rate', d.claimRatePct == null ? 'No data yet' : d.claimRatePct + '%', 'Claimed out of claimed plus taken back', 't-mint')
+    + tile('Claim rate', d.claimRatePct == null ? 'Too few yet' : d.claimRatePct + '%', 'Claimed out of claimed plus taken back, shown from 3 payments', 't-mint')
     + tile('Handles paid', String(d.handlesPaid), 'Different people who claimed', 't-blue')
     + tile('Time to claim', dur(d.avgClaimSeconds), 'Average from sent to claimed', 't-gold')
     + tile('Waiting now', String(p.waiting), 'Not claimed yet', 't-lilac')
