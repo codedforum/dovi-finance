@@ -48,15 +48,16 @@ function create(ctx, { userId, name, perPaymentMicro, perDayMicro, days }) {
   if (pd < pp) throw new AgentKeyError('bad_limits', 'The daily limit cannot be lower than the per payment limit.');
   if (pd > BigInt(ap.per_day_micro)) throw new AgentKeyError('above_autopay', 'That is above your Pay from X limit of ' + formatUsd(BigInt(ap.per_day_micro)) + ' per day.');
   if (pp > c.perClaimCapMicro || pd > c.perUserDayCapMicro) throw new AgentKeyError('above_cap', 'That is above the beta limits.');
-  const d = Number(days);
-  if (!Number.isFinite(d) || d < 1 || d > 90) throw new AgentKeyError('bad_expiry', 'Pick a lifetime from 1 to 90 days.');
+  const never = days === 'never' || days === 0;
+  const d = never ? 0 : Number(days);
+  if (!never && (!Number.isFinite(d) || d < 1 || d > 90)) throw new AgentKeyError('bad_expiry', 'Pick a lifetime from 1 to 90 days, or never.');
   if (ctx.db.prepare('SELECT COUNT(*) AS n FROM agent_keys WHERE user_id = ? AND revoked_at IS NULL').get(userId).n >= MAX_KEYS) throw new AgentKeyError('too_many', 'You have ' + MAX_KEYS + ' active keys. Revoke one first.', 409);
   const secret = 'dvk_' + crypto.randomBytes(24).toString('base64url');
   const id = 'ak_' + crypto.randomBytes(6).toString('hex');
   const t = nowMs(ctx);
   ctx.db.prepare('INSERT INTO agent_keys (id, user_id, name, key_hash, prefix, per_payment_micro, per_day_micro, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(id, userId, nm, hashKey(secret), secret.slice(0, 10), pp.toString(), pd.toString(), t + Math.round(d * 86400000), t);
-  audit(ctx.db, { actor: 'user:' + userId, action: 'agentkey.create', subject: id, data: { perPaymentMicro: pp.toString(), perDayMicro: pd.toString(), days: d } });
+    .run(id, userId, nm, hashKey(secret), secret.slice(0, 10), pp.toString(), pd.toString(), never ? null : t + Math.round(d * 86400000), t);
+  audit(ctx.db, { actor: 'user:' + userId, action: 'agentkey.create', subject: id, data: { perPaymentMicro: pp.toString(), perDayMicro: pd.toString(), days: never ? 'never' : d } });
   return { key: secret, ...view(ctx, ctx.db.prepare('SELECT * FROM agent_keys WHERE id = ?').get(id)) };
 }
 

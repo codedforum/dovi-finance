@@ -42,6 +42,17 @@ test('a key is shown once, stored only as a hash, and cannot exceed the owner Pa
   assert.throws(() => mk(w), (e) => e.code === 'autopay_required');
 });
 
+test('a key can be made to never expire and still stops the moment it is revoked', () => {
+  const w = world();
+  const k = mk(w, { days: 'never' });
+  assert.equal(k.expiresAt, null); assert.equal(k.status, 'active');
+  assert.ok(keys.authenticate(w.ctx, k.key));
+  w.ctx.clock && (w.ctx.clock.t += 400 * 86400000);
+  assert.ok(keys.authenticate(w.ctx, k.key));
+  keys.revoke(w.ctx, { userId: w.alice.id, id: k.id });
+  assert.equal(keys.authenticate(w.ctx, k.key), null);
+});
+
 test('authentication rejects unknown, revoked and expired keys', () => {
   const w = world();
   const k = mk(w);
