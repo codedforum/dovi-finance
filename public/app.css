@@ -594,3 +594,5 @@ button.item:hover{border-color:rgba(12,111,69,.4)}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
 .live-h{font-family:var(--serif);font-weight:600;font-size:28px;line-height:1.1;letter-spacing:-.02em;margin:6px 0 14px}
 .livewrap{max-width:620px}
+.ask-dock{position:sticky;bottom:78px;display:flex;flex-direction:column;gap:8px;padding-top:10px;background:linear-gradient(180deg,rgba(243,241,233,0),var(--paper) 34%);z-index:5}
+.ask-dock .ask-form{position:static}

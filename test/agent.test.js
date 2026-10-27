@@ -96,3 +96,13 @@ test('a failed handle lookup is reported, not guessed', async () => {
   const r = await engine.handle(ctx, alice.id, 'send 5 to @ghostly');
   assert.equal(r.ok, false); assert.equal(r.code, 'x_not_found');
 });
+
+test('plain questions, greetings and small typos are understood, but a money move never comes from a loose guess', () => {
+  const { parse } = require('../server/agent/parse');
+  for (const t of ['hello', 'Hi!', 'hey hey', 'help', 'what can you do', 'who are you']) assert.equal(parse(t).kind, 'help', t);
+  for (const t of ['whats my hodlng', 'what is my holdings', 'how much usdc do i have', 'my balnce', 'check my funds', 'wallet']) assert.equal(parse(t).kind, 'balance', t);
+  for (const t of ['histroy', 'recent payments', 'my transactions', 'show activity']) assert.equal(parse(t).kind, 'history', t);
+  for (const t of ['send money', 'send hello', 'pay my balance', 'transfer my funds', 'withdraw my holdings', 'send 5 to', 'balance 5']) { const r = parse(t); assert.ok(r.error || r.kind === 'send' || r.kind === 'request', t + ' ' + JSON.stringify(r)); assert.ok(!['balance', 'history', 'help'].includes(r.kind), t); }
+  assert.equal(parse('swap my balance').error, 'refused');
+  assert.equal(parse('send 5 to @amara').kind, 'send');
+});

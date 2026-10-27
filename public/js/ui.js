@@ -73,3 +73,18 @@ export async function copy(text) {
 export function errorText(e) { return e && e.message ? e.message : 'Something went wrong. Please try again.'; }
 
 export function logo(name, cls = 'lg') { return '<svg class="' + cls + '" width="16" height="16" aria-hidden="true"><use href="/brand/logos.svg#lg-' + name + '"/></svg>'; }
+
+// In-app links (toast actions, notification rows) while already on the app page: close open sheets and move to
+// the target screen, or refresh the current one when the address would not change.
+document.addEventListener('click', (e) => {
+  const a = e.target.closest && e.target.closest('a[href^="/app"]');
+  if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+  if (!/^\/app\/?$/.test(location.pathname)) return;
+  let u; try { u = new URL(a.getAttribute('href'), location.origin); } catch { return; }
+  if (u.origin !== location.origin || !/^\/app\/?$/.test(u.pathname)) return;
+  e.preventDefault();
+  document.querySelectorAll('.sheet-back .x').forEach((b) => b.click());
+  document.querySelectorAll('.toast .tx').forEach((b) => b.click());
+  if (u.hash && u.hash !== location.hash) location.hash = u.hash;
+  else { if (!u.hash && location.hash) history.pushState(null, '', u.pathname); window.dispatchEvent(new HashChangeEvent('hashchange')); }
+}, true);

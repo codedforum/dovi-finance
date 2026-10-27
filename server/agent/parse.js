@@ -21,6 +21,41 @@ const REFUSALS = [
   { re: /0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44}/, message: 'I cannot send to a raw wallet address from chat. Use an X handle or an email, or use the Send screen.' },
 ];
 
+const WORDS = {
+  help: ['hello', 'hi', 'hey', 'hiya', 'yo', 'sup', 'hola', 'help', 'start', 'menu', 'commands', 'options', 'howdy', 'gm'],
+  balance: ['balance', 'balances', 'holdings', 'holding', 'hodl', 'hodling', 'hodlings', 'funds', 'wallet', 'usdc', 'cash', 'savings', 'money', 'dollars'],
+  history: ['history', 'activity', 'transactions', 'transaction', 'payments', 'recent', 'statement'],
+};
+const ACTION = new Set(['send', 'pay', 'request', 'transfer', 'withdraw', 'ask', 'claim', 'swap', 'buy', 'sell']);
+
+function dist(a, b) {
+  if (a === b) return 0;
+  const m = a.length; const n = b.length;
+  if (Math.abs(m - n) > 2) return 3;
+  const d = Array.from({ length: m + 1 }, (_, i) => [i, ...Array(n).fill(0)]);
+  for (let j = 1; j <= n; j++) d[0][j] = j;
+  for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++) {
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[m][n];
+}
+const near = (tok, list) => list.some((w) => { const lim = w.length <= 4 ? 0 : w.length <= 6 ? 1 : 2; return dist(tok, w) <= lim; });
+
+// Plain read-only questions and greetings, with small typos allowed. Never used when the message looks like a money move.
+function looseIntent(raw) {
+  if (/[@\d$]/.test(raw)) return null;
+  const toks = raw.toLowerCase().replace(/[^a-z\s']/g, ' ').replace(/'/g, '').split(/\s+/).filter(Boolean);
+  if (!toks.length || toks.length > 8) return null;
+  if (toks.some((t) => ACTION.has(t))) return null;
+  if (/\bwhat can you do\b|\bhow (?:does|do) (?:this|you) work\b|\bwho are you\b|\bwhat is dovi\b/i.test(raw)) return 'help';
+  const has = (k) => toks.some((t) => near(t, WORDS[k]));
+  if (has('history')) return 'history';
+  if (has('balance')) return 'balance';
+  if (has('help')) return 'help';
+  return null;
+}
+
 function parse(text) {
   const raw = String(text == null ? '' : text).trim();
   if (!raw) return { error: 'empty', message: 'Type what you would like to do, for example "send 5 to @amara".' };
@@ -29,7 +64,7 @@ function parse(text) {
   for (const rule of RULES) {
     const m = rule.re.exec(raw);
     if (!m) continue;
-    if (['balance', 'history', 'claim'].includes(rule.kind)) return { kind: rule.kind };
+    if (['balance', 'history', 'claim', 'help'].includes(rule.kind)) return { kind: rule.kind };
     const amountText = rule.swap ? m[2] : m[1];
     const targetText = rule.swap ? m[1] : m[2];
     const note = m[3] ? m[3].trim() : null;
@@ -39,7 +74,9 @@ function parse(text) {
     try { const h = normalizeHandle(targetText); to = { kind: h.kind, handle: h.handle, label: h.kind === 'x' ? '@' + h.handle : h.handle }; } catch (e) { if (e instanceof IdError) return { error: e.code, message: e.message }; throw e; }
     return { kind: rule.kind, amountMicro, to, note };
   }
-  return { error: 'unknown', message: 'I did not understand that. I can check your balance, show your history, send money, or request money. Try "send 5 to @amara".' };
+  const loose = looseIntent(raw);
+  if (loose) return { kind: loose };
+  return { error: 'unknown', message: 'I did not understand that. I can check your balance, show your history, send money, or request money. Try "how much do I have", "show my history" or "send 5 to @amara".' };
 }
 
 module.exports = { parse };

@@ -18,6 +18,7 @@ async function handle(ctx, userId, text, { source = 'web' } = {}) {
     audit(ctx.db, { actor: 'user:' + userId, action: 'agent.rejected', data: { code: typed.error, source } });
     return { ok: false, code: typed.error, message: typed.message, capabilities: CAPABILITIES };
   }
+  if (typed.kind === 'help') return { ok: true, intent: 'help', message: CAPABILITIES };
   if (typed.kind === 'balance') return { ok: true, intent: 'balance', needs: 'client_balance', message: 'Checking your balance on Base.' };
   if (typed.kind === 'history') return { ok: true, intent: 'history', activity: listActivity(ctx.db, userId, { limit: 10 }) };
   if (typed.kind === 'claim') return { ok: true, intent: 'claim', message: 'Open the payment link you were sent to claim it. I cannot claim for you.' };

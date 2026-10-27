@@ -688,3 +688,10 @@ test('live numbers: counted from the claims table, cached for a minute, with no 
   assert.equal((await fetch(s.base + '/live')).status, 200);
   await s.close();
 });
+
+test('Ask answers a greeting with what it can do, and a typo with the balance request', async () => {
+  const s = await boot(); const id = 'email:hi@mail.com';
+  const a = await (await s.call('POST', '/api/agent', { identity: id, body: { text: 'hello' } })).json(); assert.equal(a.ok, true); assert.equal(a.intent, 'help'); assert.match(a.message, /balance/);
+  const b = await (await s.call('POST', '/api/agent', { identity: id, body: { text: 'whats my hodlng' } })).json(); assert.equal(b.intent, 'balance');
+  await s.close();
+});
