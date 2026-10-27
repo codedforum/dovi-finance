@@ -631,3 +631,4 @@ button.item:hover{border-color:rgba(12,111,69,.4)}
   .stmt-table tr{break-inside:avoid}
   @page{margin:16mm}
 }
+.keybox{background:#0b1f17;color:#d8ffe9;border-radius:12px;padding:12px 14px;font-size:13px;line-height:1.5;word-break:break-all;white-space:pre-wrap;user-select:all;margin:10px 0}

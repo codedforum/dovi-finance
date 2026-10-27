@@ -108,6 +108,30 @@ const noOverflow = (p) => p.evaluate(() => document.documentElement.scrollWidth 
   await clk(bob, '#go'); await sleep(6500);
   ok('autopay turns on', /Pay from X is on/.test(await text(bob)));
   await clk(bob, '#dn'); await sleep(1500);
+
+  // agent keys and the MCP endpoint (bob has Pay from X on)
+  await bob.goto(BASE + '/app#keys', { waitUntil: 'networkidle2' }); await sleep(900);
+  t = await text(bob);
+  ok('agent keys page offers a form and the MCP address', /Agent keys/.test(t) && /Most per payment/.test(t) && /\/mcp/.test(t));
+  await bob.type('#kn', 'e2e agent'); await bob.$eval('#kp', (e) => { e.value = '2'; }); await bob.$eval('#kd', (e) => { e.value = '3'; });
+  await clk(bob, '#kgo'); await sleep(1200);
+  const keyText = await bob.$eval('#kb', (e) => e.textContent).catch(() => '');
+  ok('the key is shown once in a sheet', /^dvk_/.test(keyText));
+  await bob.screenshot({ path: SHOTS + '/11-agent-key.png' });
+  const rpc = async (method, params, key = keyText) => { const r = await fetch(BASE + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) }); return { status: r.status, j: await r.json().catch(() => null) }; };
+  const tool = async (name, args) => { const r = await rpc('tools/call', { name, arguments: args }); return r.j && r.j.result ? JSON.parse(r.j.result.content[0].text) : r; };
+  ok('MCP initialize and tools list work with the key', (await rpc('initialize', { protocolVersion: '2025-06-18' })).j.result.serverInfo.name === 'dovi-send' && (await rpc('tools/list')).j.result.tools.length === 5);
+  const lim = await tool('dovi_get_limits'); ok('MCP limits show the key caps', lim.per_payment_usd === '$2.00' && lim.per_day_usd === '$3.00', JSON.stringify(lim));
+  const over = await tool('dovi_send_payment', { to: '@alice', amount_usd: '2.50', idempotency_key: 'e2e-over-0001' }); ok('MCP refuses a payment above the key cap', over.error === 'above_key_limit', JSON.stringify(over));
+  ok('MCP without a key is refused', (await rpc('ping', {}, 'dvk_' + 'q'.repeat(30))).status === 401);
+  await clk(bob, '#dn'); await sleep(1200);
+  t = await text(bob);
+  ok('the key is listed with its limits and never shows the secret again', /e2e agent/.test(t) && /\$2\.00 per payment/.test(t) && !t.includes(keyText.slice(10)));
+  await bob.screenshot({ path: SHOTS + '/12-agent-keys-list.png' });
+  await clk(bob, '[data-revoke]'); await sleep(600); await clk(bob, '#yes'); await sleep(1500);
+  ok('a revoked key stops working at once', (await rpc('ping', {})).status === 401);
+  ok('no overflow on agent keys page', await noOverflow(bob));
+  await bob.goto(BASE + '/app#autopay', { waitUntil: 'networkidle2' }); await sleep(900);
   t = await text(bob);
   ok('page now shows On with limits and a turn off button', /\bOn\b/.test(t) && /Turn off pay from X/.test(t));
   await bob.screenshot({ path: SHOTS + '/10-autopay-on.png' });

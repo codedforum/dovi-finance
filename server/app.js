@@ -20,6 +20,8 @@ const requests = require('./requests');
 const batch = require('./batch');
 const withdraw = require('./withdraw');
 const xpay = require('./xpay');
+const agentkeys = require('./agentkeys');
+const mcp = require('./mcp');
 const notifications = require('./notifications');
 const { listActivity } = require('./activity');
 const agent = require('./agent/engine');
@@ -412,6 +414,11 @@ function createApp(ctx) {
   authed('POST', '/api/autopay/prepare', async ({ user, body }) => xpay.prepareEnable(ctx, { userId: user.id, perPaymentMicro: parseUsd(body.perPayment), perDayMicro: parseUsd(body.perDay) }), { rl: ['money', 40] });
   authed('POST', '/api/autopay/confirm', async ({ user, body }) => xpay.confirmEnable(ctx, { userId: user.id, perPaymentMicro: parseUsd(body.perPayment), perDayMicro: parseUsd(body.perDay) }), { rl: ['money', 90] });
   authed('POST', '/api/autopay/prepare-off', async ({ user }) => xpay.prepareDisable(ctx, { userId: user.id }), { rl: ['money', 40] });
+  authed('GET', '/api/agent-keys', async ({ user }) => ({ keys: agentkeys.list(ctx, user.id), mcpUrl: ctx.cfg.publicUrl + '/mcp', available: !!ctx.executor }));
+  authed('POST', '/api/agent-keys', async ({ user, body }) => agentkeys.create(ctx, { userId: user.id, name: body.name, perPaymentMicro: parseUsd(body.perPayment), perDayMicro: parseUsd(body.perDay), days: body.days }), { rl: ['money', 20] });
+  authed('POST', '/api/agent-keys/:id/revoke', async ({ user, params }) => agentkeys.revoke(ctx, { userId: user.id, id: params.id }), { rl: ['money', 40] });
+  router.add('POST', '/mcp', async ({ req, res, body }) => { await mcp.handleHttp(ctx, req, res, body, { json, secHeaders }); return { __handled: true }; }, { auth: false, rl: ['mcp', 120] });
+  router.add('GET', '/mcp', async () => { throw new HttpError(405, 'method_not_allowed', 'Use POST with a JSON-RPC body.'); }, { auth: false });
   authed('POST', '/api/autopay/confirm-off', async ({ user }) => xpay.confirmDisable(ctx, { userId: user.id }), { rl: ['money', 90] });
   authed('POST', '/api/requests', async ({ user, body }) => requests.createRequest(ctx, { userId: user.id, text: body.to, amountMicro: parseUsd(body.amount), note: body.note }), { rl: ['money', 20] });
   authed('GET', '/api/requests', async ({ user }) => requests.listRequests(ctx, user.id));
@@ -538,7 +545,7 @@ function createApp(ctx) {
     res.setHeader('x-request-id', rid);
     if (ctx.reqlog) res.on('finish', () => ctx.reqlog({ ts: new Date(t0).toISOString(), rid, m: req.method, p: require('./reqlog').redact(pathname), s: res.statusCode, ms: Date.now() - t0, u: req.__uid || null }));
     const fail = (e) => {
-      const known = e instanceof HttpError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof xpay.XPayError || e instanceof waitlist.WaitlistError || e instanceof paylinks.PaylinkError || e instanceof receipts.ReceiptError || e instanceof giveaway.GiveawayError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
+      const known = e instanceof HttpError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof xpay.XPayError || e instanceof agentkeys.AgentKeyError || e instanceof waitlist.WaitlistError || e instanceof paylinks.PaylinkError || e instanceof receipts.ReceiptError || e instanceof giveaway.GiveawayError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
       const status = e instanceof ChainNotLive ? 503 : (e.status || (known ? 400 : 500));
       if (!known) console.error('[dovi] unhandled', e && e.stack || e);
       const code = e instanceof ChainNotLive ? 'chain_not_live' : (e.code || 'server_error');
@@ -550,7 +557,7 @@ function createApp(ctx) {
       const m = router.match(req.method === 'HEAD' ? 'GET' : req.method, pathname);
       if (m) {
         const { route, params } = m;
-        if (req.method !== 'GET' && req.method !== 'HEAD' && !originOk(req, ctx.cfg.publicUrl) && !(pathname.startsWith('/api/waitlist/') && waitlistOriginOk(req)) && !(req.url.startsWith('/api/waitlist/x/callback')) && !(req.url.startsWith('/api/auth/x/callback')) && !(req.url.startsWith('/api/csp-report'))) throw new HttpError(403, 'bad_origin', 'That request was blocked.');
+        if (req.method !== 'GET' && req.method !== 'HEAD' && !originOk(req, ctx.cfg.publicUrl) && !(pathname.startsWith('/api/waitlist/') && waitlistOriginOk(req)) && !(req.url.startsWith('/api/waitlist/x/callback')) && !(req.url.startsWith('/api/auth/x/callback')) && !(req.url.startsWith('/api/csp-report')) && pathname !== '/mcp') throw new HttpError(403, 'bad_origin', 'That request was blocked.');
         if (route.opts.rl) { const [bucket, max] = route.opts.rl; if (!hit(bucket + ':' + clientIp(req), max, 60000)) throw new HttpError(429, 'rate_limited', 'Too many requests. Please slow down.'); }
         const identity = sessionIdentity(ctx, req);
         const user = identity ? userFromSession(ctx, identity) : null;
