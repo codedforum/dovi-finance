@@ -89,12 +89,16 @@ async function callTool(ctx, keyRow, name, args) {
     const row = ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(d.claimId);
     try {
       const r = await ctx.executor.createClaimFor({ payer: p.payer, id: row.id, recipientHash: row.recipient_hash, amountMicro: row.amount_micro, expiry: row.expiry });
-      const v = await claims.confirmFunded(ctx, { claimId: row.id, userId: p.user.id, txHash: r.txHash });
+      let v; let last;
+      for (let i = 0; i < 5 && !v; i++) {
+        try { v = await claims.confirmFunded(ctx, { claimId: row.id, userId: p.user.id, txHash: r.txHash }); } catch (e) { last = e; await new Promise((res) => setTimeout(res, 1500)); }
+      }
+      if (!v) throw last;
       audit(ctx.db, { actor: 'agentkey:' + keyRow.id, action: 'mcp.sent', subject: row.id, data: { amount: p.amount.toString() } });
       return { status: 'sent', claim_id: row.id, recipient: p.target.label, amount_usd: money(p.amount), fee_usd: money(p.fee), claim_link: v.link, remaining_today_usd: money(remaining(ctx, keyRow)) };
     } catch (e) {
       audit(ctx.db, { actor: 'agentkey:' + keyRow.id, action: 'mcp.failed', subject: row.id, data: { error: String(e && e.message || e).slice(0, 160) } });
-      throw new ToolError('send_failed', 'The payment could not be sent and nothing was taken. You can try again with a new idempotency_key.');
+      throw new ToolError('send_failed', 'The payment could not be confirmed. Check dovi_list_payments before sending again, because it may still arrive. If it is not listed, try again with a new idempotency_key.');
     }
   }
   if (name === 'dovi_get_payment') {

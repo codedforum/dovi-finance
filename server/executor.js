@@ -1,6 +1,7 @@
 'use strict';
 const { encodeFunctionData } = require('viem');
 const abi = require('./abi/DoviClaim.json');
+const { createPublicClient, http } = require('viem');
 
 function makeCdpExecutor(cfg, env = process.env) {
   const { CdpClient } = require('@coinbase/cdp-sdk');
@@ -8,6 +9,7 @@ function makeCdpExecutor(cfg, env = process.env) {
   const cdp = new CdpClient();
   let acct = null;
   const account = async () => { if (!acct) acct = await cdp.evm.getOrCreateAccount({ name }); return acct; };
+  const pc = createPublicClient({ transport: http(cfg.base.rpc) });
   return {
     mode: 'cdp',
     async address() { return (await account()).address; },
@@ -15,6 +17,8 @@ function makeCdpExecutor(cfg, env = process.env) {
       const a = await account();
       const data = encodeFunctionData({ abi, functionName: 'createClaimFor', args: [payer, id, recipientHash, BigInt(amountMicro), BigInt(expiry)] });
       const r = await cdp.evm.sendTransaction({ address: a.address, network: cfg.base.cdpNetwork, transaction: { to: cfg.claim.contract, data, value: 0n } });
+      const rc = await pc.waitForTransactionReceipt({ hash: r.transactionHash, timeout: 90000 });
+      if (rc.status !== 'success') throw new Error('createClaimFor reverted: ' + r.transactionHash);
       return { txHash: r.transactionHash };
     },
   };
