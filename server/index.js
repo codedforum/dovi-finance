@@ -33,7 +33,12 @@ function buildCtx(env = process.env) {
   ctx.notify = makeNotifier(db, hub, ctx.now);
   ctx.mailer = require('../lib/mailer').makeMailer(env);
   if (cfg.giveaway) { try { ctx.engagement = require('./giveaway').makeEngagementReader(env); } catch (e) { console.error('[dovi] giveaways not ready:', e.message); } }
-  if (env.DOVI_XPAY === '1' && cfg.claim.contract) { try { ctx.executor = require('./executor').makeCdpExecutor(cfg, env); ctx.mentions = require('./xpay').makeMentionReader(env); if (env.DOVI_XPOST === '1') ctx.xposter = require('./xposter').makeXPoster(env); } catch (e) { console.error('[dovi] pay from X not ready:', e.message); } }
+  if ((env.DOVI_XPAY === '1' || env.DOVI_MCP === '1') && cfg.claim.contract) {
+    try {
+      ctx.executor = require('./executor').makeCdpExecutor(cfg, env);
+      if (env.DOVI_XPAY === '1') { ctx.mentions = require('./xpay').makeMentionReader(env); if (env.DOVI_XPOST === '1') ctx.xposter = require('./xposter').makeXPoster(env); }
+    } catch (e) { console.error('[dovi] executor not ready:', e.message); }
+  }
   try { ctx.attester = makeAttester(cfg, env); } catch (e) { console.error('[dovi] attester not ready:', e.message); }
   return ctx;
 }
