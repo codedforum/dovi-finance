@@ -39,6 +39,7 @@ test('the legal pages exist, link to each other, and show business details only 
   const priv = await (await s.call('GET', '/privacy')).text();
   assert.match(priv, /being finalised/); assert.doesNotMatch(priv, /Operator:/);
   assert.match(await (await s.call('GET', '/cookies')).text(), /dovi_sess/);
+  assert.match(priv, new RegExp('href="' + s.ctx.cfg.publicUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '/app"'), 'links into the app are absolute');
   await s.close();
   const t = await boot({ DOVI_LEGAL_NAME: 'Acme Ltd', DOVI_LEGAL_ADDRESS: '1 Main St', DOVI_CONTACT_EMAIL: 'help@acme.test', DOVI_LEGAL_COUNTRY: 'Nigeria' });
   const p2 = await (await t.call('GET', '/terms')).text();

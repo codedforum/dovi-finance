@@ -69,15 +69,18 @@ const PAGES = {
     '<h2>Cannot sign in?</h2><p>' + contactLine(b) + '</p>' },
 };
 
+/* the legal pages are also served on the marketing domain, where the app lives on another host, so links into the app are absolute */
+function appLinks(ctx, html) { return html.replace(/href="\/app/g, 'href="' + ctx.cfg.publicUrl + '/app'); }
+
 function render(ctx, name) {
   const pg = PAGES[name]; if (!pg) return null;
   const shell = fs.readFileSync(path.join(ctx.cfg.publicDir, 'legal.html'), 'utf8');
-  return shell.replace('<!--TITLE-->', esc(pg.title)).replace('<!--LEGAL-->', () => pg.body(ctx.cfg.business || {}));
+  return appLinks(ctx, shell.replace('<!--TITLE-->', esc(pg.title)).replace('<!--LEGAL-->', () => pg.body(ctx.cfg.business || {})));
 }
 
 function unsubPage(ctx, { title, body }) {
   const shell = fs.readFileSync(path.join(ctx.cfg.publicDir, 'legal.html'), 'utf8');
-  return shell.replace('<!--TITLE-->', esc(title)).replace('<!--LEGAL-->', () => body).replace(/<meta name="theme-color"/, '<meta name="robots" content="noindex"><meta name="theme-color"');
+  return appLinks(ctx, shell.replace('<!--TITLE-->', esc(title)).replace('<!--LEGAL-->', () => body)).replace(/<meta name="theme-color"/, '<meta name="robots" content="noindex"><meta name="theme-color"');
 }
 
 function unsubConfirm(ctx, t, email) {
