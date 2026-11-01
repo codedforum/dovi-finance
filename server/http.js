@@ -82,10 +82,10 @@ function originOk(req, publicUrl) {
 const CSP = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline' https://esm.sh https://accounts.google.com https://apis.google.com",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com",
-  "font-src 'self' https://fonts.gstatic.com data:",
+  "style-src 'self' 'unsafe-inline' https://accounts.google.com",
+  "font-src 'self' data:",
   "img-src 'self' data: https:",
-  "connect-src 'self' https://esm.sh https://accounts.google.com https://api.fxtwitter.com",
+  "connect-src 'self' https://esm.sh https://accounts.google.com",
   "frame-src 'self' https://accounts.google.com https://pay.coinbase.com",
   "frame-ancestors 'self'",
   "base-uri 'self'",
