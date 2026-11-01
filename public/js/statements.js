@@ -29,10 +29,12 @@ export async function renderStatements(root) {
     try {
       cur = await api('/api/statements/' + ym);
       doc.innerHTML = docHtml(cur);
+      { const px = root.querySelector('#spdfx'); if (px) px.href = '/api/statements/' + ym + '/pdf'; }
       root.querySelector('#scsv').href = '/api/activity/export?since=' + cur.from + '&until=' + (cur.to + 1);
     } catch (e) { doc.innerHTML = '<p class="err">' + esc(errorText(e)) + '</p>'; }
   }
   root.querySelector('#sm').addEventListener('change', (ev) => { ym = ev.target.value; load(); });
   root.querySelector('#spdf').addEventListener('click', () => { if (cur) window.print(); });
+  { const bar = root.querySelector('.stmt-acts'); if (bar) bar.insertAdjacentHTML('beforeend', '<a class="btn sm ghost" id="spdfx" href="#" download>Download PDF</a>'); }
   await load();
 }

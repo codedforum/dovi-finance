@@ -32,6 +32,13 @@ const { earnings } = require('./indexer');
 
 const PAGES = { '/': '/index.html', '/app': '/app.html', '/app/': '/app.html', '/help': '/help.html', '/terms': '/terms.html', '/privacy': '/privacy.html', '/notifications': '/notifications.html', '/live': '/live.html' };
 
+const CDP_SDK_PINNED = 'https://esm.sh/@coinbase/cdp-core@0.0.128';
+/* the wallet SDK is an exact version, never a floating one. An override is accepted only if it is an exact version of the same package or a path on this site */
+function sdkUrl(ctx) {
+  const o = String((ctx.env && ctx.env.DOVI_CDP_SDK_URL) || '').trim();
+  return /^https:\/\/esm\.sh\/@coinbase\/cdp-core@\d+\.\d+\.\d+$/.test(o) || /^\/vendor\/[A-Za-z0-9._\/-]+\.m?js$/.test(o) ? o : CDP_SDK_PINNED;
+}
+
 function createApp(ctx) {
   const router = makeRouter();
   const hit = makeLimiter(ctx.now);
@@ -70,7 +77,7 @@ function createApp(ctx) {
   });
   pub('GET', '/api/public/cdp-config', async () => ({
     enabled: Boolean(ctx.env.CDP_PROJECT_ID) || !!ctx.devMock, projectId: ctx.env.DOVI_CDP_PROJECT_ID || ctx.env.CDP_PROJECT_ID || null,
-    sdkUrl: 'https://esm.sh/@coinbase/cdp-core', chains: ctx.registry.listChains().filter((x) => x.status === 'live').map((x) => x.id),
+    sdkUrl: sdkUrl(ctx), chains: ctx.registry.listChains().filter((x) => x.status === 'live').map((x) => x.id),
     network: ctx.cfg.base.cdpNetwork, chainId: ctx.cfg.base.chainId, testnet: !!ctx.cfg.base.testnet,
     googleClientId: ctx.env.GOOGLE_CLIENT_ID || null, emailAuth: true, lockEnabled: !!ctx.cfg.claim.lockEnabled, inviteOnly: !!ctx.cfg.inviteOnly, xAuth: !!(ctx.cfg.x.clientId && ctx.cfg.x.redirectUri), mock: !!ctx.devMock,
   }));
@@ -328,6 +335,15 @@ function createApp(ctx) {
 
   pub('GET', '/api/public/stats', async () => require('./stats').cached(ctx), { rl: ['pay', 60] });
   authed('GET', '/api/statements', async ({ user }) => ({ months: require('./statements').months(ctx, user.id) }));
+  authed('GET', '/api/statements/:month/pdf', async ({ user, params, res }) => {
+    const st = require('./statements').build(ctx, user.id, params.month);
+    if (!st) throw new HttpError(404, 'bad_month', 'That month is not available.');
+    audit(ctx.db, { actor: 'user:' + user.id, action: 'statement.pdf', subject: params.month });
+    const pdf = require('./pdf').statementPdf(st);
+    res.writeHead(200, { 'content-type': 'application/pdf', 'content-disposition': 'attachment; filename="dovi-statement-' + params.month + '.pdf"', 'content-length': pdf.length, 'cache-control': 'no-store', ...secHeaders() });
+    res.end(pdf);
+    return { __handled: true };
+  }, { rl: ['money', 20] });
   authed('GET', '/api/statements/:month', async ({ user, params }) => {
     const st = require('./statements').build(ctx, user.id, params.month);
     if (!st) throw new HttpError(404, 'bad_month', 'That month is not available.');

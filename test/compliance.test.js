@@ -117,3 +117,40 @@ test('only an admin can list and close deletion requests', async () => {
   assert.equal((await d.json()).request.status, 'done');
   await s.close();
 });
+
+test('the wallet SDK URL is an exact version and an unsafe override is ignored', async () => {
+  const s = await boot();
+  const url = async (c) => (await (await c.call('GET', '/api/public/cdp-config')).json()).sdkUrl;
+  assert.match(await url(s), /^https:\/\/esm\.sh\/@coinbase\/cdp-core@\d+\.\d+\.\d+$/);
+  await s.close();
+  const t = await boot(); t.ctx.env = { DOVI_CDP_SDK_URL: 'https://evil.example/sdk.js' };
+  assert.match(await url(t), /^https:\/\/esm\.sh\/@coinbase\/cdp-core@/);
+  t.ctx.env = { DOVI_CDP_SDK_URL: 'https://esm.sh/@coinbase/cdp-core@0.0.130' };
+  assert.equal(await url(t), 'https://esm.sh/@coinbase/cdp-core@0.0.130');
+  t.ctx.env = { DOVI_CDP_SDK_URL: 'https://esm.sh/@coinbase/cdp-core' };
+  assert.match(await url(t), /@0\.0\.128$/);
+  await t.close();
+});
+
+test('a statement downloads as a real PDF with a valid cross reference table and the right figures', async () => {
+  const { statementPdf } = require('../server/pdf');
+  const st = { label: 'October 2026', holder: 'Amy (test)', network: 'Base Sepolia', testnet: true, generatedAt: Date.UTC(2026, 10, 1), feesMicro: '100000', truncated: false,
+    totals: { sentMicro: '1000000', sentCount: 1, receivedMicro: '0', receivedCount: 0, returnedMicro: '0', returnedCount: 0, addedMicro: '5000000', addedCount: 1, withdrawnMicro: '0', withdrawnCount: 0 },
+    rows: Array.from({ length: 80 }, (_, i) => ({ type: 'Sent', direction: i % 2 ? 'in' : 'out', counterparty: 'ana (x) \\ \u00e9', amountMicro: '1500000', status: 'done', at: Date.UTC(2026, 9, 5, 12, i % 60) })) };
+  const buf = statementPdf(st); const txt = buf.toString('latin1');
+  assert.ok(txt.startsWith('%PDF-1.4')); assert.ok(txt.trimEnd().endsWith('%%EOF'));
+  const sx = Number(/startxref\n(\d+)/.exec(txt)[1]); assert.equal(txt.slice(sx, sx + 4), 'xref');
+  const count = Number(/\/Size (\d+)/.exec(txt)[1]);
+  const offs = [...txt.slice(sx).matchAll(/(\d{10}) 00000 n/g)].map((m) => Number(m[1]));
+  assert.equal(offs.length, count - 1);
+  offs.forEach((o, i) => assert.equal(txt.slice(o, o + (i + 1 + ' 0 obj').length), (i + 1) + ' 0 obj', 'object ' + (i + 1)));
+  assert.ok(/\/Count 2 /.test(txt), 'a long list paginates'); assert.match(txt, /DOVI statement/); assert.match(txt, /\$5\.00/); assert.match(txt, /test network/); assert.match(txt, /ana \\\(x\\\)/, 'parentheses are escaped');
+  const s = await boot(); const id = 'email:pdf@mail.com'; user(s.ctx, id, [['email', 'pdf@mail.com', 'pdf@mail.com']]);
+  const ym = new Date(s.ctx.now()).toISOString().slice(0, 7);
+  assert.equal((await s.call('GET', '/api/statements/' + ym + '/pdf')).status, 401);
+  const r = await s.call('GET', '/api/statements/' + ym + '/pdf', { identity: id });
+  assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), 'application/pdf'); assert.match(r.headers.get('content-disposition'), /dovi-statement-/);
+  assert.ok(Buffer.from(await r.arrayBuffer()).subarray(0, 5).toString() === '%PDF-');
+  assert.equal((await s.call('GET', '/api/statements/2999-01/pdf', { identity: id })).status, 404);
+  await s.close();
+});
