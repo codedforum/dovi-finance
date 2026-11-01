@@ -389,6 +389,9 @@ test('Ask: a free daily message limit is counted per user, answers carry the usa
   assert.equal(over.ok, false); assert.equal(over.code, 'ask_limit'); assert.equal(over.usage.remaining, 0); assert.ok(over.usage.resetsAt > s.ctx.now());
   const other = await (await s.call('POST', '/api/agent', { identity: 'email:other@mail.com', body: { text: 'show my history' } })).json();
   assert.equal(other.usage.remaining, 2);
+  const counts = s.ctx.db.prepare('SELECT intent, SUM(n) AS n FROM ask_intents GROUP BY intent').all();
+  assert.equal(counts.find((c) => c.intent === 'history').n, 4);
+  assert.deepEqual(Object.keys(s.ctx.db.prepare('SELECT * FROM ask_intents').get()).sort(), ['day', 'intent', 'n']);
   await s.close();
 });
 

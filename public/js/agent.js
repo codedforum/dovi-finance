@@ -49,7 +49,7 @@ function noteHtml(text, tone) { return '<div class="ask-note' + (tone ? ' ' + to
 export function renderAgent(root, session) {
   root.innerHTML = '<section class="ask"><header class="ask-head"><div class="ask-title"><span class="ask-mark">' + I.spark + '</span><div><h2>Ask DOVI</h2><p>Your payments assistant</p></div></div><div id="am"></div></header><div class="chat ask-chat" id="chat" aria-live="polite"><div class="msg bot full"><div class="bbl wide">' + welcomeHtml() + '</div></div></div><div class="ask-dock"><div class="quick ask-quick"><button class="chip" type="button" data-q="how much do I have">Balance</button><button class="chip" type="button" data-q="show my history">History</button><button class="chip" type="button" data-q="send 5 to @">Send 5 to...</button><button class="chip" type="button" data-q="request 5 from @">Request 5 from...</button></div><form class="chat-form ask-form" id="cf"><input class="input" id="ci" placeholder="Try: send 5 to @amara" autocomplete="off" aria-label="Message DOVI"><button class="ask-send" type="submit" aria-label="Send message">' + I.send + '</button></form></div></section>';
   const chat = root.querySelector('#chat'); const input = root.querySelector('#ci'); const am = root.querySelector('#am');
-  const setUsage = (u) => { if (u) am.innerHTML = meterHtml(u); };
+  const setUsage = (u) => { am.innerHTML = u && u.remaining <= Math.max(3, Math.round(u.limit * 0.1)) ? meterHtml(u) : ''; };
   api('/api/agent/usage').then(setUsage).catch(() => {});
   setTimeout(() => { const pre = sessionStorage.getItem('dovi.ask'); if (pre) { sessionStorage.removeItem('dovi.ask'); input.value = pre; root.querySelector('#cf').requestSubmit(); } }, 0);
   const add = (cls, html) => {

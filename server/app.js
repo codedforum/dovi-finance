@@ -485,6 +485,7 @@ function createApp(ctx) {
     if (u.remaining <= 0) return { ok: false, code: 'ask_limit', message: 'You have used your ' + u.limit + ' free messages for today. They reset at midnight UTC.', usage: u };
     ctx.db.prepare('INSERT INTO ask_usage (user_id, day, n) VALUES (?, ?, 1) ON CONFLICT(user_id, day) DO UPDATE SET n = n + 1').run(user.id, askDay());
     const r = await agent.handle(ctx, user.id, body.text);
+    ctx.db.prepare('INSERT INTO ask_intents (day, intent, n) VALUES (?, ?, 1) ON CONFLICT(day, intent) DO UPDATE SET n = n + 1').run(askDay(), String(r.intent || r.code || 'other').slice(0, 40));
     return { ...r, usage: askUsage(user.id) };
   }, { rl: ['money', 30] });
   authed('POST', '/api/agent/:id/approve', async ({ user, params }) => assertActive(user) || agent.approve(ctx, user.id, params.id), { rl: ['money', 30] });

@@ -53,7 +53,7 @@ function loadConfig(env = process.env) {
     giveaway: env.DOVI_GIVEAWAY === '1',
     inviteOnly: env.DOVI_INVITE_ONLY === '1',
     business: { name: (env.DOVI_LEGAL_NAME || '').trim(), address: (env.DOVI_LEGAL_ADDRESS || '').trim(), email: (env.DOVI_CONTACT_EMAIL || '').trim(), country: (env.DOVI_LEGAL_COUNTRY || '').trim() },
-    askDailyFree: Math.max(1, Number(env.DOVI_ASK_DAILY || 20)),
+    askDailyFree: Math.max(1, Number(env.DOVI_ASK_DAILY || 100)),
     x: { clientId: env.X_CLIENT_ID || '', clientSecret: env.X_CLIENT_SECRET || '', redirectUri: env.X_REDIRECT_URI || '' },
   };
   if (cfg.claim.feeBps > cfg.claim.maxFeeBps) throw new Error('config_fee_above_max');
