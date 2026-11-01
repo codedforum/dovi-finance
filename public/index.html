@@ -26,7 +26,7 @@
       --paper:#f3f1e9;--paper-2:#ece7db;--white:#fff;
       --gold:#ffe59b;--lilac:#ded5ff;--blue:#cde9ff;
       --line:rgba(7,19,15,.12);--line-2:rgba(255,255,255,.14);
-      --muted:#64716b;--muted-d:#9fb0a8;
+      --muted:#55615b;--muted-d:#9fb0a8;
       --shadow:0 30px 80px rgba(5,25,16,.16);--radius:26px;
       --display:"Fraunces","Fraunces Fallback",Georgia,"Times New Roman",serif;
       --body:"Inter","Inter Fallback",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
@@ -35,6 +35,9 @@
     html{scroll-behavior:smooth}
     body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--body);-webkit-font-smoothing:antialiased;overflow-x:hidden}
     a{color:inherit;text-decoration:none}
+    .skip{position:absolute;left:8px;top:-60px;z-index:100;background:#07130f;color:#f3f1e9;padding:10px 16px;border-radius:10px;font-weight:700}
+    .skip:focus{top:8px}
+    a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible{outline:3px solid #0052ff;outline-offset:2px;border-radius:6px}
     img{max-width:100%;display:block}
     .wrap{width:100%;max-width:1180px;margin:0 auto;padding:0 24px}
     .grain{position:fixed;inset:0;pointer-events:none;opacity:.04;z-index:60;mix-blend-mode:overlay;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
@@ -102,7 +105,7 @@
     .r-body{flex:1;min-width:0}
     .r-body b{display:block;font-size:12px;color:var(--ink)}
     .r-body small{font-size:10px;color:var(--muted)}
-    .r-amt{font-size:12.5px;font-weight:800;font-variant-numeric:tabular-nums}
+    .r-amt{font-size:12.5px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--ink)}
     .r-amt.pos{color:var(--mint-dark)}
     .chip-float{position:absolute;background:rgba(255,255,255,.96);color:var(--ink);border-radius:15px;padding:9px 13px;font-weight:800;font-size:12px;box-shadow:0 20px 44px rgba(0,0,0,.32);display:flex;align-items:center;gap:8px;z-index:4}
     .chip-float .dot{width:9px;height:9px;border-radius:50%}
@@ -162,7 +165,7 @@
     .foot-col b{color:var(--paper);display:block;font-size:13px;margin-bottom:12px;letter-spacing:.04em}
     .foot-col a{display:block;font-size:14px;margin:9px 0;color:var(--muted-d)}
     .foot-col a:hover{color:var(--mint-2)}
-    .fineprint{margin-top:40px;padding-top:22px;border-top:1px solid var(--line-2);font-size:12px;line-height:1.6;color:#5f6f68;max-width:60em}
+    .fineprint{margin-top:40px;padding-top:22px;border-top:1px solid var(--line-2);font-size:12px;line-height:1.6;color:#a9b9b1;max-width:60em}
 
     .reveal{opacity:0;transform:translateY(26px);transition:opacity .7s ease,transform .7s cubic-bezier(.2,.8,.2,1)}
     .reveal.in{opacity:1;transform:none}
@@ -286,6 +289,7 @@
 <link rel="stylesheet" href="/depth.css?v=dev">
 </head>
 <body>
+<a class="skip" href="#how">Skip to content</a>
   
 
 
@@ -345,7 +349,7 @@
               </div>
               <div class="s-chains">
                 <span><svg class="clogo sm"><use href="/brand/logos.svg#lg-base"/></svg>Base</span>
-                <span style="opacity:.55">More chains soon</span>
+                <span style="color:var(--muted)">More chains soon</span>
               </div>
               <div class="s-list">
                 <div class="row">
@@ -420,11 +424,11 @@
       <div class="reveal">
         <span class="kicker">Made for people, not wallets</span>
         <h2 class="head">Money that feels like sending a message.</h2>
-        <p class="sub">No extension, no seed phrase, no gas to top up. You sign in the way you already do and DOVI handles the chain work out of sight.</p>
+        <p class="sub">No extension and no seed phrase. You sign in the way you already do and DOVI handles the chain work out of sight.</p>
         <ul class="feature-list">
           <li><span class="tick">&#10003;</span><span><b>One login for both sides</b>The sender and the person claiming use the same simple sign in.</span></li>
-          <li><span class="tick">&#10003;</span><span><b>Gas handled for you</b>Sponsored on Base, so a new account can send and claim with no ETH.</span></li>
-          <li><span class="tick">&#10003;</span><span><b>Always reversible until claimed</b>See the status live and take it back if plans change.</span></li>
+          <li><span class="tick">&#10003;</span><span><b>Built for no gas</b>DOVI is built so a new account does not need ETH to send or claim.</span></li>
+          <li><span class="tick">&#10003;</span><span><b>Reversible until claimed</b>See the status live and take it back if plans change, unless you chose to lock the payment.</span></li>
         </ul>
       </div>
     </div>
@@ -440,7 +444,7 @@
         <ul class="feature-list">
           <li><span class="tick">&#10003;</span><span><b>Confirm before you commit</b>Every transfer opens a clear review with the amount, network and recipient.</span></li>
           <li><span class="tick">&#10003;</span><span><b>A small, clear fee</b>Sending to someone new costs 1 percent, minimum $0.10, and only if they claim it. Sending to someone already on DOVI has no DOVI fee.</span></li>
-          <li><span class="tick">&#10003;</span><span><b>Keys never leave the vault</b>Signing happens without exposing or exporting a private key.</span></li>
+          <li><span class="tick">&#10003;</span><span><b>DOVI never holds your keys</b>Your wallet is created and protected by Coinbase, and signing happens in its wallet service.</span></li>
         </ul>
         <div class="cta-row" style="margin-top:28px"><a class="btn btn-dark" href="/app">Try a transfer</a></div>
       </div>
@@ -487,7 +491,7 @@
           <li><span class="tick st-dot-next">&#8250;</span><span><b><svg class="clogo sm" aria-hidden="true"><use href="/brand/logos.svg#lg-x"/></svg> Pay from X <em class="st st-next">Next</em></b>Tweet send @name 5 usdc. DOVI sends it from your account inside limits you set, replies with the claim link, and you can cancel until it is claimed.</span></li>
           <li><span class="tick">&#10003;</span><span><b>Pay many people <em class="st st-now">Now</em></b>Giveaways, bounties and campaign payouts. Paste a list, approve once, get a claim link for each person.</span></li>
           <li><span class="tick">&#10003;</span><span><b>Withdraw <em class="st st-now">Now</em></b>Move your USDC to your own Base wallet. A private route and cash out to naira come next.</span></li>
-          <li><span class="tick st-dot-next">&#8250;</span><span><b>Send from your AI chat <em class="st st-next">Next</em></b>A small connector for AI assistants with a hard dollar cap and approval above a limit.</span></li>
+          <li><span class="tick">&#10003;</span><span><b>Send from your AI chat <em class="st st-now">Now</em></b>A connector for AI assistants with a hard dollar cap per payment and per day that you set, and a key you can revoke.</span></li>
           <li><span class="tick st-dot-later">&#8250;</span><span><b><svg class="clogo sm" aria-hidden="true"><use href="/brand/logos.svg#lg-telegram"/></svg> Telegram and pay links <em class="st st-later">Later</em></b>The same actions in a bot, plus links and QR codes to get paid.</span></li>
         </ul>
       </div>
@@ -524,7 +528,7 @@
             <li>Typed money agent with approval</li>
             <li>Pay many people from one list</li>
             <li>Withdraw to your own Base wallet</li>
-            <li>Invite codes for the beta</li>
+            <li>Invite codes for the beta</li><li>Send from AI chat with a hard cap</li>
           </ul>
         </div>
         <div class="lane reveal">
@@ -533,7 +537,7 @@
             <li><svg class="clogo sm" aria-hidden="true"><use href="/brand/logos.svg#lg-x"/></svg>Pay from X: tweet a payment inside your limits</li>
             <li><svg class="clogo sm" aria-hidden="true"><use href="/brand/logos.svg#lg-ngn"/></svg>Naira value and a naira dollar swap, subject to liquidity</li>
             <li>One simple savings pot with a goal</li>
-            <li>Send from AI chat with a hard cap</li>
+            
             <li>Creator fees paid to an X handle</li>
             <li>Passkey claim, where the wallet supports it</li>
             <li>Optional private send, see below</li>
@@ -576,8 +580,8 @@
       </div>
       <div class="secure-grid">
         <div class="secure-card reveal"><h3>Walletless by design</h3><p>Your account is created from a familiar login. There is no seed phrase to lose and no extension to install.</p></div>
-        <div class="secure-card reveal"><h3>You approve every move</h3><p>Nothing leaves your account without a review and a confirmation from you, on every chain.</p></div>
-        <div class="secure-card reveal"><h3>Keys stay protected</h3><p>Signing happens inside a secure vault. Private keys are never exported into the app.</p></div>
+        <div class="secure-card reveal"><h3>You stay in control</h3><p>You review and approve every send. If you turn on Pay from X or make an agent key, DOVI sends only inside the limits you set, and you can switch it off at any time.</p></div>
+        <div class="secure-card reveal"><h3>Keys stay with Coinbase</h3><p>Your wallet is created and protected by Coinbase's embedded wallet service. DOVI never sees or stores a private key.</p></div>
       </div>
     </div>
   </section>
@@ -592,9 +596,9 @@
         <details class="reveal"><summary>What if they never claim it?</summary><p>The claim expires after 7 days and the money returns to you in full, with no fee. You can also reclaim it yourself at any time before it is claimed.</p></details>
         <details class="reveal"><summary>What does it cost?</summary><p>Sending to someone already on DOVI has no DOVI fee. Sending to a new handle or email costs 1 percent, minimum $0.10, paid by you on top, and only if they claim. The review screen shows the exact total before you approve.</p></details>
         <details class="reveal"><summary>Do I need a crypto wallet?</summary><p>No. You sign in with email, Google or X and DOVI creates the account. There is no seed phrase and nothing to install. The person you pay does not need one either.</p></details>
-        <details class="reveal"><summary>Can DOVI move my money without me?</summary><p>No. Every send needs your approval on DOVI. The agent, X and chat surfaces only prepare an action, they never sign it.</p></details>
+        <details class="reveal"><summary>Can DOVI move my money without me?</summary><p>Only inside limits you set yourself. A normal send needs your approval. If you turn on Pay from X or create an agent key, DOVI sends within the per payment and daily limits you chose, and you can switch them off or revoke a key at any time.</p></details>
         <details class="reveal"><summary>Is my balance insured?</summary><p>No. Balances are dollar stablecoins on Base, not bank deposits, and they are not insured. The beta has low limits.</p></details>
-        <details class="reveal"><summary>Which chains and currencies?</summary><p>USDC on Base today. Other chains and local currencies appear only after a real small mainnet send is proven.</p></details>
+        <details class="reveal"><summary>Which chains and currencies?</summary><p>During the beta, test USDC on the Base Sepolia test network. Other chains and local currencies appear only after a real small send is proven.</p></details>
       </div>
     </div>
   </section>
@@ -615,14 +619,14 @@
             <svg viewBox="0 0 128 128" aria-hidden="true"><rect width="128" height="128" rx="36" fill="#0c1c16"/><path d="M35 27h28c24 0 40 14 40 37s-16 37-40 37H35V27Zm27 55c13 0 20-6 20-18s-7-18-20-18h-6v36h6Z" fill="#24e47d"/><path d="M42 35v58" stroke="#f3f1e9" stroke-width="3" stroke-linecap="round" opacity=".82"/><circle cx="42" cy="35" r="4" fill="#ffe59b"/><circle cx="42" cy="93" r="4" fill="#ded5ff"/></svg>
             DOVI
           </a>
-          <p style="max-width:22em;font-size:14px;line-height:1.6;color:var(--muted-d)">Send dollars to anyone, by handle. A walletless dollar account, live on Base.</p>
+          <p style="max-width:22em;font-size:14px;line-height:1.6;color:var(--muted-d)">Send dollars to anyone, by handle. A walletless dollar account, in beta on Base.</p>
         </div>
         <div class="foot-links">
           <div class="foot-col"><b>Product</b><a href="/app">Open DOVI</a><a href="#send">Send</a><a href="/help">Help</a></div>
           <div class="foot-col"><b>Learn</b><a href="#how">How it works</a><a href="#demo">Try the demo</a><a href="#roadmap">Roadmap</a><a href="#security">Security</a></div>
         </div>
       </div>
-      <p class="fineprint">DOVI runs on Base. It is in beta with low limits. Balances are not insured deposits. A fee of 1 percent, minimum $0.10, applies when someone claims a payment. <a href="/terms">Terms</a> and <a href="/privacy">Privacy</a>.</p>
+      <p class="fineprint">DOVI runs on Base. It is in beta, on the Base Sepolia test network, with low limits. Balances are not insured deposits. A fee of 1 percent, minimum $0.10, applies when someone claims a payment. <a href="/terms">Terms</a>, <a href="/privacy">Privacy</a>, <a href="/refunds">Refunds</a>, <a href="/cookies">Cookies</a> and <a href="/data-request">Delete my data</a>.</p>
     </div>
   </footer>
 
@@ -700,5 +704,6 @@
     <span class="mb-brand"><svg viewBox="0 0 128 128" aria-hidden="true"><rect width="128" height="128" rx="36" fill="#0c1c16"/><path d="M35 27h28c24 0 40 14 40 37s-16 37-40 37H35V27Zm27 55c13 0 20-6 20-18s-7-18-20-18h-6v36h6Z" fill="#24e47d"/></svg>DOVI</span>
     <a class="btn btn-mint" href="/app">Open DOVI</a>
   </div>
+<script type="module" src="/js/consent.js?v=dev"></script>
 </body>
 </html>

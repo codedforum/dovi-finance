@@ -4,6 +4,7 @@ import { esc, usd, fmtDateTime, timeAgo } from './format.js?v=dev';
 import { sheet, copy, toast, errorText, logo, busy } from './ui.js?v=dev';
 import { avatarHtml, wireAvatars, fmtCount } from './people.js?v=dev';
 import { reportSheet } from './more.js?v=dev';
+import { mountMyData } from './mydata.js?v=dev';
 
 const NAMES = { x: 'X', email: 'Email', google: 'Google', telegram: 'Telegram' };
 const KL = { topup: 'Added via', claim_funded: 'Sent to', claim_sent: 'Claimed by', claim_returned: 'Taken back from', claim_expired: 'Expired, sent to', claim_received: 'Received', send: 'Sent to', receive: 'Received', withdraw: 'Withdrew to' };
@@ -144,5 +145,6 @@ export async function renderAccount(root, session, { go }) {
   root.querySelector('#so').addEventListener('click', signOutNow);
   wireLinks(root, () => renderAccount(root, session, { go }));
   mountSettings(root);
+  { const dc = root.querySelector('.dcol'); if (dc) { dc.insertAdjacentHTML('beforeend', '<div id="mydata"></div>'); mountMyData(root); } }
   const cw = root.querySelector('#cw'); if (cw) cw.addEventListener('click', async () => { if (await copy(a.address)) toast({ title: 'Address copied', ms: 2000 }); });
 }

@@ -21,6 +21,9 @@ const batch = require('./batch');
 const withdraw = require('./withdraw');
 const xpay = require('./xpay');
 const agentkeys = require('./agentkeys');
+const legal = require('./legal');
+const unsub = require('./unsubscribe');
+const datareq = require('./datarequests');
 const mcp = require('./mcp');
 const notifications = require('./notifications');
 const { listActivity } = require('./activity');
@@ -414,6 +417,21 @@ function createApp(ctx) {
   authed('POST', '/api/autopay/prepare', async ({ user, body }) => xpay.prepareEnable(ctx, { userId: user.id, perPaymentMicro: parseUsd(body.perPayment), perDayMicro: parseUsd(body.perDay) }), { rl: ['money', 40] });
   authed('POST', '/api/autopay/confirm', async ({ user, body }) => xpay.confirmEnable(ctx, { userId: user.id, perPaymentMicro: parseUsd(body.perPayment), perDayMicro: parseUsd(body.perDay) }), { rl: ['money', 90] });
   authed('POST', '/api/autopay/prepare-off', async ({ user }) => xpay.prepareDisable(ctx, { userId: user.id }), { rl: ['money', 40] });
+  const sendHtml = (res, status, html) => { res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', ...secHeaders() }); res.end(html); return { __handled: true }; };
+  router.add('GET', '/unsubscribe', async ({ res, query }) => { const t = query.get('t'); const email = unsub.verify(ctx, t); return sendHtml(res, email ? 200 : 400, email ? legal.unsubConfirm(ctx, t, email) : legal.unsubBad(ctx)); }, { auth: false, rl: ['public', 60] });
+  router.add('POST', '/unsubscribe', async ({ res, query }) => { const email = unsub.verify(ctx, query.get('t')); if (!email) return sendHtml(res, 400, legal.unsubBad(ctx)); unsub.optOut(ctx, email, 'link'); audit(ctx.db, { actor: 'system', action: 'email.unsubscribed', subject: unsub.mask(email) }); return sendHtml(res, 200, legal.unsubDone(ctx, email)); }, { auth: false, rl: ['public', 30] });
+  authed('GET', '/api/account/data-requests', async ({ user }) => ({ requests: datareq.list(ctx, user.id) }));
+  authed('POST', '/api/account/data-request', async ({ user, body }) => ({ request: datareq.create(ctx, { userId: user.id, kind: body.kind || 'delete', detail: body.detail }) }), { rl: ['money', 10] });
+  authed('POST', '/api/account/data-request/:id/cancel', async ({ user, params }) => ({ request: datareq.cancel(ctx, { userId: user.id, id: Number(params.id) }) }), { rl: ['money', 20] });
+  authed('GET', '/api/account/export', async ({ user, res }) => {
+    const data = datareq.exportData(ctx, user.id);
+    audit(ctx.db, { actor: 'user:' + user.id, action: 'datarequest.export' });
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'content-disposition': 'attachment; filename="dovi-my-data-' + new Date(ctx.now()).toISOString().slice(0, 10) + '.json"', 'cache-control': 'no-store', ...secHeaders() });
+    res.end(JSON.stringify(data, (_, v) => (typeof v === 'bigint' ? v.toString() : v), 2));
+    return { __handled: true };
+  }, { rl: ['money', 10] });
+  admin('GET', '/api/admin/data-requests', async () => ({ requests: datareq.adminList(ctx) }));
+  admin('POST', '/api/admin/data-requests/:id', async ({ params, body, identity }) => ({ request: datareq.adminSet(ctx, { id: Number(params.id), status: body.status, note: body.note, actor: 'admin:' + identity }) }));
   authed('GET', '/api/agent-keys', async ({ user }) => ({ keys: agentkeys.list(ctx, user.id), mcpUrl: ctx.cfg.publicUrl + '/mcp', available: !!ctx.executor }));
   authed('POST', '/api/agent-keys', async ({ user, body }) => agentkeys.create(ctx, { userId: user.id, name: body.name, perPaymentMicro: parseUsd(body.perPayment), perDayMicro: parseUsd(body.perDay), days: body.days }), { rl: ['money', 20] });
   authed('POST', '/api/agent-keys/:id/revoke', async ({ user, params }) => agentkeys.revoke(ctx, { userId: user.id, id: params.id }), { rl: ['money', 40] });
@@ -545,7 +563,7 @@ function createApp(ctx) {
     res.setHeader('x-request-id', rid);
     if (ctx.reqlog) res.on('finish', () => ctx.reqlog({ ts: new Date(t0).toISOString(), rid, m: req.method, p: require('./reqlog').redact(pathname), s: res.statusCode, ms: Date.now() - t0, u: req.__uid || null }));
     const fail = (e) => {
-      const known = e instanceof HttpError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof xpay.XPayError || e instanceof agentkeys.AgentKeyError || e instanceof waitlist.WaitlistError || e instanceof paylinks.PaylinkError || e instanceof receipts.ReceiptError || e instanceof giveaway.GiveawayError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
+      const known = e instanceof HttpError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof xpay.XPayError || e instanceof agentkeys.AgentKeyError || e instanceof datareq.DataRequestError || e instanceof waitlist.WaitlistError || e instanceof paylinks.PaylinkError || e instanceof receipts.ReceiptError || e instanceof giveaway.GiveawayError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
       const status = e instanceof ChainNotLive ? 503 : (e.status || (known ? 400 : 500));
       if (!known) console.error('[dovi] unhandled', e && e.stack || e);
       const code = e instanceof ChainNotLive ? 'chain_not_live' : (e.code || 'server_error');
@@ -557,14 +575,14 @@ function createApp(ctx) {
       const m = router.match(req.method === 'HEAD' ? 'GET' : req.method, pathname);
       if (m) {
         const { route, params } = m;
-        if (req.method !== 'GET' && req.method !== 'HEAD' && !originOk(req, ctx.cfg.publicUrl) && !(pathname.startsWith('/api/waitlist/') && waitlistOriginOk(req)) && !(req.url.startsWith('/api/waitlist/x/callback')) && !(req.url.startsWith('/api/auth/x/callback')) && !(req.url.startsWith('/api/csp-report')) && pathname !== '/mcp') throw new HttpError(403, 'bad_origin', 'That request was blocked.');
+        if (req.method !== 'GET' && req.method !== 'HEAD' && !originOk(req, ctx.cfg.publicUrl) && !(pathname.startsWith('/api/waitlist/') && waitlistOriginOk(req)) && !(req.url.startsWith('/api/waitlist/x/callback')) && !(req.url.startsWith('/api/auth/x/callback')) && !(req.url.startsWith('/api/csp-report')) && pathname !== '/mcp' && pathname !== '/unsubscribe') throw new HttpError(403, 'bad_origin', 'That request was blocked.');
         if (route.opts.rl) { const [bucket, max] = route.opts.rl; if (!hit(bucket + ':' + clientIp(req), max, 60000)) throw new HttpError(429, 'rate_limited', 'Too many requests. Please slow down.'); }
         const identity = sessionIdentity(ctx, req);
         const user = identity ? userFromSession(ctx, identity) : null;
         req.__uid = user ? user.id : null;
         if (route.opts.auth && !user) throw new HttpError(401, 'sign_in_required', 'Please sign in.');
         if (route.opts.admin && !(ctx.cfg.admins.includes(String(identity).toLowerCase()) || ctx.cfg.admins.includes('user:' + user.id))) throw new HttpError(403, 'forbidden', 'Not allowed.');
-        const body = req.method === 'POST' ? await readJson(req) : {};
+        const body = req.method === 'POST' && pathname !== '/unsubscribe' ? await readJson(req) : {};
         const out = await route.handler({ req, res, params, query: url.searchParams, body, identity, user });
         if (out && out.__handled) return;
         if (out && out.__redirect) { const h = { location: out.__redirect, 'cache-control': 'no-store' }; if (out.__cookie) h['set-cookie'] = out.__cookie; res.writeHead(302, h); return res.end(); }
@@ -572,6 +590,8 @@ function createApp(ctx) {
         if (out && out.__cookie) { h['set-cookie'] = out.__cookie; delete out.__cookie; }
         return json(res, 200, out, h);
       }
+      const LEGAL = { '/privacy': 'privacy', '/privacy.html': 'privacy', '/terms': 'terms', '/terms.html': 'terms', '/refunds': 'refunds', '/cookies': 'cookies', '/data-request': 'data-request' };
+      if ((req.method === 'GET' || req.method === 'HEAD') && LEGAL[pathname.replace(/\/$/, '')]) { const html = legal.render(ctx, LEGAL[pathname.replace(/\/$/, '')]); if (html) { sendHtml(res, 200, html); return; } }
       const gvPage = /^\/g\/\d{1,10}$/.test(pathname);
       if (gvPage && (req.method === 'GET' || req.method === 'HEAD')) { if (await serveGiveawayPage(req, res, pathname)) return; }
       const proofPage = /^\/r\/[2-9a-hj-km-np-zA-HJ-NP-Z]{12}$/.test(pathname);

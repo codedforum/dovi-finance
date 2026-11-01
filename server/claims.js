@@ -46,7 +46,10 @@ function claimLink(ctx, row) { return ctx.cfg.publicUrl + (row.short ? '/c/' + r
 
 function mail(ctx, to, kind, data, ref) {
   if (!ctx.mailer) return;
-  const m = emails.render(kind, data);
+  const unsubscribe = require('./unsubscribe');
+  const optional = emails.OPTIONAL_KINDS.has(kind);
+  if (optional && unsubscribe.isOptedOut(ctx.db, to)) { audit(ctx.db, { actor: 'system', action: 'email.skipped_optout', subject: ref, data: { kind } }); return; }
+  const m = emails.render(kind, data, { unsubUrl: optional ? unsubscribe.link(ctx, to) : null, business: ctx.cfg.business });
   Promise.resolve(ctx.mailer.send({ to, ...m })).then(
     () => audit(ctx.db, { actor: 'system', action: 'email.sent', subject: ref, data: { kind } }),
     (e) => audit(ctx.db, { actor: 'system', action: 'email.failed', subject: ref, data: { kind, error: String(e && e.message || e).slice(0, 120) } }),
@@ -324,4 +327,4 @@ function sweep(ctx) {
   return { expiring, expired: Number(done.changes) };
 }
 
-module.exports = { lockFor, autoFor, release, newShort, detailFor, ClaimError, createDraft, confirmFunded, publicView, prepareClaim, confirmClaimed, prepareReclaim, confirmReclaimed, listForSender, sweep, effectiveStatus, view, ON };
+module.exports = { mail, lockFor, autoFor, release, newShort, detailFor, ClaimError, createDraft, confirmFunded, publicView, prepareClaim, confirmClaimed, prepareReclaim, confirmReclaimed, listForSender, sweep, effectiveStatus, view, ON };

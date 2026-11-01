@@ -20,6 +20,7 @@ import { $, $$, toast, errorText } from './ui.js?v=dev';
 const SCREENS = { home: renderHome, send: renderSend, activity: renderActivity, agent: renderAgent, account: renderAccount, batch: renderBatch, withdraw: renderWithdraw, autopay: renderAutopay, keys: renderAgentKeys, links: renderLinks, invite: renderInvite, giveaways: renderGiveaways, statements: renderStatements };
 const session = { address: null, user: null };
 
+const TITLES = { home: 'Home', send: 'Send dollars', activity: 'Activity', agent: 'Ask DOVI', account: 'Account', batch: 'Pay many people', withdraw: 'Withdraw', autopay: 'Pay from X', links: 'Payment links', invite: 'Invite friends', giveaways: 'Giveaways', statements: 'Statements', keys: 'Agent keys' };
 function current() { const h = (location.hash || '#home').slice(1); return SCREENS[h] ? h : 'home'; }
 
 function go(name) { if (location.hash !== '#' + name) location.hash = name; else show(); }
@@ -29,7 +30,9 @@ function show() {
   const name = current();
   $$('.tab').forEach((t) => (t.dataset.t === name ? t.setAttribute('aria-current', 'page') : t.removeAttribute('aria-current')));
   const view = $('#view'); view.innerHTML = ''; view.dataset.screen = name;
-  Promise.resolve().then(() => SCREENS[name](view, session, { go })).catch((e) => { view.innerHTML = '<p class="err">' + errorText(e) + '</p>'; });
+  const title = TITLES[name] || 'DOVI';
+  try { document.title = title + '. DOVI'; } catch { /* title is cosmetic */ }
+  Promise.resolve().then(() => SCREENS[name](view, session, { go })).catch((e) => { view.innerHTML = '<p class="err">' + errorText(e) + '</p>'; }).then(() => { if (view.dataset.screen === name && !view.querySelector('h1')) view.insertAdjacentHTML('afterbegin', '<h1 class="sr-only">' + title + '</h1>'); });
   window.scrollTo(0, 0);
   view.focus({ preventScroll: true });
 }

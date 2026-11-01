@@ -17,6 +17,7 @@ async function newPage(browser, vp) {
   const ctx = await browser.createBrowserContext();
   const page = await ctx.newPage();
   await page.setViewport(vp);
+  await page.evaluateOnNewDocument(() => { try { localStorage.setItem('dovi.cookie-notice', '1'); } catch { /* storage blocked */ } });
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('pageerror', (e) => errors.push('PAGEERR ' + e.message));
   page.on('requestfailed', (r) => { if (!/fonts\.g|fxtwitter/.test(r.url())) errors.push('REQFAIL ' + r.url()); });

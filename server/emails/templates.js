@@ -16,9 +16,9 @@ function layout({ preheader, title, bodyHtml, cta, ctaHref, small }) {
     + '<h1 style="margin:0 0 10px;font-size:24px;line-height:1.2;letter-spacing:-.02em;color:#07130f">' + esc(title) + '</h1>'
     + bodyHtml
     + (cta ? '<p style="margin:24px 0 8px"><a href="' + esc(ctaHref) + '" style="display:inline-block;background:#24e47d;color:#07130f;text-decoration:none;font-weight:800;font-size:16px;padding:14px 26px;border-radius:999px">' + esc(cta) + '</a></p>' : '')
-    + (small ? '<p style="margin:14px 0 0;font-size:13px;color:#64716b">' + small + '</p>' : '')
+    + (small ? '<p style="margin:14px 0 0;font-size:13px;color:#56625c">' + small + '</p>' : '')
     + '</td></tr>'
-    + '<tr><td style="padding:16px 8px;font-size:12.5px;line-height:1.5;color:#64716b">' + esc(SAFETY) + ' ' + esc(FOOT) + '</td></tr>'
+    + '<tr><td style="padding:16px 8px;font-size:12.5px;line-height:1.5;color:#56625c">' + esc(SAFETY) + ' ' + esc(FOOT) + '</td></tr>'
     + '</table></td></tr></table></body></html>';
 }
 
@@ -75,9 +75,25 @@ const T = {
   },
 };
 
-function render(kind, data) {
-  if (!T[kind]) throw new Error('unknown_email:' + kind);
-  return T[kind](data);
+const OPTIONAL_KINDS = new Set(['claimInvite', 'claimReminder', 'claimCompleted', 'claimReturned', 'paymentReceived']);
+
+function footerOf({ unsubUrl, business }) {
+  const b = business || {};
+  const who = [b.name, b.address, b.country].filter(Boolean).join(', ');
+  const html = '<tr><td style="padding:0 8px 18px;font-size:12.5px;line-height:1.55;color:#56625c">'
+    + (unsubUrl ? 'You get this email because a payment on DOVI involves this address. <a href="' + esc(unsubUrl) + '" style="color:#07130f;text-decoration:underline">Unsubscribe from DOVI emails</a>.<br>' : '')
+    + (who ? esc(who) + (b.email ? ', ' + esc(b.email) : '') : (b.email ? esc(b.email) : ''))
+    + '</td></tr>';
+  const text = '\n--\n' + (unsubUrl ? 'You get this email because a payment on DOVI involves this address.\nUnsubscribe: ' + unsubUrl + '\n' : '') + (who ? who + (b.email ? ', ' + b.email : '') + '\n' : '');
+  return { html, text };
 }
 
-module.exports = { render, SAFETY, esc };
+function render(kind, data, opts = {}) {
+  if (!T[kind]) throw new Error('unknown_email:' + kind);
+  const m = T[kind](data);
+  const f = footerOf({ unsubUrl: OPTIONAL_KINDS.has(kind) ? opts.unsubUrl : null, business: opts.business });
+  const tail = '</table></td></tr></table></body></html>';
+  return { ...m, html: m.html.endsWith(tail) ? m.html.slice(0, -tail.length) + f.html + tail : m.html, text: String(m.text || '') + f.text, headers: OPTIONAL_KINDS.has(kind) && opts.unsubUrl ? { 'List-Unsubscribe': '<' + opts.unsubUrl + '>', 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } : undefined };
+}
+
+module.exports = { render, SAFETY, esc, OPTIONAL_KINDS };

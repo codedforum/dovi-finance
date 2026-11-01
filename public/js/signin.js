@@ -7,7 +7,7 @@ export async function signInSheet({ title = 'Sign in to DOVI', lead = 'No wallet
   const opts = await wallet.authOptions();
   return new Promise((resolve) => {
     let done = false;
-    const s = sheet('<h2>' + esc(title) + '</h2><p class="hint">' + esc(lead) + '</p><div class="signin-opts" id="so"></div><div id="msg" class="err" role="alert" hidden></div>', { label: title, onClose: () => { if (!done) resolve(false); } });
+    const s = sheet('<h2>' + esc(title) + '</h2><p class="hint">' + esc(lead) + '</p><div class="signin-opts" id="so"></div><div id="msg" class="err" role="alert" hidden></div><p class="hint consent">By continuing you agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy</a>. Coinbase creates and protects your wallet. DOVI only uses the cookies it needs.</p>', { label: title, onClose: () => { if (!done) resolve(false); } });
     const so = s.el.querySelector('#so'); const msg = s.el.querySelector('#msg');
     const fail = (e) => { msg.hidden = false; msg.textContent = errorText(e); };
     const ok = () => { done = true; s.close(); resolve(true); };

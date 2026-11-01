@@ -16,7 +16,7 @@ async function login(page, identity, label) {
   await page.evaluate(async (identity, label) => { await fetch('/api/dev/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ identity, label }) }); }, identity, label);
 }
 async function mk(browser) {
-  const ctx = await browser.createBrowserContext(); const page = await ctx.newPage(); await page.setViewport(M);
+  const ctx = await browser.createBrowserContext(); const page = await ctx.newPage(); await page.setViewport(M); await page.evaluateOnNewDocument(() => { try { localStorage.setItem('dovi.cookie-notice', '1'); } catch { /* storage blocked */ } });
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('pageerror', (e) => errors.push('PAGEERR ' + e.message));
   return page;
@@ -147,11 +147,24 @@ const noOverflow = (p) => p.evaluate(() => document.documentElement.scrollWidth 
   ok('autopay turns off', /Pay from X is off/.test(await text(bob)));
 
   // desktop
-  const d = await browser.createBrowserContext(); const dp = await d.newPage(); await dp.setViewport({ width: 1280, height: 900 });
+  const d = await browser.createBrowserContext(); const dp = await d.newPage(); await dp.setViewport({ width: 1280, height: 900 }); await dp.evaluateOnNewDocument(() => { try { localStorage.setItem('dovi.cookie-notice', '1'); } catch { /* storage blocked */ } });
   await login(dp, 'email:alice@mail.com', 'alice@mail.com'); await dp.goto(BASE + '/app#batch', { waitUntil: 'networkidle2' }); await sleep(900);
   await dp.screenshot({ path: SHOTS + '/11-batch-desktop.png' });
   ok('desktop batch page has no overflow', await noOverflow(dp));
   const realErrors = errors.filter((e) => !/status of 400/.test(e));
+  // cookie notice and legal pages (a fresh browser that has not dismissed the notice)
+  { const fc = await browser.createBrowserContext(); const fp = await fc.newPage(); await fp.setViewport(M);
+    await fp.goto(BASE + '/', { waitUntil: 'networkidle2' }); await sleep(600);
+    ok('first visit shows the cookie notice with a policy link', !!(await fp.$('#cookie-notice')) && !!(await fp.$('#cookie-notice a[href="/cookies"]')));
+    await fp.focus('#cookie-notice button'); await fp.keyboard.press('Enter'); await sleep(300);
+    ok('the notice closes from the keyboard', !(await fp.$('#cookie-notice')));
+    await fp.reload({ waitUntil: 'networkidle2' }); await sleep(500);
+    ok('the notice stays closed on the next visit', !(await fp.$('#cookie-notice')));
+    for (const [path, re] of [['/privacy', /What we collect/], ['/terms', /What DOVI is/], ['/refunds', /Taking a payment back/], ['/cookies', /dovi_sess/], ['/data-request', /Request deletion/]]) {
+      await fp.goto(BASE + path, { waitUntil: 'networkidle2' }); const tx = await fp.evaluate(() => document.body.innerText);
+      ok('legal page ' + path + ' renders with a skip link and the footer links', re.test(tx) && /Skip to content/.test(tx) && /Delete my data/.test(tx));
+    }
+    await fc.close(); }
   ok('no unexpected console errors', realErrors.length === 0, realErrors.slice(0, 3).join(' || '));
   await browser.close();
   const failed = results.filter((x) => !x).length;
