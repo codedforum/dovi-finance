@@ -154,3 +154,25 @@ test('a statement downloads as a real PDF with a valid cross reference table and
   assert.equal((await s.call('GET', '/api/statements/2999-01/pdf', { identity: id })).status, 404);
   await s.close();
 });
+
+test('waitlist announcement: dry run counts only, opted out and already sent people are skipped, every email has the unsubscribe link and the waitlist reason', async () => {
+  const waitlist = require('../server/waitlist');
+  const ctx = makeCtx({ env: { DOVI_ENV: 'test' } });
+  ctx.cfg.publicUrl = 'https://dovi.test';
+  const ins = ctx.db.prepare('INSERT INTO waitlist (x_id, x_handle, name, email, ref_code, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, 1, 1)');
+  ins.run('1', 'a', 'Ada Obi', 'a@mail.com', 'AAAAAA'); ins.run('2', 'b', 'Bo', 'b@mail.com', 'BBBBBB'); ins.run('3', 'c', 'Cy', null, 'CCCCCC'); ins.run('4', 'd', 'Di', 'd@mail.com', 'DDDDDD');
+  unsub.optOut(ctx, 'b@mail.com');
+  const sent = []; ctx.mailer = { send: async (m) => { if (m.to === 'd@mail.com') throw new Error('smtp down'); sent.push(m); } };
+  const content = { subject: 'DOVI is open', headline: 'DOVI is open', paragraphs: ['You can sign in now.'], ctaLabel: 'Open DOVI', ctaHref: 'https://dovi.test/app' };
+  const dry = await waitlist.announce(ctx, { campaign: 'launch-1', content });
+  assert.deepEqual([dry.eligible, dry.optedOut, dry.withoutEmail, dry.sent], [2, 1, 1, 0]);
+  assert.equal(sent.length, 0);
+  const real = await waitlist.announce(ctx, { campaign: 'launch-1', content, send: true });
+  assert.deepEqual([real.sent, real.failed], [1, 1]);
+  assert.equal(sent[0].to, 'a@mail.com'); assert.match(sent[0].subject, /DOVI is open/); assert.match(sent[0].html, /Hi Ada,/);
+  assert.match(sent[0].html, /you joined the DOVI waitlist/); assert.match(sent[0].html, /\/unsubscribe\?t=/); assert.match(sent[0].text, /Unsubscribe: https:\/\/dovi\.test\/unsubscribe/);
+  assert.match(sent[0].headers['List-Unsubscribe-Post'], /One-Click/);
+  const again = await waitlist.announce(ctx, { campaign: 'launch-1', content, send: true });
+  assert.deepEqual([again.alreadySent, again.sent, again.failed], [1, 0, 1]);
+  await assert.rejects(waitlist.announce(ctx, { campaign: 'x', content }), /Campaign needs/);
+});

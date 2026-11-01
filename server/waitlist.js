@@ -106,4 +106,36 @@ function forAppUser(ctx, userId) {
   return join(ctx, { xId: String(x.provider_id), handle: x.label ? String(x.label).replace(/^@/, '') : null, name: u && u.display_name && !String(u.display_name).startsWith('@') ? u.display_name : null, avatar: null }, null, 'app').row;
 }
 
-module.exports = { byCode, forAppUser, WaitlistError, mintSession, readSession, cookieFor, clearCookie, join, profile, setEmail, me, normRef, COOKIE };
+function announceRecipients(ctx, campaign) {
+  const unsub = require('./unsubscribe');
+  const rows = ctx.db.prepare('SELECT w.id, w.name, w.email FROM waitlist w WHERE w.email IS NOT NULL ORDER BY w.id').all();
+  const sent = new Set(ctx.db.prepare('SELECT waitlist_id FROM waitlist_sends WHERE campaign = ?').all(campaign).map((r) => r.waitlist_id));
+  const out = { eligible: [], optedOut: 0, alreadySent: 0, withoutEmail: ctx.db.prepare('SELECT COUNT(*) AS n FROM waitlist WHERE email IS NULL').get().n };
+  for (const r of rows) {
+    if (sent.has(r.id)) out.alreadySent += 1;
+    else if (unsub.isOptedOut(ctx.db, r.email)) out.optedOut += 1;
+    else out.eligible.push(r);
+  }
+  return out;
+}
+
+async function announce(ctx, { campaign, content, send = false }) {
+  if (!/^[a-z0-9-]{3,40}$/.test(String(campaign || ''))) throw new WaitlistError('bad_campaign', 'Campaign needs 3 to 40 lowercase letters, digits or dashes.');
+  const emails = require('./emails/templates'); const unsub = require('./unsubscribe'); const { audit } = require('./audit');
+  const plan = announceRecipients(ctx, campaign);
+  const report = { campaign, eligible: plan.eligible.length, optedOut: plan.optedOut, alreadySent: plan.alreadySent, withoutEmail: plan.withoutEmail, sent: 0, failed: 0 };
+  if (!send) return report;
+  if (!ctx.mailer) throw new WaitlistError('no_mailer', 'No mailer is configured.', 503);
+  for (const r of plan.eligible) {
+    const m = emails.render('waitlistNote', { ...content, name: r.name }, { unsubUrl: unsub.link(ctx, r.email), business: ctx.cfg.business });
+    try {
+      await ctx.mailer.send({ to: r.email, ...m });
+      ctx.db.prepare('INSERT OR IGNORE INTO waitlist_sends (campaign, waitlist_id, sent_at) VALUES (?, ?, ?)').run(campaign, r.id, now(ctx));
+      report.sent += 1;
+    } catch { report.failed += 1; }
+  }
+  audit(ctx.db, { actor: 'system', action: 'waitlist.announced', subject: campaign, data: { sent: report.sent, failed: report.failed } });
+  return report;
+}
+
+module.exports = { announce, announceRecipients, byCode, forAppUser, WaitlistError, mintSession, readSession, cookieFor, clearCookie, join, profile, setEmail, me, normRef, COOKIE };

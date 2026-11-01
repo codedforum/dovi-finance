@@ -26,6 +26,15 @@ const p = (t) => '<p style="margin:0 0 12px;font-size:16px;line-height:1.55;colo
 function when(expirySec, nowMs) { const left = expirySec * 1000 - nowMs; if (left <= 0) return 'soon'; if (left <= 86400000) return 'in less than a day'; const d = Math.ceil(left / 86400000); return 'in about ' + d + (d === 1 ? ' day' : ' days'); }
 
 const T = {
+  waitlistNote({ subject, name, headline, paragraphs, ctaLabel, ctaHref }) {
+    const hi = name ? 'Hi ' + String(name).split(' ')[0] + ',' : 'Hi,';
+    const paras = (paragraphs || []).map(String);
+    return {
+      subject: String(subject),
+      html: layout({ preheader: paras[0] || String(headline), title: String(headline), bodyHtml: p(esc(hi)) + paras.map((t) => p(esc(t))).join(''), cta: ctaLabel, ctaHref }),
+      text: hi + '\n\n' + paras.join('\n\n') + (ctaHref ? '\n\n' + (ctaLabel || 'Open DOVI') + ': ' + ctaHref : '') + '\n\n' + SAFETY + '\n',
+    };
+  },
   claimInvite({ fromName, amountMicro, link, expiry, now = Date.now() }) {
     const amt = formatUsd(amountMicro); const exp = when(expiry, now);
     return {
@@ -75,23 +84,24 @@ const T = {
   },
 };
 
-const OPTIONAL_KINDS = new Set(['claimInvite', 'claimReminder', 'claimCompleted', 'claimReturned', 'paymentReceived']);
+const OPTIONAL_KINDS = new Set(['claimInvite', 'claimReminder', 'claimCompleted', 'claimReturned', 'paymentReceived', 'waitlistNote']);
+const WAITLIST_KINDS = new Set(['waitlistNote']);
 
-function footerOf({ unsubUrl, business }) {
+function footerOf({ unsubUrl, business, reason = 'a payment on DOVI involves this address' }) {
   const b = business || {};
   const who = [b.name, b.address, b.country].filter(Boolean).join(', ');
   const html = '<tr><td style="padding:0 8px 18px;font-size:12.5px;line-height:1.55;color:#56625c">'
-    + (unsubUrl ? 'You get this email because a payment on DOVI involves this address. <a href="' + esc(unsubUrl) + '" style="color:#07130f;text-decoration:underline">Unsubscribe from DOVI emails</a>.<br>' : '')
+    + (unsubUrl ? 'You get this email because ' + esc(reason) + '. <a href="' + esc(unsubUrl) + '" style="color:#07130f;text-decoration:underline">Unsubscribe from DOVI emails</a>.<br>' : '')
     + (who ? esc(who) + (b.email ? ', ' + esc(b.email) : '') : (b.email ? esc(b.email) : ''))
     + '</td></tr>';
-  const text = '\n--\n' + (unsubUrl ? 'You get this email because a payment on DOVI involves this address.\nUnsubscribe: ' + unsubUrl + '\n' : '') + (who ? who + (b.email ? ', ' + b.email : '') + '\n' : '');
+  const text = '\n--\n' + (unsubUrl ? 'You get this email because ' + reason + '.\nUnsubscribe: ' + unsubUrl + '\n' : '') + (who ? who + (b.email ? ', ' + b.email : '') + '\n' : '');
   return { html, text };
 }
 
 function render(kind, data, opts = {}) {
   if (!T[kind]) throw new Error('unknown_email:' + kind);
   const m = T[kind](data);
-  const f = footerOf({ unsubUrl: OPTIONAL_KINDS.has(kind) ? opts.unsubUrl : null, business: opts.business });
+  const f = footerOf({ unsubUrl: OPTIONAL_KINDS.has(kind) ? opts.unsubUrl : null, business: opts.business, reason: WAITLIST_KINDS.has(kind) ? 'you joined the DOVI waitlist' : undefined });
   const tail = '</table></td></tr></table></body></html>';
   return { ...m, html: m.html.endsWith(tail) ? m.html.slice(0, -tail.length) + f.html + tail : m.html, text: String(m.text || '') + f.text, headers: OPTIONAL_KINDS.has(kind) && opts.unsubUrl ? { 'List-Unsubscribe': '<' + opts.unsubUrl + '>', 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } : undefined };
 }
