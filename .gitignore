@@ -19,3 +19,6 @@ contracts/cache/
 contracts/broadcast/
 .superpowers/
 logs/
+
+# downloaded library tarball, not source
+contracts/lib/openzeppelin-contracts-upgradeable-dl/
