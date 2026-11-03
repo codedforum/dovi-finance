@@ -324,6 +324,7 @@ function listForSender(ctx, userId) {
 
 function sweep(ctx) {
   const t = nowSec(ctx);
+  ctx.db.prepare("DELETE FROM kv WHERE k LIKE 'xstate:%' AND updated_at < ?").run(nowMs(ctx) - 15 * 60 * 1000);
   const soon = ctx.db.prepare("SELECT * FROM claims WHERE status = 'funded' AND expiry > ? AND expiry <= ?").all(t, t + 86400);
   let expiring = 0;
   for (const r of soon) {

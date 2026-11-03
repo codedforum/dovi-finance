@@ -49,7 +49,13 @@ function userFromSessionIdentity(db, sessionIdentity, { label = null, now = Date
   return user;
 }
 
+class AddressTaken extends Error {
+  constructor() { super('That wallet address already belongs to another account.'); this.name = 'AddressTaken'; this.code = 'address_taken'; this.status = 409; }
+}
+
 function setAddress(db, userId, chain, address, now = Date.now()) {
+  const other = db.prepare('SELECT user_id FROM addresses WHERE chain = ? AND lower(address) = lower(?) AND user_id <> ?').get(chain, address, userId);
+  if (other) throw new AddressTaken();
   db.prepare('INSERT INTO addresses (user_id, chain, address, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, chain) DO UPDATE SET address = excluded.address, updated_at = excluded.updated_at').run(userId, chain, address, now);
 }
 
@@ -58,4 +64,4 @@ function getAddress(db, userId, chain) {
   return r ? r.address : null;
 }
 
-module.exports = { IdentityTaken, upsertUser, linkIdentity, findUserByIdentity, userIdentities, userHasIdentity, userFromSessionIdentity, setAddress, getAddress };
+module.exports = { AddressTaken, IdentityTaken, upsertUser, linkIdentity, findUserByIdentity, userIdentities, userHasIdentity, userFromSessionIdentity, setAddress, getAddress };

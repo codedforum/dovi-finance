@@ -15,7 +15,7 @@ const MAX_KEYS = 10;
 function dayStartMs(ctx) { return Date.parse(utcDay(nowMs(ctx)) + 'T00:00:00Z'); }
 
 function spentToday(ctx, keyId) {
-  const r = ctx.db.prepare("SELECT COALESCE(SUM(CAST(amount_micro AS INTEGER)), 0) AS s FROM claims WHERE agent_key_id = ? AND funded_at IS NOT NULL AND funded_at >= ?").get(keyId, dayStartMs(ctx));
+  const r = ctx.db.prepare("SELECT COALESCE(SUM(CAST(amount_micro AS INTEGER)), 0) AS s FROM claims WHERE agent_key_id = ? AND ((funded_at IS NOT NULL AND funded_at >= ?) OR (status = 'draft' AND created_at >= ?))").get(keyId, dayStartMs(ctx), Math.max(dayStartMs(ctx), nowMs(ctx) - 15 * 60 * 1000));
   return BigInt(r.s);
 }
 

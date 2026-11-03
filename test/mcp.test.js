@@ -132,14 +132,17 @@ test('a frozen owner, a turned off Pay from X, a bad recipient and an unknown ac
   assert.equal(w.ctx.executor.calls.length, 0);
 });
 
-test('one key cannot read another key payments, and a failed send takes nothing and is not counted', async () => {
+test('one key cannot read another key payments, and a failed send stays reserved against the cap for 15 minutes and stays listed', async () => {
   const w = world(); const k1 = mk(w); const k2 = mk(w, { name: 'other' });
   const s = await call(w, k1.key, 'dovi_send_payment', { to: '@bob', amount_usd: '1', idempotency_key: 'own-00000001' });
   assert.equal((await call(w, k2.key, 'dovi_get_payment', { claim_id: s.out.claim_id })).out.error, 'not_found');
   w.ctx.executor.createClaimFor = async () => { throw new Error('rpc down'); };
   const f = await call(w, k2.key, 'dovi_send_payment', { to: '@kofi', amount_usd: '1', idempotency_key: 'fail-0000001' });
   assert.equal(f.out.error, 'send_failed');
-  assert.equal((await call(w, k2.key, 'dovi_get_limits')).out.spent_today_usd, '$0.00');
+  assert.equal((await call(w, k2.key, 'dovi_get_limits')).out.spent_today_usd, '$1.00');
+  const listed = (await call(w, k2.key, 'dovi_list_payments')).out.payments;
+  assert.equal(listed.length, 1);
+  assert.match(f.out.message || JSON.stringify(f.out), /Payment id /);
 });
 
 test('over HTTP a missing or wrong key gets 401 and a good key gets the JSON-RPC answer', async () => {

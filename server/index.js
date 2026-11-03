@@ -43,6 +43,8 @@ function buildCtx(env = process.env) {
   return ctx;
 }
 
+const once = (fn) => { let busy = false; return () => { if (busy) return; busy = true; Promise.resolve().then(fn).catch(() => {}).finally(() => { busy = false; }); }; };
+
 function start() {
   const ctx = buildCtx();
   ctx.registry.assertRegistryHonest();
@@ -52,11 +54,11 @@ function start() {
   const timers = [];
   timers.push(setInterval(() => { try { claims.sweep(ctx); } catch (e) { console.error('[dovi] sweep', e.message); } }, 10 * 60 * 1000));
   if (ctx.chain) { const drift = () => require('./drift').check(ctx).then((d) => { if (d.length) console.error('[dovi] config drift: ' + d.join('; ')); }).catch((e) => console.error('[dovi] drift check', e.message)); drift(); timers.push(setInterval(drift, 10 * 60 * 1000)); }
-  if (ctx.chain) timers.push(setInterval(() => { syncEvents(ctx, { startBlock: Number(ctx.env.DOVI_CLAIM_DEPLOY_BLOCK || 0) }).catch((e) => console.error('[dovi] index', e.message)); }, 60 * 1000));
-  if (ctx.env.DOVI_AUTORELEASE !== '0') timers.push(setInterval(() => { require('./autorelease').releaseDue(ctx).catch((e) => console.error('[dovi] auto release', e.message)); }, 60 * 1000));
-  if (ctx.engagement && cfg.giveaway) timers.push(setInterval(() => { require('./giveaway').drawDue(ctx).catch((e) => console.error('[dovi] giveaway draw', e.message)); }, 60 * 1000));
-  if (ctx.mentions && ctx.executor) timers.push(setInterval(() => { require('./xpay').pollMentions(ctx).catch((e) => console.error('[dovi] x mentions', e.message)); }, Math.max(1, Number(ctx.env.DOVI_XPAY_POLL_MIN || 10)) * 60 * 1000));
-  if (ctx.xposter) timers.push(setInterval(() => { require('./xposter').flushOutbox(ctx).catch((e) => console.error('[dovi] x outbox', e.message)); }, 20 * 1000));
+  if (ctx.chain) timers.push(setInterval(once(() => syncEvents(ctx, { startBlock: Number(ctx.env.DOVI_CLAIM_DEPLOY_BLOCK || 0) }).catch((e) => console.error('[dovi] index', e.message))), 60 * 1000));
+  if (ctx.env.DOVI_AUTORELEASE !== '0') timers.push(setInterval(once(() => require('./autorelease').releaseDue(ctx).catch((e) => console.error('[dovi] auto release', e.message))), 60 * 1000));
+  if (ctx.engagement && cfg.giveaway) timers.push(setInterval(once(() => require('./giveaway').drawDue(ctx).catch((e) => console.error('[dovi] giveaway draw', e.message))), 60 * 1000));
+  if (ctx.mentions && ctx.executor) timers.push(setInterval(once(() => require('./xpay').pollMentions(ctx).catch((e) => console.error('[dovi] x mentions', e.message))), Math.max(1, Number(ctx.env.DOVI_XPAY_POLL_MIN || 10)) * 60 * 1000));
+  if (ctx.xposter) timers.push(setInterval(once(() => require('./xposter').flushOutbox(ctx).catch((e) => console.error('[dovi] x outbox', e.message))), 20 * 1000));
   timers.forEach((t) => t.unref && t.unref());
   const stop = (sig) => { console.log(sig + ' received, closing DOVI'); ctx.hub.close(); server.close(() => process.exit(0)); setTimeout(() => process.exit(1), 10000).unref(); };
   process.on('SIGTERM', () => stop('SIGTERM'));

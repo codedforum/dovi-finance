@@ -103,7 +103,8 @@ async function draw(ctx, row) {
   const result = { eligible: pool.length, seed, poolHash, winners: winners.map((id) => ({ id, handle: handles.get(id) || null })), drawnAt: nowOf(ctx), likesChecked: false };
   const ins = ctx.db.prepare('INSERT OR IGNORE INTO giveaway_pool (giveaway_id, x_id, handle) VALUES (?, ?, ?)');
   for (const id of pool.slice(0, 5000)) ins.run(row.id, id, handles.get(id) || null);
-  ctx.db.prepare("UPDATE giveaways SET status = 'drawn', result = ?, drawn_at = ? WHERE id = ?").run(JSON.stringify(result), result.drawnAt, row.id);
+  const won = ctx.db.prepare("UPDATE giveaways SET status = 'drawn', result = ?, drawn_at = ? WHERE id = ? AND status = 'open'").run(JSON.stringify(result), result.drawnAt, row.id);
+  if (!Number(won.changes)) return null;
   audit(ctx.db, { actor: 'system', action: 'giveaway.draw', subject: String(row.id), data: { eligible: pool.length, winners: winners.length } });
   return { id: row.id, result };
 }

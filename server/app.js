@@ -43,6 +43,9 @@ function createApp(ctx) {
   const router = makeRouter();
   const hit = makeLimiter(ctx.now);
   const secure = ctx.cfg.publicUrl.startsWith('https://');
+  const xsCookie = (nonce) => 'dovi_xs=' + nonce + '; Path=/; Max-Age=600; HttpOnly; SameSite=Lax' + (secure ? '; Secure' : '');
+  const xsClear = () => 'dovi_xs=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax' + (secure ? '; Secure' : '');
+  const xsRead = (req) => { const m = /(?:^|;\s*)dovi_xs=([A-Za-z0-9_-]+)/.exec(req.headers.cookie || ''); return m ? m[1] : null; };
 
   const pub = (method, pattern, handler, opts) => router.add(method, pattern, handler, { ...opts, auth: false });
   const authed = (method, pattern, handler, opts) => router.add(method, pattern, handler, { ...opts, auth: true });
@@ -117,12 +120,12 @@ function createApp(ctx) {
     return { ok: true, email: g.email, name: g.name, __cookie: issueSession(ctx, req, l.identity, { secure }) };
   }, { rl: ['auth', 12] });
   pub('GET', '/api/auth/x/start', async ({ req, user, query, res }) => {
-    const inv = query.get('invite'); const { url } = startXLogin(ctx, { linkUserId: user ? user.id : null, returnTo: query.get('return') || '/app', extra: inv && waitlist.normRef(inv) ? { kind: 'login', invite: waitlist.normRef(inv) } : null });
-    return { __redirect: url };
+    const inv = query.get('invite'); const { url, nonce } = startXLogin(ctx, { linkUserId: user ? user.id : null, returnTo: query.get('return') || '/app', extra: inv && waitlist.normRef(inv) ? { kind: 'login', invite: waitlist.normRef(inv) } : null });
+    return { __redirect: url, __cookie: xsCookie(nonce) };
   }, { rl: ['auth', 12], soft: true });
   pub('GET', '/api/auth/x/callback', async ({ query, req }) => {
     try {
-      const r = await finishXLogin(ctx, { code: query.get('code'), state: query.get('state') });
+      const r = await finishXLogin(ctx, { code: query.get('code'), state: query.get('state'), nonce: xsRead(req) });
       if (r.extra && r.extra.kind === 'waitlist') throw new XLoginError('x_bad_state', 'That sign in link is not valid. Please try again.');
       const l = loginWithIdentity(ctx, { kind: 'x', providerId: r.xId, label: '@' + r.handle, linkToUserId: r.linkUserId, invite: r.extra && r.extra.invite });
       if (!r.linkUserId && l.user.display_name == null) ctx.db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run('@' + r.handle, l.user.id);
@@ -130,9 +133,9 @@ function createApp(ctx) {
       const back = r.returnTo || '/app';
       if (r.linkUserId) {
         const h = back.indexOf('#'); const path = h < 0 ? back : back.slice(0, h); const hash = h < 0 ? '' : back.slice(h);
-        return { __redirect: path + (path.includes('?') ? '&' : '?') + 'linked=x' + hash };
+        return { __redirect: path + (path.includes('?') ? '&' : '?') + 'linked=x' + hash, __cookie: xsClear() };
       }
-      return { __redirect: back, __cookie: issueSession(ctx, req, l.identity, { secure }) };
+      return { __redirect: back, __cookie: [issueSession(ctx, req, l.identity, { secure }), xsClear()] };
     } catch (e) {
       if (e instanceof XLoginError || e.code === 'identity_taken' || e.code === 'invite_required') return { __redirect: '/app?login_error=' + encodeURIComponent(e.code || 'x_failed') };
       throw e;
@@ -145,17 +148,17 @@ function createApp(ctx) {
     x: !!(ctx.cfg.x.clientId && ctx.cfg.x.clientSecret), count: Number(ctx.db.prepare('SELECT COUNT(*) AS n FROM waitlist').get().n),
   }), { rl: ['wl', 60] });
   pub('GET', '/api/waitlist/x/start', async ({ query }) => {
-    let url;
-    try { url = startXLogin(ctx, { redirectUri: wlRedirect(), returnTo: '/waitlist', extra: { kind: 'waitlist', ref: waitlist.normRef(query.get('ref')) } }).url; } catch (e) { if (e instanceof XLoginError) return { __redirect: '/waitlist?error=' + encodeURIComponent(e.code) }; throw e; }
-    return { __redirect: url };
+    let url; let nonce;
+    try { ({ url, nonce } = startXLogin(ctx, { redirectUri: wlRedirect(), returnTo: '/waitlist', extra: { kind: 'waitlist', ref: waitlist.normRef(query.get('ref')) } })); } catch (e) { if (e instanceof XLoginError) return { __redirect: '/waitlist?error=' + encodeURIComponent(e.code) }; throw e; }
+    return { __redirect: url, __cookie: xsCookie(nonce) };
   }, { rl: ['wl', 20] });
-  pub('GET', '/api/waitlist/x/callback', async ({ query }) => {
+  pub('GET', '/api/waitlist/x/callback', async ({ query, req }) => {
     try {
-      const r = await finishXLogin(ctx, { code: query.get('code'), state: query.get('state') });
+      const r = await finishXLogin(ctx, { code: query.get('code'), state: query.get('state'), nonce: xsRead(req) });
       if (!r.extra || r.extra.kind !== 'waitlist') throw new XLoginError('x_bad_state', 'That sign in link is not valid.');
       const j = waitlist.join(ctx, r, r.extra.ref);
       if (j.created) audit(ctx.db, { actor: 'wl:' + j.row.id, action: 'waitlist.join', subject: j.row.referred_by ? 'ref:' + j.row.referred_by : null });
-      return { __redirect: '/waitlist' + (j.created ? '?joined=1' : ''), __cookie: waitlist.cookieFor(waitlist.mintSession(ctx.env, r.xId, ctx.now()), secure) };
+      return { __redirect: '/waitlist' + (j.created ? '?joined=1' : ''), __cookie: [waitlist.cookieFor(waitlist.mintSession(ctx.env, r.xId, ctx.now()), secure), xsClear()] };
     } catch (e) {
       if (e instanceof XLoginError) return { __redirect: '/waitlist?error=' + encodeURIComponent(e.code || 'x_failed') };
       throw e;
@@ -228,6 +231,8 @@ function createApp(ctx) {
 
   authed('POST', '/api/topup/confirmed', async ({ user, body }) => {
     const address = parseAddress(body.address);
+    const mine = getAddress(ctx.db, user.id, 'base');
+    if (!mine || mine.toLowerCase() !== address.toLowerCase()) throw new HttpError(403, 'not_your_address', 'That address is not on your account.');
     const before = BigInt(String(body.before || '0')); const after = BigInt(String(body.after || '0'));
     if (after <= before) throw new HttpError(400, 'bad_topup', 'Nothing was added.');
     const current = BigInt(await (ctx.chain || ctx.reader).usdcBalance(address));
@@ -535,7 +540,7 @@ function createApp(ctx) {
     const img = ctx.cfg.ogImage || (ctx.cfg.publicUrl + '/brand/dovi-og-background-20260828.png');
     const self = ctx.cfg.payBaseUrl + pathname;
     const meta = '<title>' + attr(title) + '</title><meta name="description" content="' + attr(desc) + '"><meta name="dovi-app" content="' + attr(ctx.cfg.publicUrl) + '"><meta property="og:url" content="' + attr(self) + '"><meta property="og:type" content="website"><meta property="og:site_name" content="DOVI"><meta property="og:title" content="' + attr(title) + '"><meta property="og:description" content="' + attr(desc) + '"><meta property="og:image" content="' + attr(img) + '"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="' + attr(title) + '"><meta name="twitter:description" content="' + attr(desc) + '"><meta name="twitter:image" content="' + attr(img) + '">';
-    html = html.replace(/<title>[\s\S]*?<\/title>/, meta);
+    html = html.replace(/<title>[\s\S]*?<\/title>/, () => meta);
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', ...secHeaders() });
     if (req.method === 'HEAD') { res.end(); return true; }
     res.end(html); return true;
@@ -552,7 +557,7 @@ function createApp(ctx) {
     } catch { /* keep defaults */ }
     const img = ctx.cfg.ogImage || (ctx.cfg.publicUrl + '/brand/dovi-og-background-20260828.png');
     const meta = '<title>' + attr(title) + '</title><meta name="description" content="' + attr(desc) + '"><meta name="dovi-app" content="' + attr(ctx.cfg.publicUrl) + '"><meta property="og:url" content="' + attr(ctx.cfg.payBaseUrl + pathname) + '"><meta property="og:type" content="website"><meta property="og:site_name" content="DOVI"><meta property="og:title" content="' + attr(title) + '"><meta property="og:description" content="' + attr(desc) + '"><meta property="og:image" content="' + attr(img) + '"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="' + attr(title) + '"><meta name="twitter:description" content="' + attr(desc) + '"><meta name="twitter:image" content="' + attr(img) + '">';
-    html = html.replace(/<title>[\s\S]*?<\/title>/, meta);
+    html = html.replace(/<title>[\s\S]*?<\/title>/, () => meta);
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', ...secHeaders() });
     if (req.method === 'HEAD') { res.end(); return true; }
     res.end(html); return true;
@@ -566,7 +571,7 @@ function createApp(ctx) {
     try { const v = giveaway.publicView(ctx, pathname.split('/')[2]); if (v) { title = (v.status === 'drawn' ? 'Giveaway winners' : 'Giveaway') + (v.creator ? ' from ' + v.creator : '') + ' | DOVI'; desc = v.winners + (v.winners === 1 ? ' winner' : ' winners') + ' picked at random from people who retweeted and replied. The draw record is public.'; } } catch { /* keep defaults */ }
     const img = ctx.cfg.ogImage || (ctx.cfg.publicUrl + '/brand/dovi-og-background-20260828.png');
     const meta = '<title>' + attr(title) + '</title><meta name="description" content="' + attr(desc) + '"><meta name="dovi-app" content="' + attr(ctx.cfg.publicUrl) + '"><meta property="og:url" content="' + attr(ctx.cfg.payBaseUrl + pathname) + '"><meta property="og:type" content="website"><meta property="og:site_name" content="DOVI"><meta property="og:title" content="' + attr(title) + '"><meta property="og:description" content="' + attr(desc) + '"><meta property="og:image" content="' + attr(img) + '"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="' + attr(title) + '"><meta name="twitter:description" content="' + attr(desc) + '"><meta name="twitter:image" content="' + attr(img) + '">';
-    html = html.replace(/<title>[\s\S]*?<\/title>/, meta);
+    html = html.replace(/<title>[\s\S]*?<\/title>/, () => meta);
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', ...secHeaders() });
     if (req.method === 'HEAD') { res.end(); return true; }
     res.end(html); return true;
@@ -593,7 +598,7 @@ function createApp(ctx) {
       if (m) {
         const { route, params } = m;
         if (req.method !== 'GET' && req.method !== 'HEAD' && !originOk(req, ctx.cfg.publicUrl) && !(pathname.startsWith('/api/waitlist/') && waitlistOriginOk(req)) && !(req.url.startsWith('/api/waitlist/x/callback')) && !(req.url.startsWith('/api/auth/x/callback')) && !(req.url.startsWith('/api/csp-report')) && pathname !== '/mcp' && pathname !== '/unsubscribe') throw new HttpError(403, 'bad_origin', 'That request was blocked.');
-        if (route.opts.rl) { const [bucket, max] = route.opts.rl; if (!hit(bucket + ':' + clientIp(req), max, 60000)) throw new HttpError(429, 'rate_limited', 'Too many requests. Please slow down.'); }
+        if (route.opts.rl) { const [bucket, max] = route.opts.rl; if (!hit(bucket + ':' + route.re.source + ':' + clientIp(req), max, 60000)) throw new HttpError(429, 'rate_limited', 'Too many requests. Please slow down.'); }
         const identity = sessionIdentity(ctx, req);
         const user = identity ? userFromSession(ctx, identity) : null;
         req.__uid = user ? user.id : null;

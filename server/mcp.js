@@ -1,4 +1,5 @@
 'use strict';
+const INFLIGHT = new Set();
 const { parseUsd, formatUsd, feeFor } = require('./money');
 const { resolveRecipient } = require('./auth/resolve');
 const { findUserByIdentity, getAddress: userAddress, userHasIdentity } = require('./identity');
@@ -79,6 +80,10 @@ async function callTool(ctx, keyRow, name, args) {
     if (dupe) return { status: dupe.status === 'draft' ? 'pending' : 'sent', duplicate: true, claim_id: dupe.id, amount_usd: money(dupe.amount_micro) };
     if (!sendRate(keyRow.id, nowMs(ctx))) throw new ToolError('rate_limited', 'Too many payments from this key in the last minute. Wait and try again.');
     if (!ctx.executor) throw new ToolError('unavailable', 'Sending is not switched on yet.');
+    const fk = keyRow.id + ':' + idem;
+    if (INFLIGHT.has(fk)) throw new ToolError('in_progress', 'A payment with this idempotency_key is already being processed. Call dovi_list_payments in a moment.');
+    INFLIGHT.add(fk);
+    try {
     const p = await plan(ctx, keyRow, args);
     const [bal, allow, onchain] = await Promise.all([ctx.chain.usdcBalance(p.payer), ctx.chain.readAllowance(p.payer), ctx.chain.readAutoPay(p.payer)]);
     if (onchain.perPayment < p.amount || onchain.perDay === 0n) throw new ToolError('autopay_off_chain', 'The owner\'s on-chain sending limit is off or too low.');
@@ -98,8 +103,9 @@ async function callTool(ctx, keyRow, name, args) {
       return { status: 'sent', claim_id: row.id, recipient: p.target.label, amount_usd: money(p.amount), fee_usd: money(p.fee), claim_link: v.link, remaining_today_usd: money(remaining(ctx, keyRow)) };
     } catch (e) {
       audit(ctx.db, { actor: 'agentkey:' + keyRow.id, action: 'mcp.failed', subject: row.id, data: { error: String(e && e.message || e).slice(0, 160) } });
-      throw new ToolError('send_failed', 'The payment could not be confirmed. Check dovi_list_payments before sending again, because it may still arrive. If it is not listed, try again with a new idempotency_key.');
+      throw new ToolError('send_failed', 'The payment could not be confirmed. It may still arrive. Payment id ' + row.id + '. Call dovi_get_payment with that id before sending again, and do not send again with a new idempotency_key while it is unresolved.');
     }
+    } finally { INFLIGHT.delete(fk); }
   }
   if (name === 'dovi_get_payment') {
     const id = String(args.claim_id || '');
@@ -108,7 +114,7 @@ async function callTool(ctx, keyRow, name, args) {
     return { claim_id: r.id, status: r.status, recipient: r.recipient_label, amount_usd: money(r.amount_micro), fee_usd: money(r.fee_micro), created_at: new Date(r.created_at).toISOString() };
   }
   if (name === 'dovi_list_payments') {
-    const rows = ctx.db.prepare("SELECT * FROM claims WHERE agent_key_id = ? AND status != 'draft' ORDER BY created_at DESC LIMIT 10").all(keyRow.id);
+    const rows = ctx.db.prepare("SELECT * FROM claims WHERE agent_key_id = ? AND (status != 'draft' OR created_at > ?) ORDER BY created_at DESC LIMIT 10").all(keyRow.id, nowMs(ctx) - 86400000);
     return { payments: rows.map((r) => ({ claim_id: r.id, status: r.status, recipient: r.recipient_label, amount_usd: money(r.amount_micro), created_at: new Date(r.created_at).toISOString() })) };
   }
   throw new ToolError('unknown_tool', 'Unknown tool.');

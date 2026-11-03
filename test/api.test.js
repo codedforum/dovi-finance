@@ -30,7 +30,13 @@ function boot(over = {}) {
     const base = 'http://127.0.0.1:' + server.address().port;
     const origin = ctx.cfg.publicUrl;
     const cookieFor = (identity) => 'dovi_sess=' + encodeURIComponent(ctx.sessions.mint(identity));
-    const call = (method, path, { body, identity, headers = {}, noOrigin } = {}) => fetch(base + path, { method, redirect: 'manual', headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(noOrigin ? {} : { origin }), ...(identity ? { cookie: cookieFor(identity) } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined });
+    let xs = null;
+    const call = async (method, path, { body, identity, headers = {}, noOrigin } = {}) => {
+      const jar = [identity ? cookieFor(identity) : null, headers.cookie, xs ? 'dovi_xs=' + xs : null].filter(Boolean).join('; ');
+      const r = await fetch(base + path, { method, redirect: 'manual', headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(noOrigin ? {} : { origin }), ...headers, ...(jar ? { cookie: jar } : {}) }, body: body ? JSON.stringify(body) : undefined });
+      const m = /dovi_xs=([A-Za-z0-9_-]+)/.exec((r.headers.getSetCookie ? r.headers.getSetCookie() : []).join(';')); if (m) xs = m[1];
+      return r;
+    };
     const close = () => { ctx.hub.close(); server.closeAllConnections(); return new Promise((r) => server.close(r)); };
     OPEN.push(close);
     resolve({ ctx, base, call, cookieFor, close });
@@ -325,12 +331,12 @@ test('X link from a signed in email user adds the X identity to the same account
   const login = await s.call('POST', '/api/auth/email/verify', { body: { email: 'amara@mail.com', code: '123456' } });
   const cookie = login.headers.get('set-cookie').split(';')[0];
   const me0 = await (await fetch(s.base + '/api/me', { headers: { cookie } })).json();
-  const start = await fetch(s.base + '/api/auth/x/start?return=' + encodeURIComponent('/app#account'), { redirect: 'manual', headers: { cookie } });
+  const start = await s.call('GET', '/api/auth/x/start?return=' + encodeURIComponent('/app#account'), { headers: { cookie } });
   const state = new URL(start.headers.get('location')).searchParams.get('state');
   const cb = await s.call('GET', '/api/auth/x/callback?code=abc&state=' + state);
   assert.equal(cb.status, 302);
   assert.equal(cb.headers.get('location'), '/app?linked=x#account');
-  assert.equal(cb.headers.get('set-cookie'), null);
+  assert.doesNotMatch(cb.headers.get('set-cookie') || '', /dovi_sess=/);
   const me1 = await (await fetch(s.base + '/api/me', { headers: { cookie } })).json();
   assert.equal(me1.user.id, me0.user.id);
   assert.deepEqual(me1.user.identities.map((i) => i.kind).sort(), ['email', 'x']);
@@ -506,6 +512,7 @@ test('activity: filters by group, text and date, pages with before, and exports 
 test('top up: confirmed from the chain balance, recorded once in Activity, never more than arrived', async () => {
   const s = await boot();
   const id = 'email:alice@mail.com'; userFromSession(s.ctx, id);
+  await s.call('POST', '/api/me/address', { identity: id, body: { address: ADDR.alice } });
   const post = (body) => s.call('POST', '/api/topup/confirmed', { identity: id, body: { address: ADDR.alice, provider: 'faucet', ...body } });
   assert.equal((await post({ before: '7000000', after: '7000000' })).status, 400);
   const r = await (await post({ before: '1000000', after: '99000000' })).json();
@@ -739,4 +746,13 @@ test('statements: a month summarises only that user, in UTC, with fees from clai
   const csv = await (await s.call('GET', '/api/activity/export?since=' + start + '&until=' + (start + 3500), { identity: id })).text();
   assert.equal(csv.trim().split('\r\n').length, 4);
   await s.close();
+});
+
+test('a wallet address that belongs to one account cannot be claimed by another, and topups only count for the caller own address', async () => {
+  const s = await boot();
+  const a = 'email:alice@mail.com'; const b = 'email:bob@mail.com'; userFromSession(s.ctx, a); userFromSession(s.ctx, b);
+  assert.equal((await s.call('POST', '/api/me/address', { identity: a, body: { address: ADDR.alice } })).status, 200);
+  assert.equal((await s.call('POST', '/api/me/address', { identity: b, body: { address: ADDR.alice } })).status, 409);
+  const t = await s.call('POST', '/api/topup/confirmed', { identity: b, body: { address: ADDR.alice, provider: 'faucet', before: '0', after: '1000000' } });
+  assert.equal(t.status, 403);
 });

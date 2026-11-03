@@ -50,7 +50,9 @@ function readJson(req, limit = 65536) {
 function clientIp(req) {
   const remote = req.socket && req.socket.remoteAddress || '';
   if (/^(::1|127\.0\.0\.1|::ffff:127\.0\.0\.1)$/.test(remote)) {
-    const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    const real = String(req.headers['x-real-ip'] || '').trim();
+    if (real) return real;
+    const xff = String(req.headers['x-forwarded-for'] || '').split(',').pop().trim();
     if (xff) return xff;
   }
   return remote || 'unknown';
@@ -94,7 +96,7 @@ const CSP = [
 ].join('; ');
 
 function secHeaders() {
-  return { 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'content-security-policy-report-only': CSP, 'permissions-policy': 'camera=(), microphone=(), geolocation=()' };
+  return { 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'content-security-policy-report-only': CSP, 'content-security-policy': "frame-ancestors 'none'", 'x-frame-options': 'DENY', 'permissions-policy': 'camera=(), microphone=(), geolocation=()' };
 }
 
 function serveStatic(publicDir, urlPath, req, res, aliases = {}) {
@@ -116,7 +118,7 @@ function serveStatic(publicDir, urlPath, req, res, aliases = {}) {
   if (cache === 'no-cache' && req.headers && req.headers['if-none-match'] === etag) { res.writeHead(304, { etag, 'cache-control': cache, ...secHeaders() }); res.end(); return true; }
   res.writeHead(200, { 'content-type': TYPES[ext] || 'application/octet-stream', 'cache-control': cache, 'content-length': st.size, ...(cache === 'no-cache' ? { etag } : {}), ...secHeaders() });
   if (req.method === 'HEAD') { res.end(); return true; }
-  fs.createReadStream(abs).pipe(res);
+  const rs = fs.createReadStream(abs); rs.on('error', () => { if (!res.headersSent) res.writeHead(404); res.end(); }); rs.pipe(res);
   return true;
 }
 

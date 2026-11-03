@@ -20,29 +20,29 @@ function xCtx(over = {}) {
 
 test('X login builds a PKCE S256 url and rejects a bad or reused state', async () => {
   const ctx = xCtx();
-  const { url, state } = startXLogin(ctx);
+  const { url, state, nonce } = startXLogin(ctx);
   const u = new URL(url);
   assert.equal(u.searchParams.get('code_challenge_method'), 'S256');
   assert.equal(u.searchParams.get('state'), state);
   await assert.rejects(finishXLogin(ctx, { code: 'c', state: 'nope' }), (e) => e.code === 'x_bad_state');
-  const ok = await finishXLogin(ctx, { code: 'c', state });
+  const ok = await finishXLogin(ctx, { code: 'c', state, nonce });
   assert.equal(ok.xId, '555');
-  await assert.rejects(finishXLogin(ctx, { code: 'c', state }), (e) => e.code === 'x_bad_state');
+  await assert.rejects(finishXLogin(ctx, { code: 'c', state, nonce }), (e) => e.code === 'x_bad_state');
 });
 
 test('X login state expires after ten minutes', async () => {
   const ctx = xCtx();
-  const { state } = startXLogin(ctx);
+  const { state, nonce } = startXLogin(ctx);
   ctx.clock.t += 11 * 60 * 1000;
-  await assert.rejects(finishXLogin(ctx, { code: 'c', state }), (e) => e.code === 'x_expired');
+  await assert.rejects(finishXLogin(ctx, { code: 'c', state, nonce }), (e) => e.code === 'x_expired');
 });
 
 test('X login is refused when not configured, and failed token exchange is a clear error', async () => {
   const ctx = makeCtx();
   assert.throws(() => startXLogin(ctx), (e) => e.code === 'x_not_configured');
   const bad = xCtx({ fetch: async () => ({ ok: false, json: async () => ({}) }) });
-  const { state } = startXLogin(bad);
-  await assert.rejects(finishXLogin(bad, { code: 'c', state }), (e) => e.code === 'x_token_failed');
+  const { state, nonce } = startXLogin(bad);
+  await assert.rejects(finishXLogin(bad, { code: 'c', state, nonce }), (e) => e.code === 'x_token_failed');
 });
 
 test('first X login creates a user keyed by the numeric id, a rename keeps the same user and updates the label', () => {
@@ -132,4 +132,14 @@ test('X profile is trimmed, avatar is only a twimg https url and is upsized, and
   user.avatar_url = 'https://evil.example/x.png';
   ctx.profileCache.clear();
   assert.equal((await resolveRecipient(ctx, '@kofi')).profile.avatarUrl, '');
+});
+
+test('an X callback without the browser cookie from the start is refused, and the return path cannot leave the site', async () => {
+  const ctx = makeCtx({ env: { X_CLIENT_ID: 'cid', X_CLIENT_SECRET: 'sec', X_REDIRECT_URI: 'https://dovi.test/api/auth/x/callback' } });
+  ctx.fetch = async (u) => (String(u).includes('token') ? { ok: true, json: async () => ({ access_token: 't' }) } : { ok: true, json: async () => ({ data: { id: '9', username: 'z' } }) });
+  const a = startXLogin(ctx, { returnTo: '//evil.example/x' });
+  assert.equal(JSON.parse(ctx.db.prepare('SELECT v FROM kv WHERE k = ?').get('xstate:' + a.state).v).returnTo, '/app');
+  await assert.rejects(finishXLogin(ctx, { code: 'c', state: a.state }), (e) => e.code === 'x_bad_state');
+  const b = startXLogin(ctx, { returnTo: '/app#account' });
+  await assert.rejects(finishXLogin(ctx, { code: 'c', state: b.state, nonce: 'wrong' }), (e) => e.code === 'x_bad_state');
 });
