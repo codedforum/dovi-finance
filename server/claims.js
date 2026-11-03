@@ -93,6 +93,8 @@ function createDraft(ctx, { userId, senderAddress, kind, providerId, label, amou
     if (dup) return view(ctx, dup, { includeTxs: true });
   }
 
+  if (ctx.configDrift && ctx.configDrift.length) throw new ClaimError('config_drift', 'DOVI is being checked for a moment. Please try again soon.', 503);
+
   const self = userHasIdentity(ctx.db, userId, kind, pid);
   if (self) throw new ClaimError('self_send', 'You cannot send a payment to yourself.');
 
@@ -196,6 +198,7 @@ async function confirmFunded(ctx, { claimId, userId, txHash }) {
   if (!Number(won.changes)) return view(ctx, load(ctx, claimId));
   ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, 'claim_funded', claimId, row.recipient_label, row.amount_micro, 'pending', nowMs(ctx));
   recordSpend(ctx.db, userId, BigInt(row.amount_micro), nowMs(ctx));
+  { const rq = findUserByIdentity(ctx.db, row.recipient_kind, row.recipient_provider_id); if (rq) require('./requests').settlePaid(ctx, { payerUserId: userId, requesterUserId: rq.id, amountMicro: row.amount_micro }); }
   audit(ctx.db, { actor: 'user:' + userId, action: 'claim.funded', subject: claimId, data: { txHash } });
   const sender = ctx.db.prepare('SELECT display_name FROM users WHERE id = ?').get(userId);
   notify(ctx, userId, { ref: claimId, type: 'claim_created', title: 'Payment ready to claim', privateTitle: 'Payment ready to claim', body: formatUsd(BigInt(row.amount_micro)) + ' is waiting for ' + row.recipient_label + (row.needs_release ? '. It is held for you. Approve it when you are ready for them to claim.' : '. Share the link so they can claim it.'), amountMicro: row.amount_micro, action: { label: 'View', href: '/app?claim=' + claimId + '#activity' } });

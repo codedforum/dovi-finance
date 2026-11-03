@@ -60,6 +60,7 @@ async function confirmDirect(ctx, { userId, txHash = null, from = null, to, amou
   ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, 'send', hash, label || null, amount.toString(), 'done', now);
   const rcpt = ctx.db.prepare('SELECT user_id FROM addresses WHERE chain = ? AND lower(address) = lower(?)').get('base', to);
   if (rcpt) {
+    require('./requests').settlePaid(ctx, { payerUserId: userId, requesterUserId: rcpt.user_id, amountMicro: amount });
     ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(rcpt.user_id, 'receive', hash, null, amount.toString(), 'done', now);
     if (ctx.notify) ctx.notify(rcpt.user_id, { type: 'payment_received', title: 'You received ' + formatUsd(amount), privateTitle: 'You received a payment', body: 'It is in your DOVI account.', amountMicro: amount.toString(), action: { label: 'Open', href: '/app' } });
   }

@@ -11,9 +11,11 @@ function checkLimits(db, cfg, { userId, amountMicro, firstTimeRecipient = false,
   if (a < c.minAmountMicro) return { ok: false, reason: 'below_minimum', message: 'The minimum is ' + formatUsd(c.minAmountMicro) + '.' };
   if (a > c.perClaimCapMicro) return { ok: false, reason: 'above_cap', message: 'The beta limit per payment is ' + formatUsd(c.perClaimCapMicro) + '.' };
   const row = db.prepare('SELECT spent_micro FROM limits_usage WHERE user_id = ? AND day = ?').get(userId, utcDay(now));
-  const spent = row ? BigInt(row.spent_micro) : 0n;
+  const draftWindow = now - 30 * 60 * 1000;
+  const drafts = db.prepare("SELECT COALESCE(SUM(CAST(amount_micro AS INTEGER)), 0) AS s FROM claims WHERE sender_user_id = ? AND status = 'draft' AND created_at > ?").get(userId, draftWindow).s;
+  const spent = (row ? BigInt(row.spent_micro) : 0n) + BigInt(drafts);
   if (spent + a > c.perUserDayCapMicro) return { ok: false, reason: 'day_cap', message: 'The beta limit per day is ' + formatUsd(c.perUserDayCapMicro) + '.' };
-  const locked = db.prepare("SELECT COALESCE(SUM(CAST(amount_micro AS INTEGER) + CAST(fee_micro AS INTEGER)), 0) AS s FROM claims WHERE status = 'funded'").get().s;
+  const locked = db.prepare("SELECT COALESCE(SUM(CAST(amount_micro AS INTEGER) + CAST(fee_micro AS INTEGER)), 0) AS s FROM claims WHERE status IN ('funded', 'expired') OR (status = 'draft' AND created_at > ?)").get(draftWindow).s;
   if (BigInt(locked) + a > c.globalCapMicro) return { ok: false, reason: 'global_cap', message: 'DOVI is at its beta limit for now. Try again soon.' };
   return { ok: true, firstTimeRecipient: !!firstTimeRecipient };
 }

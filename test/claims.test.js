@@ -210,3 +210,23 @@ test('send then take back is fully recorded with times, and only the parties can
   const pub = claims.publicView(w.ctx, d.claimId);
   assert.equal(pub.status, 'returned'); assert.equal(pub.returnedAt, det.returnedAt);
 });
+
+test('unfunded drafts count against the day cap so many drafts cannot be funded past it', () => {
+  const w = world();
+  w.ctx.cfg.claim.perUserDayCapMicro = 12000000n;
+  draft(w, { amountMicro: 5000000n, idempotencyKey: 'a' });
+  draft(w, { amountMicro: 5000000n, idempotencyKey: 'b' });
+  assert.throws(() => draft(w, { amountMicro: 5000000n, idempotencyKey: 'c' }), (e) => e.code === 'day_cap');
+});
+
+test('a fee setting that differs from the contract stops new drafts until it matches', async () => {
+  const drift = require('../server/drift');
+  const w = world();
+  const k = w.ctx.cfg.claim;
+  w.ctx.chain.readConfig = async () => ({ feeBps: BigInt(k.feeBps) + 1n, minFee: BigInt(k.feeMinMicro), minAmount: BigInt(k.minAmountMicro), perClaimCap: BigInt(k.perClaimCapMicro) });
+  assert.equal((await drift.check(w.ctx)).length, 1);
+  assert.throws(() => draft(w), (e) => e.code === 'config_drift');
+  w.ctx.chain.readConfig = async () => ({ feeBps: BigInt(k.feeBps), minFee: BigInt(k.feeMinMicro), minAmount: BigInt(k.minAmountMicro), perClaimCap: BigInt(k.perClaimCapMicro) });
+  assert.equal((await drift.check(w.ctx)).length, 0);
+  assert.ok(draft(w).claimId);
+});

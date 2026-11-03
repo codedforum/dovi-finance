@@ -99,7 +99,7 @@ test('an executor failure leaves nothing taken and tells the user', async () => 
   w.ctx.executor.createClaimFor = async () => { throw new Error('rpc down'); };
   const r = await xpay.processMention(w.ctx, mention('@DoviFinance send @bob 2 usdc'));
   assert.equal(r.status, 'failed');
-  assert.match(outbox(w.ctx)[0], /Nothing was taken/);
+  assert.match(outbox(w.ctx)[0], /could not confirm/);
   assert.equal(w.ctx.db.prepare("SELECT status FROM claims WHERE id = ?").get(r.claimId).status, 'draft');
 });
 

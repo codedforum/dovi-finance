@@ -43,7 +43,16 @@ function view(ctx, code, { count = true } = {}) {
   const r = ctx.db.prepare('SELECT * FROM receipts WHERE code = ? AND revoked_at IS NULL').get(String(code));
   if (!r) return null;
   if (count) ctx.db.prepare('UPDATE receipts SET views = views + 1 WHERE id = ?').run(r.id);
-  return JSON.parse(r.snapshot);
+  const snap = JSON.parse(r.snapshot);
+  try {
+    const c = ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(r.claim_id);
+    if (c) {
+      const live = claims.view(ctx, c);
+      snap.status = live.status; snap.claimedAt = live.claimedAt || null; snap.returnedAt = live.returnedAt || null;
+      if (live.chargedFeeMicro != null) snap.feeMicro = live.chargedFeeMicro;
+    }
+  } catch { /* keep the stored snapshot */ }
+  return snap;
 }
 
 function revoke(ctx, { userId, code }) {

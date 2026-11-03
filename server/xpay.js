@@ -98,7 +98,7 @@ async function processMention(ctx, m) {
     return done('sent', null, row.id);
   } catch (e) {
     audit(ctx.db, { actor: 'x:' + m.authorId, action: 'xpay.failed', subject: row.id, data: { tweet: id, error: String(e && e.message || e).slice(0, 160) } });
-    queueReply(ctx, id, who + ' I could not send that one. Nothing was taken from you. Try again in DOVI: ' + appLink(ctx, 'send'));
+    queueReply(ctx, id, who + ' I could not confirm that one. Check Activity in DOVI before you try again, it may still arrive: ' + appLink(ctx, 'send'));
     return done('failed', String(e && e.message || e).slice(0, 160), row.id);
   }
 }

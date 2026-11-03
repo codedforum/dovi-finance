@@ -2,11 +2,13 @@
 
 const MAX_STEP = 2000;
 const MAX_CALLS = 60;
+const DEPTH = 5;
 
 async function syncEvents(ctx, { startBlock = 0 } = {}) {
   const get = (k) => { const r = ctx.db.prepare('SELECT v FROM kv WHERE k = ?').get(k); return r ? r.v : null; };
   const set = (k, v) => ctx.db.prepare('INSERT INTO kv (k, v, updated_at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at').run(k, String(v), Date.now());
-  const head = Number(await ctx.chain.blockNumber());
+  const head = Math.max(0, Number(await ctx.chain.blockNumber()) - DEPTH);
+  const seen = [];
   let from = get('idx:block') != null ? Number(get('idx:block')) + 1 : Number(startBlock);
   let inserted = 0;
   const ins = ctx.db.prepare('INSERT OR IGNORE INTO chain_events (tx_hash, log_index, kind, claim_id, amount_micro, fee_micro, block_time) VALUES (?, ?, ?, ?, ?, ?, ?)');
@@ -29,13 +31,32 @@ async function syncEvents(ctx, { startBlock = 0 } = {}) {
         const amount = e.args.amount != null ? e.args.amount : e.args.returned;
         const r = ins.run(e.txHash, e.logIndex, kind, e.args.id, amount == null ? null : String(amount), e.args.fee == null ? null : String(e.args.fee), null);
         inserted += Number(r.changes);
+        seen.push({ kind, claimId: String(e.args.id), txHash: e.txHash });
       }
       set('idx:block', to);
       ctx.db.exec('COMMIT');
     } catch (err) { ctx.db.exec('ROLLBACK'); throw err; }
     from = to + 1;
   }
+  await reconcile(ctx, seen);
   return { head, inserted };
+}
+
+async function reconcile(ctx, list) {
+  const claims = require('./claims');
+  const { findUserByIdentity } = require('./identity');
+  for (const e of list) {
+    try {
+      const row = ctx.db.prepare('SELECT * FROM claims WHERE lower(id) = lower(?)').get(e.claimId);
+      if (!row) continue;
+      if (e.kind === 'created' && row.status === 'draft') await claims.confirmFunded(ctx, { claimId: row.id, userId: row.sender_user_id, txHash: e.txHash });
+      else if (e.kind === 'reclaimed' && (row.status === 'funded' || row.status === 'expired')) await claims.confirmReclaimed(ctx, { claimId: row.id, userId: row.sender_user_id, txHash: e.txHash });
+      else if (e.kind === 'claimed' && (row.status === 'funded' || row.status === 'expired')) {
+        const u = findUserByIdentity(ctx.db, row.recipient_kind, row.recipient_provider_id);
+        if (u) await claims.confirmClaimed(ctx, { claimId: row.id, userId: u.id, txHash: e.txHash });
+      }
+    } catch (err) { console.error('[dovi] reconcile', e.kind, e.claimId, err && err.code || err && err.message); }
+  }
 }
 
 function earnings(ctx) {

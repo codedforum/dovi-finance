@@ -17,6 +17,11 @@ function makeChainClient(cfg) {
       const r = await pc.readContract({ address, abi, functionName: 'claims', args: [id] });
       return { sender: r[0], amount: BigInt(r[1]), fee: BigInt(r[2]), expiry: Number(r[3]), status: Number(r[4]), recipientHash: r[5] };
     },
+    async readConfig() {
+      const rd = (functionName) => pc.readContract({ address, abi, functionName });
+      const [feeBps, minFee, minAmount, perClaimCap] = await Promise.all([rd('feeBps'), rd('minFee'), rd('minAmount'), rd('perClaimCap')]);
+      return { feeBps: BigInt(feeBps), minFee: BigInt(minFee), minAmount: BigInt(minAmount), perClaimCap: BigInt(perClaimCap) };
+    },
     async readLock(id) { try { return Number(await pc.readContract({ address, abi, functionName: 'reclaimAfter', args: [id] })); } catch { return 0; } },
     async usdcBalance(owner) { return pc.readContract({ address: cfg.base.usdc, abi: ERC20_ABI, functionName: 'balanceOf', args: [owner] }); },
     async readAutoPay(payer) { const r = await pc.readContract({ address, abi, functionName: 'autoPay', args: [payer] }); return { perPayment: BigInt(r[0]), perDay: BigInt(r[1]) }; },

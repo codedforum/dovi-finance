@@ -45,4 +45,13 @@ function decline(ctx, { userId, id }) {
   return { ok: true };
 }
 
-module.exports = { RequestError, createRequest, listRequests, decline };
+function settlePaid(ctx, { payerUserId, requesterUserId, amountMicro }) {
+  if (!requesterUserId) return;
+  const ids = ctx.db.prepare('SELECT kind, provider_id FROM identities WHERE user_id = ?').all(payerUserId);
+  for (const i of ids) {
+    const r = ctx.db.prepare("SELECT id FROM requests WHERE from_user_id = ? AND to_kind = ? AND to_provider_id = ? AND status = 'open' AND amount_micro = ? ORDER BY created_at LIMIT 1").get(requesterUserId, i.kind, i.provider_id, String(amountMicro));
+    if (r) { ctx.db.prepare("UPDATE requests SET status = 'paid' WHERE id = ? AND status = 'open'").run(r.id); return; }
+  }
+}
+
+module.exports = { RequestError, createRequest, listRequests, decline, settlePaid };

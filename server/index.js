@@ -51,6 +51,7 @@ function start() {
   server.listen(ctx.cfg.port, ctx.cfg.host, () => console.log('DOVI listening on http://' + ctx.cfg.host + ':' + ctx.cfg.port + ' | ' + ctx.registry.statusLine()));
   const timers = [];
   timers.push(setInterval(() => { try { claims.sweep(ctx); } catch (e) { console.error('[dovi] sweep', e.message); } }, 10 * 60 * 1000));
+  if (ctx.chain) { const drift = () => require('./drift').check(ctx).then((d) => { if (d.length) console.error('[dovi] config drift: ' + d.join('; ')); }).catch((e) => console.error('[dovi] drift check', e.message)); drift(); timers.push(setInterval(drift, 10 * 60 * 1000)); }
   if (ctx.chain) timers.push(setInterval(() => { syncEvents(ctx, { startBlock: Number(ctx.env.DOVI_CLAIM_DEPLOY_BLOCK || 0) }).catch((e) => console.error('[dovi] index', e.message)); }, 60 * 1000));
   if (ctx.env.DOVI_AUTORELEASE !== '0') timers.push(setInterval(() => { require('./autorelease').releaseDue(ctx).catch((e) => console.error('[dovi] auto release', e.message)); }, 60 * 1000));
   if (ctx.engagement && cfg.giveaway) timers.push(setInterval(() => { require('./giveaway').drawDue(ctx).catch((e) => console.error('[dovi] giveaway draw', e.message)); }, 60 * 1000));
