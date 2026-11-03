@@ -80,7 +80,7 @@ function render(ctx, name) {
 
 function judges(ctx) {
   const st = require('./stats').cached(ctx);
-  const c = ctx.cfg.base.contract;
+  const c = ctx.cfg.claim.contract;
   const net = st.testnet ? 'Base Sepolia (test network, test USDC)' : 'Base';
   const scan = (st.testnet ? 'https://sepolia.basescan.org/address/' : 'https://basescan.org/address/') + c;
   const usd = (Number(st.payments.totalMicro) / 1e6).toFixed(2);
