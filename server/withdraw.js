@@ -89,11 +89,13 @@ async function confirm(ctx, { userId, id, txHash }) {
     txHash = found.txHash;
   }
   const now = nowMs(ctx);
+  if (ctx.db.prepare('SELECT 1 FROM withdrawals WHERE tx_hash = ? AND id <> ?').get(txHash, id)) throw new WithdrawError('mismatch', 'That transaction already settled another withdrawal.', 409);
+  const next = w.route === 'private' ? 'submitted' : 'done';
+  const won = ctx.db.prepare('UPDATE withdrawals SET status = ?, tx_hash = ?, updated_at = ? WHERE id = ? AND status = ?').run(next, txHash, now, id, 'prepared');
+  if (!Number(won.changes)) return view(ctx, ctx.db.prepare('SELECT * FROM withdrawals WHERE id = ?').get(id));
   if (w.route === 'private') {
     try { await ctx.near.submitDeposit(txHash, w.deposit_address); } catch { /* the status poll finds the deposit on its own */ }
-    ctx.db.prepare("UPDATE withdrawals SET status = 'submitted', tx_hash = ?, updated_at = ? WHERE id = ?").run(txHash, now, id);
   } else {
-    ctx.db.prepare("UPDATE withdrawals SET status = 'done', tx_hash = ?, updated_at = ? WHERE id = ?").run(txHash, now, id);
     finish(ctx, ctx.db.prepare('SELECT * FROM withdrawals WHERE id = ?').get(id));
   }
   audit(ctx.db, { actor: 'user:' + userId, action: 'withdraw.confirm', subject: id, data: { txHash, route: w.route } });

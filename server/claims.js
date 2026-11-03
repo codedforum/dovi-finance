@@ -192,7 +192,8 @@ async function confirmFunded(ctx, { claimId, userId, txHash }) {
     audit(ctx.db, { actor: 'system', action: 'claim.fund_mismatch', subject: claimId, data: { on } });
     throw new ClaimError('mismatch', 'The confirmed payment does not match what was prepared.', 409);
   }
-  ctx.db.prepare("UPDATE claims SET status = 'funded', fund_tx = ?, funded_at = ?, updated_at = ? WHERE id = ?").run(txHash || null, nowMs(ctx), nowMs(ctx), claimId);
+  const won = ctx.db.prepare("UPDATE claims SET status = 'funded', fund_tx = ?, funded_at = ?, updated_at = ? WHERE id = ? AND status = 'draft'").run(txHash || null, nowMs(ctx), nowMs(ctx), claimId);
+  if (!Number(won.changes)) return view(ctx, load(ctx, claimId));
   ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, 'claim_funded', claimId, row.recipient_label, row.amount_micro, 'pending', nowMs(ctx));
   recordSpend(ctx.db, userId, BigInt(row.amount_micro), nowMs(ctx));
   audit(ctx.db, { actor: 'user:' + userId, action: 'claim.funded', subject: claimId, data: { txHash } });
@@ -225,6 +226,11 @@ function publicView(ctx, claimId) {
   };
 }
 
+function isRecipient(ctx, row, userId) {
+  return ctx.db.prepare('SELECT provider_id FROM identities WHERE user_id = ? AND kind = ?').all(userId, row.recipient_kind)
+    .some((i) => recipientHash(row.recipient_kind, i.provider_id).toLowerCase() === row.recipient_hash.toLowerCase());
+}
+
 async function prepareClaim(ctx, { claimId, userId, recipientAddress }) {
   ctx.registry.assertLive('base');
   const row = load(ctx, claimId);
@@ -233,9 +239,7 @@ async function prepareClaim(ctx, { claimId, userId, recipientAddress }) {
   if (st === 'expired') throw new ClaimError('expired', 'This payment has expired. The sender can take it back.', 410);
   if (st !== 'funded') throw new ClaimError('not_claimable', st === 'claimed' ? 'This payment was already claimed.' : 'This payment is not ready to claim.', st === 'claimed' ? 410 : 409);
   if (row.needs_release && !row.released_at) throw new ClaimError('awaiting_release', 'The sender approves this payment before it can be claimed. You will be told when it is ready.', 409);
-  const pidMatch = ctx.db.prepare('SELECT provider_id FROM identities WHERE user_id = ? AND kind = ?').all(userId, row.recipient_kind)
-    .some((i) => recipientHash(row.recipient_kind, i.provider_id).toLowerCase() === row.recipient_hash.toLowerCase());
-  if (!pidMatch) {
+  if (!isRecipient(ctx, row, userId)) {
     audit(ctx.db, { actor: 'user:' + userId, action: 'claim.refused_wrong_identity', subject: claimId });
     throw new ClaimError('not_recipient', 'This payment is for ' + row.recipient_label + '. Sign in as that account to claim it.', 403);
   }
@@ -254,10 +258,13 @@ async function prepareClaim(ctx, { claimId, userId, recipientAddress }) {
 async function confirmClaimed(ctx, { claimId, userId, txHash }) {
   const row = load(ctx, claimId);
   if (row.status === 'claimed') return view(ctx, row);
-  if (row.status !== 'funded') throw new ClaimError('bad_state', 'That payment cannot be completed now.');
+  if (row.status !== 'funded' && row.status !== 'expired') throw new ClaimError('bad_state', 'That payment cannot be completed now.');
+  if (!isRecipient(ctx, row, userId)) throw new ClaimError('not_recipient', 'This payment is for ' + row.recipient_label + '. Sign in as that account.', 403);
   const on = await ctx.chain.readClaim(claimId);
   if (on.status !== ON.CLAIMED) throw new ClaimError('not_claimed_yet', 'The claim is not confirmed on Base yet.', 409);
-  ctx.db.prepare("UPDATE claims SET status = 'claimed', claim_tx = ?, claimed_by_user_id = ?, claimed_at = ?, updated_at = ? WHERE id = ?").run(txHash || null, userId, nowMs(ctx), nowMs(ctx), claimId);
+  const won = ctx.db.prepare("UPDATE claims SET status = 'claimed', claim_tx = ?, claimed_by_user_id = ?, claimed_at = ?, updated_at = ? WHERE id = ? AND status IN ('funded', 'expired')").run(txHash || null, userId, nowMs(ctx), nowMs(ctx), claimId);
+  if (!Number(won.changes)) return view(ctx, load(ctx, claimId));
+  ctx.db.prepare("UPDATE activity SET status = 'done' WHERE kind = 'claim_funded' AND ref = ?").run(claimId);
   audit(ctx.db, { actor: 'user:' + userId, action: 'claim.claimed', subject: claimId, data: { txHash } });
   const amt = BigInt(row.amount_micro);
   ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, 'claim_received', claimId, null, amt.toString(), 'done', nowMs(ctx));
@@ -282,7 +289,9 @@ async function confirmReclaimed(ctx, { claimId, userId, txHash }) {
   if (row.status === 'returned') return view(ctx, row);
   const on = await ctx.chain.readClaim(claimId);
   if (on.status !== ON.RECLAIMED) throw new ClaimError('not_returned_yet', 'The refund is not confirmed on Base yet.', 409);
-  ctx.db.prepare("UPDATE claims SET status = 'returned', reclaim_tx = ?, returned_at = ?, updated_at = ? WHERE id = ?").run(txHash || null, nowMs(ctx), nowMs(ctx), claimId);
+  const won = ctx.db.prepare("UPDATE claims SET status = 'returned', reclaim_tx = ?, returned_at = ?, updated_at = ? WHERE id = ? AND status <> 'returned'").run(txHash || null, nowMs(ctx), nowMs(ctx), claimId);
+  if (!Number(won.changes)) return view(ctx, load(ctx, claimId));
+  ctx.db.prepare("UPDATE activity SET status = 'done' WHERE kind = 'claim_funded' AND ref = ?").run(claimId);
   audit(ctx.db, { actor: 'user:' + userId, action: 'claim.reclaimed', subject: claimId, data: { txHash } });
   ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, 'claim_returned', claimId, row.recipient_label, row.amount_micro, 'done', nowMs(ctx));
   notify(ctx, userId, { ref: claimId, type: 'claim_returned', title: 'Payment returned to you', privateTitle: 'A payment was returned to you', body: 'You got back the full amount. No fee was charged.', amountMicro: row.amount_micro, action: { label: 'View', href: '/app?claim=' + claimId + '#activity' } });

@@ -25,7 +25,7 @@ function notifySender(ctx, row, title, body) {
 
 async function releaseDue(ctx) {
   const t = nowOf(ctx); const tSec = Math.floor(t / 1000);
-  const rows = ctx.db.prepare("SELECT * FROM claims WHERE status = 'funded' AND needs_release = 1 AND released_at IS NULL AND release_rule IS NOT NULL AND expiry > ? ORDER BY created_at LIMIT 60").all(tSec);
+  const rows = ctx.db.prepare("SELECT * FROM claims WHERE status = 'funded' AND needs_release = 1 AND released_at IS NULL AND release_rule IS NOT NULL AND expiry > ? AND ((release_rule = 'time' AND release_at <= ?) OR (release_rule = 'post' AND (release_checked_at IS NULL OR release_checked_at <= ?))) ORDER BY created_at LIMIT 60").all(tSec, tSec, t - CHECK_EVERY_MS);
   const out = [];
   for (const row of rows) {
     const sender = ctx.db.prepare('SELECT frozen_at FROM users WHERE id = ?').get(row.sender_user_id);
@@ -50,6 +50,8 @@ async function releaseDue(ctx) {
     }
     if (!due) continue;
     try {
+      const fresh = ctx.db.prepare('SELECT release_rule, released_at, status FROM claims WHERE id = ?').get(row.id);
+      if (!fresh || !fresh.release_rule || fresh.released_at || fresh.status !== 'funded') continue;
       claims.release(ctx, { claimId: row.id, userId: row.sender_user_id });
       audit(ctx.db, { actor: 'system', action: 'claim.auto_released', subject: row.id, data: { rule: row.release_rule } });
       notifySender(ctx, row, 'Released to ' + row.recipient_label, 'Your scheduled payout was approved automatically. They can claim it now.');

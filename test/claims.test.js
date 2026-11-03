@@ -143,8 +143,12 @@ test('completed claim records activity and notifies both sides, and cannot be cl
   fund(w, d);
   await claims.confirmFunded(w.ctx, { claimId: d.claimId, userId: w.alice.id, txHash: '0x1' });
   w.ctx.chain.onchainClaim(d.claimId);
+  await assert.rejects(claims.confirmClaimed(w.ctx, { claimId: d.claimId, userId: w.alice.id, txHash: '0xbad' }), (e) => e.code === 'not_recipient');
+  assert.equal(w.ctx.db.prepare('SELECT status FROM claims WHERE id = ?').get(d.claimId).status, 'funded');
   const done = await claims.confirmClaimed(w.ctx, { claimId: d.claimId, userId: w.bob.id, txHash: '0x2' });
   assert.equal(done.status, 'claimed');
+  const again = await claims.confirmClaimed(w.ctx, { claimId: d.claimId, userId: w.bob.id, txHash: '0x2' });
+  assert.equal(again.status, 'claimed');
   assert.equal(w.ctx.db.prepare('SELECT COUNT(*) AS n FROM activity').get().n, 3);
   const types = w.ctx.events.map((e) => e.type);
   assert.ok(types.includes('claim_completed') && types.includes('payment_received'));

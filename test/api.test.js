@@ -214,6 +214,7 @@ test('direct send to an existing DOVI user has no fee, and unknown recipients fa
   const none = await (await s.call('POST', '/api/send/prepare', { identity: a, body: { to: '@bob', amount: '3', address: ADDR.alice } })).json();
   assert.equal(none.mode, 'claim');
   await s.call('POST', '/api/me/address', { identity: 'x:555', body: { address: ADDR.bob } });
+  await s.call('POST', '/api/me/address', { identity: a, body: { address: ADDR.alice } });
   const p = await (await s.call('POST', '/api/send/prepare', { identity: a, body: { to: '@bob', amount: '3', address: ADDR.alice } })).json();
   assert.equal(p.mode, 'direct'); assert.equal(p.preview.lines[2].value, '$0.00');
   const tx = '0x' + '9'.repeat(64);
@@ -224,6 +225,12 @@ test('direct send to an existing DOVI user has no fee, and unknown recipients fa
   assert.equal(ok.status, 200);
   const dup = await (await s.call('POST', '/api/send/confirmed', { identity: a, body: { txHash: tx, to: ADDR.bob, amount: '3' } })).json();
   assert.equal(dup.duplicate, true);
+  const carol = 'email:carol@mail.com'; userFromSession(s.ctx, carol);
+  await s.call('POST', '/api/me/address', { identity: carol, body: { address: ADDR.carol || '0x' + 'c'.repeat(40) } });
+  const stolen = await s.call('POST', '/api/send/confirmed', { identity: carol, body: { txHash: tx, to: ADDR.bob, amount: '3' } });
+  assert.equal(stolen.status, 409);
+  const stolen2 = await s.call('POST', '/api/send/confirmed', { identity: carol, body: { address: ADDR.alice, to: ADDR.bob, amount: '3' } });
+  assert.equal(stolen2.status, 403);
   assert.equal(s.ctx.db.prepare("SELECT COUNT(*) AS n FROM activity WHERE kind IN ('send','receive')").get().n, 2);
   const tx2 = '0x' + '8'.repeat(64);
   const none2 = await s.call('POST', '/api/send/confirmed', { identity: a, body: { address: ADDR.alice, to: ADDR.bob, amount: '3' } });

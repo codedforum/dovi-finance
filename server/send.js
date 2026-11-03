@@ -41,10 +41,14 @@ async function confirmDirect(ctx, { userId, txHash = null, from = null, to, amou
     if (!/^0x[0-9a-fA-F]{64}$/.test(String(hash))) throw new SendError('bad_tx', 'That transaction id is not valid.');
     const t = await ctx.chain.getTransfer(hash);
     if (!t || t.status !== 'success') throw new SendError('not_confirmed', 'The transfer is not confirmed on Base yet.', 409);
-    const match = (t.transfers || []).find((x) => x.token.toLowerCase() === ctx.cfg.base.usdc.toLowerCase() && x.to.toLowerCase() === to.toLowerCase() && BigInt(x.value) === amount);
+    const mine = getAddress(ctx.db, userId, 'base');
+    if (!mine) throw new SendError('no_wallet', 'Your wallet address is not set up yet.', 409);
+    const match = (t.transfers || []).find((x) => x.token.toLowerCase() === ctx.cfg.base.usdc.toLowerCase() && x.from.toLowerCase() === mine.toLowerCase() && x.to.toLowerCase() === to.toLowerCase() && BigInt(x.value) === amount);
     if (!match) throw new SendError('mismatch', 'That transaction does not match this payment.', 409);
   } else {
     if (!from) throw new SendError('bad_request', 'Missing sender address.');
+    const mine = getAddress(ctx.db, userId, 'base');
+    if (!mine || mine.toLowerCase() !== String(from).toLowerCase()) throw new SendError('not_yours', 'That transfer did not come from your wallet.', 403);
     const found = await ctx.chain.findTransfer({ from: parseAddress(from), to, value: amount });
     if (!found) throw new SendError('not_confirmed', 'The transfer is not confirmed on Base yet.', 409);
     hash = found.txHash;
