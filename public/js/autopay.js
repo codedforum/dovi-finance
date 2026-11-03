@@ -20,12 +20,12 @@ export async function renderAutopay(root, session, { go }) {
     '<div class="card ap-top"><span class="status ' + (st.enabled ? 'done' : 'draft') + '">' + (st.enabled ? 'On' : 'Off') + '</span>' +
     (st.enabled ? '<p><b>' + esc(usd(st.perPaymentMicro)) + '</b> per payment, <b>' + esc(usd(st.perDayMicro)) + '</b> per day.</p>' : '<p>Reply to anyone, or tweet <b>@DoviFinance send @name 5 usdc</b>, and DOVI sends it.</p>') + '</div>' +
     (st.xLinked ? '' : '<div class="card"><p><b>Link your X account first.</b> Pay from X works from the X account you link, so nobody else can spend your money.</p><a class="btn mint" href="/api/auth/x/start?return=' + encodeURIComponent('/app#autopay') + '">Link X</a></div>') +
-    (st.xLinked ? limitsForm : '') +
+    (st.xLinked && st.available ? limitsForm : '') +
     '<h2 class="sec">How it works</h2><div class="card"><ol class="plain"><li>You set the limits above, once, with your wallet.</li><li>You tweet <span class="mono">@DoviFinance send @name 5 usdc</span>.</li><li>DOVI replies to you with a claim link for @name, and the money is held for them.</li><li>You can cancel any payment in <a href="#activity">Activity</a> until it is claimed, and turn this off any time.</li></ol></div>' +
     '<h2 class="sec">AI agents</h2><div class="card"><p>Let an AI agent send payments through DOVI with a key that has its own, lower limits.</p><a class="btn" href="#keys">Agent keys</a></div>' +
     '<h2 class="sec">Try it</h2><div class="card">' + exampleRows(st.examples) + '</div>' +
     (st.enabled ? '<button class="btn block danger" id="aoff" type="button" style="margin-top:14px">Turn off pay from X</button>' : '') +
-    (st.available ? '' : '<p class="hint" style="margin-top:12px">DOVI is not reading tweets yet, so tweeting does nothing until it is switched on at launch. You can set your limits now.</p>');
+    (st.available ? '' : '<p class="hint" style="margin-top:12px">Pay from X is not switched on yet. DOVI is not reading tweets, so nothing is sent from a tweet and there is nothing to turn on for now.</p>');
   root.querySelectorAll('[data-cp]').forEach((x) => x.addEventListener('click', async () => { if (await copy(x.dataset.cp)) toast({ title: 'Copied', ms: 1600 }); }));
   const f = root.querySelector('#af'); const msg = root.querySelector('#am');
   if (f) f.addEventListener('submit', (ev) => {

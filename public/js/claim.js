@@ -43,12 +43,14 @@ async function main() {
   const msg = $('#m');
   $('#cl').addEventListener('click', async (ev) => {
     const btn = ev.currentTarget;
+    if (btn.disabled) return;
+    btn.disabled = true;
     msg.hidden = true;
     let at = 'signin';
     try {
       let me = null;
       if ((await api('/api/auth/me')).identity) me = await api('/api/me');
-      if (!me) { const ok = await signInSheet({ title: 'Sign in to claim', lead: forX ? 'Use the X account ' + c.to + '.' : 'Use the email ' + c.to + '.', next: location.pathname }); if (!ok) return; me = await api('/api/me'); }
+      if (!me) { const ok = await signInSheet({ title: 'Sign in to claim', lead: forX ? 'Use the X account ' + c.to + '.' : 'Use the email ' + c.to + '.', next: location.pathname }); if (!ok) { btn.disabled = false; return; } me = await api('/api/me'); }
       $('#act').innerHTML = stepsHtml();
       setStep('signin', 'done');
       at = 'wallet'; setStep('wallet', 'active', 'No wallet to install');
@@ -66,11 +68,12 @@ async function main() {
       await new Promise((r) => setTimeout(r, 650));
       card('<div class="okmark" aria-hidden="true"><svg viewBox="0 0 52 52" width="64" height="64"><circle cx="26" cy="26" r="24" fill="none" stroke="currentColor" stroke-width="3" class="oc"/><path d="M15 27l8 8 14-16" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" class="op"/></svg></div><h2>You got</h2><div class="amt" id="amt">' + esc(amt) + '</div><p>It is in your new DOVI account. No wallet to install and no seed phrase.</p><a class="btn mint lg" href="/app">Open DOVI</a><button class="btn block ghost" id="rcp" type="button" style="margin-top:10px">Download receipt</button>', 'claimed', 34);
       $('#rcp').addEventListener('click', async (e) => { try { await busy(e.currentTarget, () => downloadReceipt({ amountMicro: c.amountMicro, label: c.from, kind: 'received', when: Date.now(), ref: String(fullId || '').replace(/^0x/, '').slice(0, 8), testnet: /Sepolia|test/i.test((document.getElementById('net') || {}).textContent || '') })); } catch (er) { /* receipt is optional */ } });
-      countUp($('#amt'), Number(c.amountMicro), (v) => usd(Math.round(v / 10000) * 10000), 900);
+      countUp($('#amt'), Number(c.amountMicro), (v) => usd(Math.round(v)), 900);
     } catch (e) {
       const act = $('#act');
       if (act && act.querySelector('.steps')) setStep(at, 'fail', ''); else { btn.disabled = false; }
       msg.hidden = false; msg.textContent = errorText(e);
+      if (e && e.code === 'not_recipient' && act && !act.querySelector('.steps')) { act.insertAdjacentHTML('beforeend', '<button class="btn block" id="sw" type="button" style="margin-top:12px">Sign in with another account</button>'); $('#sw').addEventListener('click', async () => { try { await wallet.signOut(); } catch { /* best effort */ } location.reload(); }); }
       if (act && act.querySelector('.steps')) act.insertAdjacentHTML('beforeend', '<button class="btn block mint" id="retry" type="button" style="margin-top:12px">Try again</button>'), $('#retry').addEventListener('click', () => location.reload());
     }
   });

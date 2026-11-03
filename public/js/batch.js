@@ -37,7 +37,7 @@ function approveBit(i, on) {
 }
 
 function resultItems(b, approve = false) {
-  return '<div class="card"><div class="rows">' + b.items.map((i) => '<div class="r bi"><span><b>' + esc(i.to) + '</b><small>' + esc(usd(i.amountMicro)) + ' &middot; ' + esc(i.status) + '</small></span><span class="bi-a">' + approveBit(i, approve) + '<button class="btn sm ghost" data-cp="' + esc(i.link) + '" type="button">Copy link</button>' + (i.kind === 'x' ? '<a class="btn sm" target="_blank" rel="noopener" href="https://x.com/intent/tweet?text=' + encodeURIComponent(shareText(i)) + '">Post on X</a>' : '') + '</span></div>').join('') + '</div></div>';
+  return '<div class="card"><div class="rows">' + b.items.map((i) => '<div class="r bi"><span><b>' + esc(i.to) + '</b><small>' + esc(usd(i.amountMicro)) + ', ' + esc(i.status) + '</small></span><span class="bi-a">' + approveBit(i, approve) + '<button class="btn sm ghost" data-cp="' + esc(i.link) + '" type="button">Copy link</button>' + (i.kind === 'x' ? '<a class="btn sm" target="_blank" rel="noopener" href="https://x.com/intent/tweet?text=' + encodeURIComponent(shareText(i)) + '">Post on X</a>' : '') + '</span></div>').join('') + '</div></div>';
 }
 
 function wireCopies(el, b) {
@@ -85,13 +85,13 @@ export async function renderBatch(root, session, { go }) {
   const redraw = () => {
     const rows = parseLines(ta.value, def.value.trim().replace(/^\$/, ''));
     const ok = rows.filter((r) => !r.error); const total = ok.reduce((s, r) => s + Math.round(Number(r.amount) * 1e6), 0);
-    prev.innerHTML = rows.length ? '<div class="bprev"><b>' + ok.length + ' of ' + rows.length + ' lines ready</b>' + (ok.length ? ' &middot; ' + esc(usd(total)) + ' before the fee' : '') + rows.filter((r) => r.error).slice(0, 4).map((r) => '<p class="hint" style="color:var(--red);margin:4px 0 0">' + esc(r.line.slice(0, 40)) + ': ' + esc(r.error) + '</p>').join('') + '</div>' : '';
+    prev.innerHTML = rows.length ? '<div class="bprev"><b>' + ok.length + ' of ' + rows.length + ' lines ready</b>' + (ok.length ? ', ' + esc(usd(total)) + ' before the fee' : '') + rows.filter((r) => r.error).slice(0, 4).map((r) => '<p class="hint" style="color:var(--red);margin:4px 0 0">' + esc(r.line.slice(0, 40)) + ': ' + esc(r.error) + '</p>').join('') + '</div>' : '';
   };
   ta.addEventListener('input', redraw); def.addEventListener('input', redraw);
   if (pre) { ta.value = String(pre).slice(0, 4000); redraw(); }
   const loadHistory = () => api('/api/batches').then((r) => {
     const el = root.querySelector('#bh'); if (!el) return;
-    el.innerHTML = r.batches.length ? r.batches.map((b) => '<button class="item" data-b="' + esc(b.batchId) + '" type="button"><div class="ico" aria-hidden="true">&#8599;</div><div class="mid"><b>' + esc(b.title || 'Batch payout') + '</b><small>' + esc(b.count) + ' payments &middot; ' + esc(fmtDateTime(b.fundedAt || b.createdAt)) + '</small></div><div class="amt">' + esc(usd(b.totalMicro)) + '</div></button>').join('') : '<p class="hint">No batches yet.</p>';
+    el.innerHTML = r.batches.length ? r.batches.map((b) => '<button class="item" data-b="' + esc(b.batchId) + '" type="button"><div class="ico" aria-hidden="true">&#8599;</div><div class="mid"><b>' + esc(b.title || 'Batch payout') + '</b><small>' + esc(b.count) + ' payments, ' + esc(fmtDateTime(b.fundedAt || b.createdAt)) + '</small></div><div class="amt">' + esc(usd(b.totalMicro)) + '</div></button>').join('') : '<p class="hint">No batches yet.</p>';
     el.querySelectorAll('[data-b]').forEach((x) => x.addEventListener('click', () => openBatch(x.dataset.b)));
   }).catch(() => {});
   loadHistory();

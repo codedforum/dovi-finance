@@ -3,9 +3,11 @@ import { esc } from './format.js?v=dev';
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
-let lastFocus = null;
+const stack = [];
 export function sheet(html, { onClose, label = 'Dialog', cls = '' } = {}) {
-  lastFocus = document.activeElement;
+  const lastFocus = document.activeElement;
+  const token = {};
+  stack.push(token);
   let locked = false;
   const back = document.createElement('div');
   back.className = 'sheet-back' + (cls ? ' ' + cls : '');
@@ -13,13 +15,15 @@ export function sheet(html, { onClose, label = 'Dialog', cls = '' } = {}) {
   const body = $('.sb', back);
   body.innerHTML = html;
   const tryClose = () => { if (!locked) close(); };
-  const close = () => { back.remove(); document.removeEventListener('keydown', onKey); if (lastFocus && lastFocus.focus) lastFocus.focus(); if (onClose) onClose(); };
+  const close = () => { back.remove(); document.removeEventListener('keydown', onKey); const i = stack.indexOf(token); if (i >= 0) stack.splice(i, 1); if (lastFocus && lastFocus.isConnected && lastFocus.focus) lastFocus.focus(); if (onClose) onClose(); };
   const onKey = (e) => {
+    if (stack[stack.length - 1] !== token) return;
     if (e.key === 'Escape') tryClose();
     if (e.key === 'Tab') {
       const f = $$('button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])', back).filter((x) => !x.disabled && x.offsetParent !== null);
       if (!f.length) return;
       const first = f[0]; const last = f[f.length - 1];
+      if (!back.contains(document.activeElement)) { e.preventDefault(); first.focus(); return; }
       if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     }
@@ -30,7 +34,7 @@ export function sheet(html, { onClose, label = 'Dialog', cls = '' } = {}) {
   document.body.appendChild(back);
   const first = $('input,button:not(.x)', body);
   setTimeout(() => (first || $('.sheet', back)).focus(), 30);
-  return { el: body, close, set: (h) => { body.innerHTML = h; }, lock: (v) => { locked = !!v; back.classList.toggle('locked', locked); } };
+  return { el: body, close, set: (h) => { body.innerHTML = h; if (!back.contains(document.activeElement)) { const n = $('input,button:not(.x)', body) || $('.sheet', back); if (n && n.focus) n.focus(); } }, lock: (v) => { locked = !!v; back.classList.toggle('locked', locked); } };
 }
 
 let toastRoot = null;

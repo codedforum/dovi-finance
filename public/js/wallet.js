@@ -30,11 +30,21 @@ async function init() {
   return ready;
 }
 
+const BOUND = 'dovi.wallet.user';
+
 export async function start() {
   await init();
   if (mock) return;
-  try { if (sdk.isSignedIn && (await sdk.isSignedIn())) return; } catch { /* continue */ }
+  let uid = null;
+  try { const me = await api('/api/me'); uid = me && me.user ? String(me.user.id) : null; } catch { /* the caller handles a missing session */ }
+  let signed = false;
+  try { signed = !!(sdk.isSignedIn && (await sdk.isSignedIn())); } catch { /* continue */ }
+  let bound = null;
+  try { bound = localStorage.getItem(BOUND); } catch { /* storage blocked */ }
+  if (signed && uid && bound === uid) return;
+  if (signed) { try { await sdk.signOut(); } catch { /* start over below */ } }
   await sdk.authenticateWithJWT();
+  try { if (uid) localStorage.setItem(BOUND, uid); } catch { /* storage blocked */ }
 }
 
 async function account() {
@@ -75,6 +85,8 @@ export async function sendCalls(calls) {
 
 export async function signOut() {
   try { await init(); if (!mock && sdk.signOut) await sdk.signOut(); } catch { /* ignore */ }
+  try { localStorage.removeItem(BOUND); } catch { /* storage blocked */ }
+  try { Object.keys(sessionStorage).filter((k) => k.startsWith('dovi.')).forEach((k) => sessionStorage.removeItem(k)); } catch { /* storage blocked */ }
   try { await api('/api/auth/logout', { method: 'POST', body: {} }); } catch { /* ignore */ }
 }
 

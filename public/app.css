@@ -666,3 +666,4 @@ button.item:hover{border-color:rgba(12,111,69,.4)}
 .ask-send{background:linear-gradient(140deg,var(--mint-2,#5cf0a0),var(--green))}
 .typing i{background:var(--green-d)}
 @media(prefers-reduced-motion:reduce){.aw-tile,.ask-quick .chip{transition:none}}
+.screen{display:contents}

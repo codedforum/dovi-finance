@@ -12,6 +12,7 @@ const KIND = {
   claim_returned: ['↩', 'Taken back from', true], claim_received: ['↙', 'Received', true], send: ['↗', 'Sent to', false], receive: ['↙', 'Received', true], topup: ['↧', 'Added via', true], withdraw: ['⇥', 'Withdrew to', false],
 };
 
+let notifHandler = null;
 export async function reclaim(claimId, onStep = () => {}) {
   onStep('prep', 'active', 'Preparing your refund');
   const p = await api('/api/claims/' + claimId + '/prepare-reclaim', { method: 'POST', body: {} });
@@ -82,8 +83,8 @@ export async function confirmTakeBack(claim, { onDone } = {}) {
 }
 
 function timeline(d) {
-  const ev = [{ t: d.fundedAt || d.createdAt, h: 'Sent', s: 'You sent ' + usd(d.amountMicro) + ' to ' + d.to, tone: 'ok' }];
-  if (d.status === 'claimed') ev.push({ t: d.claimedAt, h: 'Claimed', s: d.to + ' claimed it. DOVI fee ' + usd(d.chargedFeeMicro), tone: 'ok' });
+  const ev = [{ t: d.fundedAt || d.createdAt, h: 'Sent', s: (d.role === 'sender' ? 'You sent ' + usd(d.amountMicro) + ' to ' + d.to : usd(d.amountMicro) + ' was sent to you'), tone: 'ok' }];
+  if (d.status === 'claimed') ev.push({ t: d.claimedAt, h: 'Claimed', s: (d.role === 'sender' ? d.to + ' claimed it. DOVI fee ' + usd(d.chargedFeeMicro || 0) : 'You claimed it.'), tone: 'ok' });
   else if (d.status === 'returned') ev.push({ t: d.returnedAt, h: 'Taken back', s: (d.role === 'sender' ? 'You' : 'The sender') + ' took it back. ' + usd(d.amountMicro) + ' returned in full, no fee', tone: 'ret' });
   else if (d.status === 'expired') ev.push({ t: d.expiredAt || d.expiry * 1000, h: 'Expired', s: 'Not claimed in time. You can still take it back.', tone: 'ret' });
   else ev.push({ t: null, h: 'Waiting', s: 'Not claimed yet, ' + inTime(d.expiry), tone: 'wait' });
@@ -98,8 +99,8 @@ export async function openDetail(claimId, { reload = () => {} } = {}) {
   const person = { profile: prof && prof.profile, label: d.to, hasAccount: !!(prof && prof.hasAccount) };
   const tx = (h, label) => (h ? '<div class="r"><span>' + esc(label) + '</span>' + (d.explorerTx ? '<a href="' + esc(d.explorerTx + h) + '" target="_blank" rel="noopener"><b>' + esc(h.slice(0, 8) + '…' + h.slice(-6)) + '</b></a>' : '<b>' + esc(h.slice(0, 8) + '…' + h.slice(-6)) + '</b>') + '</div>' : '');
   const open = ['funded', 'expired'].includes(d.status) && d.role === 'sender';
-  const paid = d.status === 'claimed' ? BigInt(d.amountMicro) + BigInt(d.chargedFeeMicro) : BigInt(d.amountMicro);
-  s.set('<div class="rv"><div class="dh"><h2>Payment</h2><span class="status ' + esc(d.status) + '">' + esc(STATUS[d.status] || d.status) + '</span></div>' + recipientCard(person, { compact: true }) + '<div class="rv-amt" aria-label="' + esc(usd(d.amountMicro)) + '"><span class="cur">$</span><span class="w">' + esc(usd(d.amountMicro).replace('$', '').split('.')[0]) + '</span><span class="f">.' + esc(usd(d.amountMicro).split('.')[1] || '00') + '</span></div>' + (d.note ? '<div class="rv-note">&ldquo;' + esc(d.note) + '&rdquo;</div>' : '') + timeline(d) + '<div class="card rv-rows"><div class="rows"><div class="r"><span>Amount</span><b>' + esc(usd(d.amountMicro)) + '</b></div><div class="r"><span>DOVI fee</span><b>' + (d.status === 'claimed' ? esc(usd(d.chargedFeeMicro)) : '$0.00, not charged') + '</b></div><div class="r total"><span>' + (d.status === 'returned' ? 'You got back' : d.status === 'claimed' ? 'You paid' : 'Held for you') + '</span><b>' + esc(usd(d.status === 'returned' ? d.amountMicro : paid.toString())) + '</b></div>' + tx(d.txs.send, 'Send transaction') + tx(d.txs.claim, 'Claim transaction') + tx(d.txs.reclaim, 'Take back transaction') + '</div></div>' + (open ? '<div class="rv-actions">' + (d.link ? '<button class="btn block ghost" id="cp" type="button">Copy link</button>' : '') + '<button class="btn block danger-solid" id="tb" type="button">Take it back</button></div>' : '') + '<button class="btn block ghost" id="c" type="button" style="margin-top:10px">Close</button></div>');
+  const paid = d.status === 'claimed' && d.role === 'sender' ? BigInt(d.amountMicro) + BigInt(d.chargedFeeMicro || 0) : BigInt(d.amountMicro);
+  s.set('<div class="rv"><div class="dh"><h2>Payment</h2><span class="status ' + esc(d.status) + '">' + esc(STATUS[d.status] || d.status) + '</span></div>' + recipientCard(person, { compact: true }) + '<div class="rv-amt" aria-label="' + esc(usd(d.amountMicro)) + '"><span class="cur">$</span><span class="w">' + esc(usd(d.amountMicro).replace('$', '').split('.')[0]) + '</span><span class="f">.' + esc(usd(d.amountMicro).split('.')[1] || '00') + '</span></div>' + (d.note ? '<div class="rv-note">&ldquo;' + esc(d.note) + '&rdquo;</div>' : '') + timeline(d) + '<div class="card rv-rows"><div class="rows"><div class="r"><span>Amount</span><b>' + esc(usd(d.amountMicro)) + '</b></div><div class="r"><span>DOVI fee</span><b>' + (d.status === 'claimed' ? esc(usd(d.chargedFeeMicro)) : '$0.00, not charged') + '</b></div><div class="r total"><span>' + (d.status === 'returned' ? 'You got back' : d.status === 'claimed' ? (d.role === 'sender' ? 'You paid' : 'You received') : 'Held for you') + '</span><b>' + esc(usd(d.status === 'returned' ? d.amountMicro : paid.toString())) + '</b></div>' + tx(d.txs.send, 'Send transaction') + tx(d.txs.claim, 'Claim transaction') + tx(d.txs.reclaim, 'Take back transaction') + '</div></div>' + (open ? '<div class="rv-actions">' + (d.link ? '<button class="btn block ghost" id="cp" type="button">Copy link</button>' : '') + '<button class="btn block danger-solid" id="tb" type="button">Take it back</button></div>' : '') + '<button class="btn block ghost" id="c" type="button" style="margin-top:10px">Close</button></div>');
   wireAvatars(s.el);
   const lockedNow = !!(d.lockUntil && Date.now() < d.lockUntil * 1000);
   const needsOk = !!(d.role === 'sender' && d.needsRelease && !d.releasedAt && d.status === 'funded');
@@ -188,6 +189,8 @@ export async function renderActivity(root) {
   };
   root.addEventListener('click', act);
   root.addEventListener('keydown', (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('.item.tap')) { ev.preventDefault(); act(ev); } });
+  if (notifHandler) document.removeEventListener('dovi:notification', notifHandler);
+  notifHandler = load;
   document.addEventListener('dovi:notification', load);
   await load();
 }

@@ -28,7 +28,7 @@ function welcomeHtml() {
 }
 
 function balanceHtml(micro) {
-  return '<div class="ask-balance"><small>Your balance</small><b>' + esc(usd(micro)) + '</b><span>USDC on Base</span></div>';
+  return '<div class="ask-balance"><small>Your balance</small><b>' + esc(usd(micro)) + '</b><span>Test USDC on Base Sepolia</span></div>';
 }
 
 function historyHtml(list) {
