@@ -23,6 +23,7 @@ export async function renderWithdraw(root, session, { go }) {
   let route = 'public';
   root.innerHTML = backBar('Withdraw', 'Move your USDC to a Base wallet you control.', 'withdraw') +
     '<div class="hero-card wd-bal"><div class="lbl"><span>Available</span></div><div class="bal" id="wb"><span class="skeleton" style="display:inline-block;width:140px;height:44px"></span></div></div>' +
+    '<div class="card" id="wsw"><b>Swap to naira or other fiat</b> <span class="status draft">Coming soon</span><p class="note" style="margin:6px 0 0">Cash out to your bank, peer to peer or through a licensed partner. Availability depends on your country.</p></div>' +
     '<form class="card" id="wf" novalidate><label class="field" for="wa" style="margin-top:0">Wallet address on Base</label><input class="input mono" id="wa" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="0x…">' +
     '<label class="field" for="wm">Amount</label><div class="amount-wrap"><span class="cur" aria-hidden="true">$</span><input class="input" id="wm" inputmode="decimal" placeholder="0.00" autocomplete="off"></div><button class="linkbtn" id="wx" type="button">Withdraw everything</button>' +
     '<fieldset class="routes" id="wr"><legend class="field">Route</legend>' +

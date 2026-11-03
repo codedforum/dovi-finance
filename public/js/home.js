@@ -20,6 +20,7 @@ export async function renderHome(root, session, { go }) {
     '<button class="tile t-mint" data-a="batch" type="button"><span class="ti2" aria-hidden="true">⇶</span><b>Pay many people</b><small>Giveaways and payouts, one list.</small></button>',
     '<button class="tile t-gold" data-a="autopay" type="button"><span class="ti2" aria-hidden="true">@</span><b>Pay from X</b><small>Coming soon. Tweet a payment, DOVI sends it.</small></button>',
     '<button class="tile t-lilac" data-a="withdraw" type="button"><span class="ti2" aria-hidden="true">⇥</span><b>Withdraw</b><small>To your Base wallet or, soon, cash.</small></button>',
+    '<button class="tile t-gold" data-a="swap" type="button"><span class="ti2" aria-hidden="true">⇄</span><b>Swap to naira or fiat <span class="status draft">Coming soon</span></b><small>Cash out your USDC to your bank, with partners.</small></button>',
     '<button class="tile t-mint" data-a="links" type="button"><span class="ti2" aria-hidden="true">&#8734;</span><b>Payment links</b><small>Your pay-me link and reusable links.</small></button>',
     '<button class="tile t-gold" data-a="giveaways" type="button"><span class="ti2" aria-hidden="true">&#10022;</span><b>Giveaways</b><small>Coming soon. Pick winners from your X post.</small></button>',
     '<button class="tile t-lilac" data-a="invite" type="button"><span class="ti2" aria-hidden="true">&#9733;</span><b>Invite friends</b><small>Your permanent invite code.</small></button>',
@@ -60,10 +61,16 @@ export async function renderHome(root, session, { go }) {
     if (k === 'withdraw') return go('withdraw');
     if (k === 'activity') return go('activity');
     if (k === 'agent') return go('agent');
+    if (k === 'swap') return swapSheet();
     if (k === 'request') return requestSheet();
     if (k === 'receive') return receiveSheet(session);
     if (k === 'add') return openAddMoney(session, { onDone: () => setTimeout(refreshBalance, 500) });
   });
+}
+
+function swapSheet() {
+  const s = sheet('<h2>Swap to naira or other fiat</h2><p class="hint"><span class="status draft">Coming soon</span></p><div class="card" style="margin-top:12px"><p style="margin-top:0">Soon you will be able to swap your USDC to naira or another local currency and send it to your bank account, peer to peer or through a licensed partner.</p><p class="note">You will see the rate before you confirm. Availability depends on your country. Nothing here moves money yet.</p></div><button class="btn block" id="sw-ok" type="button" style="margin-top:12px">Got it</button>', { label: 'Swap to naira or other fiat' });
+  s.el.querySelector('#sw-ok').addEventListener('click', s.close);
 }
 
 function receiveSheet(session) {

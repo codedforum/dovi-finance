@@ -29,8 +29,7 @@ export function sheet(html, { onClose, label = 'Dialog', cls = '' } = {}) {
     }
   };
   document.addEventListener('keydown', onKey);
-  $('.x', back).addEventListener('click', tryClose);
-  back.addEventListener('click', (e) => { if (e.target === back) tryClose(); });
+  back.addEventListener('click', (e) => { if (e.target === back || (e.target.closest && e.target.closest('.x'))) tryClose(); });
   document.body.appendChild(back);
   const first = $('input,button:not(.x)', body);
   setTimeout(() => (first || $('.sheet', back)).focus(), 30);
