@@ -176,3 +176,15 @@ test('waitlist announcement: dry run counts only, opted out and already sent peo
   assert.deepEqual([again.alreadySent, again.sent, again.failed], [1, 0, 1]);
   await assert.rejects(waitlist.announce(ctx, { campaign: 'x', content }), /Campaign needs/);
 });
+
+test('judges page is public, shows live counts and the contract link, and has no forbidden punctuation', async () => {
+  const { ctx, call, close } = await boot({ DOVI_CLAIM_CONTRACT: '0x07e5bE5687b739024f28bf8c85faf1d6E14fDbd4' });
+  const r = await call('GET', '/judges');
+  const html = await r.text();
+  assert.equal(r.status, 200);
+  assert.match(html, /Try DOVI in 60 seconds/);
+  assert.match(html, /payments sent/);
+  const text = html.replace(/<[^>]+>/g, '');
+  assert.ok(!/[—·]/.test(text));
+  await close();
+});

@@ -78,6 +78,24 @@ function render(ctx, name) {
   return appLinks(ctx, shell.replace('<!--TITLE-->', esc(pg.title)).replace('<!--LEGAL-->', () => pg.body(ctx.cfg.business || {})));
 }
 
+function judges(ctx) {
+  const st = require('./stats').cached(ctx);
+  const c = ctx.cfg.base.contract;
+  const net = st.testnet ? 'Base Sepolia (test network, test USDC)' : 'Base';
+  const scan = (st.testnet ? 'https://sepolia.basescan.org/address/' : 'https://basescan.org/address/') + c;
+  const usd = (Number(st.payments.totalMicro) / 1e6).toFixed(2);
+  const body = '<h1>Try DOVI in 60 seconds</h1><p class="note">Network: ' + esc(net) + '. No real money moves on the test network.</p>' +
+    '<h2>What it does</h2><p>Send dollars to an X handle or an email. The person claims them with one login and no wallet setup. If nobody claims, the sender takes them back. Payments wait in an on-chain escrow, so DOVI never holds your keys or your money.</p>' +
+    '<h2>Try it</h2><ol><li><a href="/app">Open DOVI</a> and sign in with X or an email code. A wallet is created for you.</li><li>Add test money from the Add money sheet.</li><li>Choose Send, type a handle or an email, pick an amount and review. The review shows the exact fee before you approve.</li><li>Open the claim link as the recipient and claim in one step.</li><li>See it in Activity with a receipt and a proof page you can share.</li></ol>' +
+    '<h2>What is real</h2><ul>' +
+    (c ? '<li>Escrow contract on ' + esc(net) + ': <a href="' + esc(scan) + '"><code>' + esc(c) + '</code></a></li>' : '') +
+    '<li>' + st.payments.sent + ' payments sent, ' + st.payments.claimed + ' claimed, ' + st.payments.returned + ' taken back, ' + usd + ' USDC in total. Source: the claims table, see <a href="/live">live numbers</a>.</li>' +
+    '<li>Pay many people, locked payouts, scheduled release, payment links and statements.</li>' +
+    '<li>A send API for agents (MCP) with a hard dollar cap per payment and per day that no tool can raise.</li></ul>' +
+    '<h2>What is not live yet</h2><ul><li>Base mainnet. DOVI stays on the test network until it is proven.</li><li>Reading payment requests from X replies is switched off.</li></ul>';
+  return appLinks(ctx, fs.readFileSync(path.join(ctx.cfg.publicDir, 'legal.html'), 'utf8').replace('<!--TITLE-->', 'Judges.').replace('<!--LEGAL-->', () => body));
+}
+
 function unsubPage(ctx, { title, body }) {
   const shell = fs.readFileSync(path.join(ctx.cfg.publicDir, 'legal.html'), 'utf8');
   return appLinks(ctx, shell.replace('<!--TITLE-->', esc(title)).replace('<!--LEGAL-->', () => body)).replace(/<meta name="theme-color"/, '<meta name="robots" content="noindex"><meta name="theme-color"');
@@ -89,4 +107,4 @@ function unsubConfirm(ctx, t, email) {
 const unsubDone = (ctx, email) => unsubPage(ctx, { title: 'Unsubscribed.', body: '<h1>You are unsubscribed</h1><p>DOVI will not send payment emails to <b>' + esc(unsub.mask(email)) + '</b> any more.</p><p class="hint">Changed your mind? Sign in to DOVI and turn notifications back on.</p>' });
 const unsubBad = (ctx) => unsubPage(ctx, { title: 'Unsubscribe.', body: '<h1>That link is not valid</h1><p>It may be damaged or from an old email. Open a recent DOVI email and use its unsubscribe link, or use <b>Report a problem</b> in the app.</p>' });
 
-module.exports = { render, unsubConfirm, unsubDone, unsubBad, PAGES, businessBlock, esc };
+module.exports = { judges, render, unsubConfirm, unsubDone, unsubBad, PAGES, businessBlock, esc };

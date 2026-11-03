@@ -607,6 +607,7 @@ function createApp(ctx) {
         if (out && out.__cookie) { h['set-cookie'] = out.__cookie; delete out.__cookie; }
         return json(res, 200, out, h);
       }
+      if ((req.method === 'GET' || req.method === 'HEAD') && pathname.replace(/\/$/, '') === '/judges') { sendHtml(res, 200, legal.judges(ctx)); return; }
       const LEGAL = { '/privacy': 'privacy', '/privacy.html': 'privacy', '/terms': 'terms', '/terms.html': 'terms', '/refunds': 'refunds', '/cookies': 'cookies', '/data-request': 'data-request' };
       if ((req.method === 'GET' || req.method === 'HEAD') && LEGAL[pathname.replace(/\/$/, '')]) { const html = legal.render(ctx, LEGAL[pathname.replace(/\/$/, '')]); if (html) { sendHtml(res, 200, html); return; } }
       const gvPage = /^\/g\/\d{1,10}$/.test(pathname);
