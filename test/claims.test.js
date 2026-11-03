@@ -230,3 +230,12 @@ test('a fee setting that differs from the contract stops new drafts until it mat
   assert.equal((await drift.check(w.ctx)).length, 0);
   assert.ok(draft(w).claimId);
 });
+
+test('taking back a payment that does not exist on the current contract gives a clear message instead of a failed transaction', async () => {
+  const w = world();
+  const d = draft(w);
+  await assert.rejects(claims.prepareReclaimChecked(w.ctx, { claimId: d.claimId, userId: w.alice.id }), (e) => e.code === 'legacy_claim' || e.code === 'not_open' || e.code === 'bad_state');
+  fund(w, d);
+  await claims.confirmFunded(w.ctx, { claimId: d.claimId, userId: w.alice.id, txHash: '0x1' });
+  assert.ok((await claims.prepareReclaimChecked(w.ctx, { claimId: d.claimId, userId: w.alice.id })).tx);
+});

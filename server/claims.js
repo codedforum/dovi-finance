@@ -286,6 +286,16 @@ function prepareReclaim(ctx, { claimId, userId }) {
   return { claimId, tx: { to: ctx.cfg.claim.contract, value: '0', data: encodeFunctionData({ abi, functionName: 'reclaim', args: [claimId] }) } };
 }
 
+async function prepareReclaimChecked(ctx, args) {
+  const out = prepareReclaim(ctx, args);
+  if (ctx.chain && ctx.chain.readClaim) {
+    const on = await ctx.chain.readClaim(args.claimId);
+    if (!on || /^0x0+$/i.test(String(on.sender || '0x0'))) throw new ClaimError('legacy_claim', 'This payment was made on an earlier test version of DOVI that is no longer connected, so it cannot be taken back here. It holds test money only.', 409);
+    if (on.status !== ON.OPEN) throw new ClaimError('not_open', 'This payment is no longer open on Base. Refresh to see its latest status.', 409);
+  }
+  return out;
+}
+
 async function confirmReclaimed(ctx, { claimId, userId, txHash }) {
   const row = load(ctx, claimId);
   if (row.sender_user_id !== userId) throw new ClaimError('not_yours', 'That payment is not yours.', 403);
@@ -340,4 +350,4 @@ function sweep(ctx) {
   return { expiring, expired: Number(done.changes) };
 }
 
-module.exports = { mail, lockFor, autoFor, release, newShort, detailFor, ClaimError, createDraft, confirmFunded, publicView, prepareClaim, confirmClaimed, prepareReclaim, confirmReclaimed, listForSender, sweep, effectiveStatus, view, ON };
+module.exports = { mail, lockFor, autoFor, release, newShort, detailFor, ClaimError, createDraft, confirmFunded, publicView, prepareClaim, confirmClaimed, prepareReclaim, prepareReclaimChecked, confirmReclaimed, listForSender, sweep, effectiveStatus, view, ON };

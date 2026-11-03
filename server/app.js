@@ -409,7 +409,7 @@ function createApp(ctx) {
   authed('GET', '/api/claims/:id/detail', async ({ user, params }) => claims.detailFor(ctx, params.id, user.id), { rl: ['money', 60] });
   authed('POST', '/api/claims/:id/prepare-claim', async ({ user, params, body }) => claims.prepareClaim(ctx, { claimId: params.id, userId: user.id, recipientAddress: body.address }), { rl: ['money', 20] });
   authed('POST', '/api/claims/:id/claimed', async ({ user, params, body }) => claims.confirmClaimed(ctx, { claimId: params.id, userId: user.id, txHash: body.txHash }), { rl: ['money', 60] });
-  authed('POST', '/api/claims/:id/prepare-reclaim', async ({ user, params }) => claims.prepareReclaim(ctx, { claimId: params.id, userId: user.id }), { rl: ['money', 20] });
+  authed('POST', '/api/claims/:id/prepare-reclaim', async ({ user, params }) => claims.prepareReclaimChecked(ctx, { claimId: params.id, userId: user.id }), { rl: ['money', 20] });
   authed('POST', '/api/claims/:id/reclaimed', async ({ user, params, body }) => claims.confirmReclaimed(ctx, { claimId: params.id, userId: user.id, txHash: body.txHash }), { rl: ['money', 60] });
   authed('GET', '/api/claims', async ({ user }) => ({ claims: claims.listForSender(ctx, user.id) }));
   authed('POST', '/api/send/prepare', async ({ user, body }) => {
