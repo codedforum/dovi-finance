@@ -28,7 +28,7 @@ export function setTopAvatar(a) {
 
 function meter(label, used, cap) {
   const u = Number(used); const c = Number(cap) || 1; const pct = Math.min(100, Math.round((u / c) * 100));
-  return '<div class="meter"><div class="mh"><span>' + esc(label) + '</span><b>' + esc(usd(used)) + ' of ' + esc(usd(cap)) + '</b></div><div class="bar" role="progressbar" aria-valuenow="' + pct + '" aria-valuemin="0" aria-valuemax="100"><i style="width:' + pct + '%"></i></div></div>';
+  return '<div class="meter"><div class="mh"><span>' + esc(label) + '</span><b>' + esc(usd(used)) + ' of ' + esc(usd(cap)) + '</b></div><div class="bar" role="progressbar" aria-label="' + esc(label) + '" aria-valuenow="' + pct + '" aria-valuemin="0" aria-valuemax="100"><i style="width:' + pct + '%"></i></div></div>';
 }
 
 function identityRows(a) {

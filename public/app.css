@@ -366,7 +366,7 @@ body:has(.shell[data-screen=welcome]) .shell{padding-bottom:40px}
 .llist{padding:4px 14px}
 .lrow{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
 .lrow:last-child{border-bottom:0}
-.lrow.dim{opacity:.6}
+.lrow.dim{opacity:1}.dim .ico,.dim .toggle,.dim .ti2{opacity:.55}.dim .lb small,.dim .status{color:#47524c}
 .lic{flex:none;width:38px;height:38px;border-radius:12px;background:var(--paper);display:grid;place-items:center}
 .lic .lg{width:22px;height:22px}
 .lb{flex:1;min-width:0}
@@ -667,3 +667,13 @@ button.item:hover{border-color:rgba(12,111,69,.4)}
 .typing i{background:var(--green-d)}
 @media(prefers-reduced-motion:reduce){.aw-tile,.ask-quick .chip{transition:none}}
 .screen{display:contents}
+
+@media (pointer:coarse),(max-width:640px){
+  button.chip,.amount-chips .chip,.pay-chips .chip,.am .am-chips .chip{min-height:44px!important;padding-inline:16px}
+  .btn.sm,a.btn,.btn{min-height:44px}
+  a.btn,.btn.sm{display:inline-flex;align-items:center;justify-content:center}
+  .topbar .brand{min-height:44px}
+  summary{min-height:44px;display:flex;align-items:center}
+  .legalnav a,a.note,.linkbtn{display:inline-block;padding:11px 6px;min-height:44px}
+  input[type=checkbox],input[type=radio]{width:24px;height:24px}
+}
