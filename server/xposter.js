@@ -53,7 +53,7 @@ async function flushOutbox(ctx) {
   const rows = ctx.db.prepare("SELECT * FROM x_outbox WHERE status = 'queued' ORDER BY id LIMIT ?").all(budget);
   let sent = 0; let failed = 0;
   for (const r of rows) {
-    const dup = ctx.db.prepare("SELECT 1 FROM x_outbox WHERE reply_to = ? AND status = 'sent'").get(r.reply_to);
+    const dup = ctx.db.prepare("SELECT 1 FROM x_outbox WHERE reply_to = ? AND status = 'sent' AND COALESCE(kind, '') = COALESCE(?, '')").get(r.reply_to, r.kind || null);
     if (dup) { ctx.db.prepare("UPDATE x_outbox SET status = 'skipped' WHERE id = ?").run(r.id); continue; }
     try {
       await ctx.xposter.reply(r.reply_to, r.text);

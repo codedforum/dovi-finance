@@ -10,7 +10,7 @@ let notifHandler = null;
 export async function renderHome(root, session, { go }) {
   root.innerHTML = [
     '<section class="home-top">',
-    '<div class="hero-card"><div class="lbl"><span>Your dollars</span><span class="chip live sm">' + logo('base') + 'Base Sepolia</span></div><div class="bal" id="bal"><span class="skeleton" style="display:inline-block;width:190px;height:56px;background:rgba(255,255,255,.15)"></span></div><div class="sub">' + logo('usdc') + ' USDC. Not a bank deposit.</div><div class="acts"><button class="act" data-a="add" type="button"><span class="ai" aria-hidden="true">＋</span>Add money</button><button class="act" data-a="send" type="button"><span class="ai" aria-hidden="true">↗</span>Send</button><button class="act" data-a="request" type="button"><span class="ai" aria-hidden="true">↙</span>Request</button><button class="act" data-a="receive" type="button"><span class="ai" aria-hidden="true">⌗</span>Receive</button></div></div>',
+    '<div class="hero-card"><div class="lbl"><span>Your dollars</span><span class="chip live sm">' + logo('base') + 'Base Sepolia</span></div><div class="bal" id="bal"><span class="skeleton" style="display:inline-block;width:190px;height:56px;background:rgba(255,255,255,.15)"></span></div><div class="sub">' + logo('usdc') + ' USDC. Not a bank deposit.</div><div class="sub" id="ngn" hidden></div><div class="acts"><button class="act" data-a="add" type="button"><span class="ai" aria-hidden="true">＋</span>Add money</button><button class="act" data-a="send" type="button"><span class="ai" aria-hidden="true">↗</span>Send</button><button class="act" data-a="request" type="button"><span class="ai" aria-hidden="true">↙</span>Request</button><button class="act" data-a="receive" type="button"><span class="ai" aria-hidden="true">⌗</span>Receive</button></div></div>',
     '<form class="agent-card" id="ag"><span class="ag-ic" aria-hidden="true">◎</span><span class="kick">DOVI agent</span><h1>Money should understand you.</h1><p>Send, request or check in plain English. DOVI shows a preview and waits for your approval.</p><div class="ag-in"><label class="sr" for="agq">Ask DOVI</label><input id="agq" class="ag-field" maxlength="200" autocomplete="off" placeholder="Try &quot;send $20 to @ada&quot;"><button type="submit" aria-label="Ask">↑</button></div></form>',
     '</section>',
     '<h2 class="sec">Everything your dollars can do</h2>',
@@ -36,8 +36,11 @@ export async function renderHome(root, session, { go }) {
   root.querySelector('#ag').addEventListener('submit', (e) => { e.preventDefault(); const q = root.querySelector('#agq').value.trim(); if (q) sessionStorage.setItem('dovi.ask', q); go('agent'); });
   chipsHtml().then((h) => { const el = root.querySelector('#ch'); if (el) el.innerHTML = h; }).catch(() => {});
   const bal = root.querySelector('#bal');
+  let fx = null;
+  const showNgn = () => { const el = root.querySelector('#ngn'); if (!el || !fx || !fx.available || session.balanceMicro == null) return; const usdc = Number(session.balanceMicro) / 1e6; const n = new Intl.NumberFormat('en-NG', { maximumFractionDigits: 0 }); el.hidden = false; el.textContent = 'About ₦' + n.format(usdc * fx.rate) + ' at ₦' + n.format(fx.rate) + ' per $1. Indicative rate from ' + fx.source + ', ' + new Date(fx.updatedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + (fx.stale ? ' (older)' : '') + '. Not a swap.'; };
+  api('/api/public/fx').then((r) => { fx = r; showNgn(); }).catch(() => {});
   async function refreshBalance() {
-    try { const b = await api('/api/wallet/balance?address=' + encodeURIComponent(session.address)); session.balanceMicro = b.micro; countUp(bal, Number(b.micro), (v) => usd(Math.round(v))); }
+    try { const b = await api('/api/wallet/balance?address=' + encodeURIComponent(session.address)); session.balanceMicro = b.micro; countUp(bal, Number(b.micro), (v) => usd(Math.round(v))); showNgn(); }
     catch (e) { bal.classList.add('err'); bal.innerHTML = 'Balance unavailable <button class="linkbtn" type="button" id="rb">Retry</button>'; bal.title = errorText(e); const rb = bal.querySelector('#rb'); if (rb) rb.addEventListener('click', () => { bal.classList.remove('err'); bal.textContent = '...'; refreshBalance(); }); }
   }
   refreshBalance();

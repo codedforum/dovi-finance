@@ -92,3 +92,13 @@ test('mention reader searches twitterapi.io only for payment wording since the l
   assert.match(qs, /@DoviFinance \(send OR pay OR give OR tip OR usdc OR usd/); assert.match(qs, /-from:DoviFinance/);
   assert.equal(xpay.makeMentionReader({}, f), null);
 });
+
+test('outbox: a giveaway winners post is not dropped just because the start reply to the same tweet was sent', async () => {
+  const ctx = makeCtx(); const x = fakeX(); ctx.xposter = makeXPoster(env, x.f);
+  xpay.queueReply(ctx, 'g1', 'Giveaway started.');
+  xpay.queueReply(ctx, 'g1', 'Winners are @a and @b.', 'giveaway_draw');
+  xpay.queueReply(ctx, 'g1', 'Giveaway started again.');
+  const r = await flushOutbox(ctx);
+  assert.equal(r.sent, 2);
+  assert.equal(ctx.db.prepare("SELECT COUNT(*) AS n FROM x_outbox WHERE status = 'skipped'").get().n, 1);
+});

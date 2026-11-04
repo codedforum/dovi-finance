@@ -756,3 +756,15 @@ test('a wallet address that belongs to one account cannot be claimed by another,
   const t = await s.call('POST', '/api/topup/confirmed', { identity: b, body: { address: ADDR.alice, provider: 'faucet', before: '0', after: '1000000' } });
   assert.equal(t.status, 403);
 });
+
+test('naira quote: indicative rate with its source, cached, and a clear unavailable answer when the source is down', async () => {
+  const calls = [];
+  const s = await boot({ fetch: async (url) => { calls.push(String(url)); return { ok: true, json: async () => ({ rates: { NGN: 1500.5 }, time_last_update_unix: 1793750000 }) }; } });
+  const a = await (await s.call('GET', '/api/public/fx')).json();
+  assert.equal(a.available, true); assert.equal(a.rate, 1500.5); assert.equal(a.source, 'ExchangeRate-API'); assert.equal(a.indicative, true);
+  await s.call('GET', '/api/public/fx');
+  assert.equal(calls.length, 1);
+  const s2 = await boot({ fetch: async () => { throw new Error('down'); } });
+  const b = await (await s2.call('GET', '/api/public/fx')).json();
+  assert.equal(b.available, false);
+});

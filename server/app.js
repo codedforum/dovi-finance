@@ -338,6 +338,7 @@ function createApp(ctx) {
   authed('POST', '/api/giveaways/:id/cancel', async ({ user, params }) => ({ giveaway: giveaway.cancel(ctx, { userId: user.id, id: params.id }) }), { rl: ['money', 20] });
   authed('GET', '/api/giveaways/:id/pay', async ({ user, params }) => giveaway.payLines(ctx, { userId: user.id, id: params.id }));
 
+  pub('GET', '/api/public/fx', async () => require('./fx').ngnQuote(ctx), { rl: ['pay', 60] });
   pub('GET', '/api/public/stats', async () => require('./stats').cached(ctx), { rl: ['pay', 60] });
   authed('GET', '/api/statements', async ({ user }) => ({ months: require('./statements').months(ctx, user.id) }));
   authed('GET', '/api/statements/:month/pdf', async ({ user, params, res }) => {

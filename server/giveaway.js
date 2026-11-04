@@ -129,7 +129,7 @@ async function drawDue(ctx) {
       const d = await draw(ctx, row);
       const g = get(ctx, row.id);
       const { queueReply } = require('./xpay');
-      queueReply(ctx, row.command_tweet_id || row.tweet_id, announcement(ctx, g));
+      queueReply(ctx, row.command_tweet_id || row.tweet_id, announcement(ctx, g), 'giveaway_draw');
       if (ctx.notify) { try { ctx.notify(row.user_id, { type: 'system', title: 'Your giveaway picked ' + d.result.winners.length + (d.result.winners.length === 1 ? ' winner' : ' winners'), privateTitle: 'Your giveaway has ended', body: row.prize_micro ? 'Pay them in one tap from Giveaways.' : 'See the draw record in Giveaways.', action: { label: 'Open', href: '/app#giveaways' } }); } catch { /* notify is best effort */ } }
       out.push({ id: row.id, status: 'drawn' });
     } catch (e) {

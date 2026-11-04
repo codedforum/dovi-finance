@@ -38,8 +38,8 @@ function parseCommand(text, opts = {}) {
   return { to, amountMicro };
 }
 
-function queueReply(ctx, replyTo, text) {
-  ctx.db.prepare('INSERT INTO x_outbox (reply_to, text, status, created_at) VALUES (?, ?, ?, ?)').run(String(replyTo), String(text).slice(0, 270), 'queued', nowMs(ctx));
+function queueReply(ctx, replyTo, text, kind = null) {
+  ctx.db.prepare('INSERT INTO x_outbox (reply_to, text, status, created_at, kind) VALUES (?, ?, ?, ?, ?)').run(String(replyTo), String(text).slice(0, 270), 'queued', nowMs(ctx), kind);
 }
 
 const appLink = (ctx, hash) => ctx.cfg.publicUrl + '/app#' + hash;

@@ -32,7 +32,9 @@ function makeHub({ heartbeatMs = 25000 } = {}) {
         for (const m of missed) res.write(frame(toView(m)));
       }
       if (!subs.has(userId)) subs.set(userId, new Set());
-      subs.get(userId).add(res);
+      const mine = subs.get(userId);
+      if (mine.size >= 5) { const oldest = mine.values().next().value; try { oldest.end(); } catch { /* closed */ } mine.delete(oldest); }
+      mine.add(res);
       const hb = setInterval(() => { try { res.write(': hb\n\n'); } catch { /* closed */ } }, heartbeatMs);
       if (hb.unref) hb.unref();
       timers.add(hb);
