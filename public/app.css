@@ -677,3 +677,35 @@ button.item:hover{border-color:rgba(12,111,69,.4)}
   .legalnav a,a.note,.linkbtn{display:inline-block;padding:11px 6px;min-height:44px}
   input[type=checkbox],input[type=radio]{width:24px;height:24px}
 }
+
+@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.screen>*,.shell>*,.page>*{animation:rise .6s cubic-bezier(.16,1,.3,1) both}
+.tiles>.tile{animation:rise .6s cubic-bezier(.16,1,.3,1) both}
+.screen>*:nth-child(2),.shell>*:nth-child(2),.page>*:nth-child(2){animation-delay:55ms}
+.screen>*:nth-child(3),.shell>*:nth-child(3),.page>*:nth-child(3){animation-delay:110ms}
+.screen>*:nth-child(4),.shell>*:nth-child(4),.page>*:nth-child(4){animation-delay:165ms}
+.screen>*:nth-child(5),.shell>*:nth-child(5),.page>*:nth-child(5){animation-delay:220ms}
+.screen>*:nth-child(6),.shell>*:nth-child(6),.page>*:nth-child(6){animation-delay:275ms}
+.screen>*:nth-child(7),.shell>*:nth-child(7),.page>*:nth-child(7){animation-delay:330ms}
+.screen>*:nth-child(8),.shell>*:nth-child(8),.page>*:nth-child(8){animation-delay:385ms}
+.screen>*:nth-child(9),.shell>*:nth-child(9),.page>*:nth-child(9){animation-delay:440ms}
+.screen>*:nth-child(10),.shell>*:nth-child(10),.page>*:nth-child(10){animation-delay:495ms}
+.tiles>.tile:nth-child(2){animation-delay:155ms}
+.tiles>.tile:nth-child(3){animation-delay:190ms}
+.tiles>.tile:nth-child(4){animation-delay:225ms}
+.tiles>.tile:nth-child(5){animation-delay:260ms}
+.tiles>.tile:nth-child(6){animation-delay:295ms}
+.tiles>.tile:nth-child(7){animation-delay:330ms}
+.tiles>.tile:nth-child(8){animation-delay:365ms}
+.tiles>.tile:nth-child(9){animation-delay:400ms}
+.tiles>.tile:nth-child(10){animation-delay:435ms}
+.tiles>.tile:nth-child(11){animation-delay:470ms}
+.tiles>.tile:nth-child(12){animation-delay:505ms}
+.tiles>.tile:nth-child(13){animation-delay:540ms}
+.tiles>.tile:nth-child(14){animation-delay:575ms}
+.tile,.item.tap,.act,.chip,.tabs .tab{transition:transform .28s cubic-bezier(.16,1,.3,1),box-shadow .28s,background-color .2s,border-color .2s}
+@media (hover:hover){.tile:hover{transform:translateY(-4px);box-shadow:0 18px 40px rgba(5,25,16,.14)}.item.tap:hover{transform:translateX(3px)}.act:hover{transform:translateY(-2px)}}
+.btn:active,.tile:active,.act:active,.chip:active{transform:scale(.97)}
+.sheet{animation:sheetIn .42s cubic-bezier(.16,1,.3,1) both}
+@keyframes sheetIn{from{opacity:0;transform:translateY(24px) scale(.98)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.screen>*,.shell>*,.page>*,.tiles>.tile,.sheet{animation:none!important}.tile:hover,.item.tap:hover,.act:hover{transform:none}}
