@@ -9,6 +9,7 @@ const { setAddress } = require('../server/identity');
 
 function world() {
   const ctx = makeCtx();
+  ctx.env = { ...(ctx.env || {}), DOVI_XPAY_ONBOARD: '1' };
   ctx.cfg.claim.perClaimCapMicro = 20000000n; ctx.cfg.claim.perUserDayCapMicro = 100000000n;
   const alice = user(ctx, 'x:111', [['x', '111', '@alice']]);
   setAddress(ctx.db, alice.id, 'base', ADDR.alice, ctx.now());
@@ -148,4 +149,11 @@ test('a malformed command from a stranger gets no public reply, from a DOVI user
   assert.equal(stranger.status, 'ignored'); assert.equal(outbox(w.ctx).length, 0);
   const member = await xpay.processMention(w.ctx, mention('@DoviFinance send @bob @kofi 1 usdc', { id: 's2' }));
   assert.equal(member.status, 'rejected'); assert.equal(outbox(w.ctx).length, 1);
+});
+
+test('by default a stranger with a clear command gets no reply at all, the set up DOVI first reply is opt in', async () => {
+  const w = world(); w.ctx.env = {};
+  const r = await xpay.processMention(w.ctx, mention('@DoviFinance send @bob 2 usdc', { id: 'st1', authorId: '8888', authorHandle: 'stranger' }));
+  assert.equal(r.status, 'ignored'); assert.equal(r.detail, 'not_a_user');
+  assert.equal(outbox(w.ctx).length, 0);
 });

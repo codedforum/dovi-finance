@@ -64,7 +64,7 @@ async function processMention(ctx, m) {
   if (cmd.error) { queueReply(ctx, id, who + ' I could not read that amount. Try: send @name 5 usdc'); return done('rejected', 'bad_amount'); }
 
   const user = findUserByIdentity(ctx.db, 'x', String(m.authorId));
-  if (!user) { if (recentSame(ctx, m.authorId, 'needs_account') || onboardingBurst(ctx)) return done('ignored', 'cooldown'); queueReply(ctx, id, who + ' set up DOVI first, then turn on pay from X: ' + appLink(ctx, 'autopay')); return done('needs_account'); }
+  if (!user) { if (!(ctx.env && ctx.env.DOVI_XPAY_ONBOARD === '1')) return done('ignored', 'not_a_user'); if (recentSame(ctx, m.authorId, 'needs_account') || onboardingBurst(ctx)) return done('ignored', 'cooldown'); queueReply(ctx, id, who + ' set up DOVI first, then turn on pay from X: ' + appLink(ctx, 'autopay')); return done('needs_account'); }
   if (user.frozen_at) { queueReply(ctx, id, who + ' your DOVI account is frozen, so I did not send that. Unfreeze it in the app: ' + appLink(ctx, 'account')); return done('rejected', 'account_frozen'); }
   const ap = ctx.db.prepare('SELECT * FROM autopay WHERE user_id = ? AND enabled = 1').get(user.id);
   const payer = userAddress(ctx.db, user.id, 'base');
