@@ -49,6 +49,7 @@ function queueReply(ctx, replyTo, text, kind = null) {
 const appLink = (ctx, hash) => ctx.cfg.publicUrl + '/app#' + hash;
 
 const RECENT_MS = 6 * 3600 * 1000;
+const PAYISH = /\b(send|pay|give|tip|transfer|usdc|usd|dollars?|bucks)\b|\$\s*\d/i;
 const recentSame = (ctx, authorId, status) => !!ctx.db.prepare('SELECT 1 FROM x_mentions WHERE author_id = ? AND status = ? AND created_at > ? LIMIT 1').get(String(authorId), status, nowMs(ctx) - RECENT_MS);
 const onboardingBurst = (ctx) => ctx.db.prepare("SELECT COUNT(*) AS n FROM x_mentions WHERE status = 'needs_account' AND created_at > ?").get(nowMs(ctx) - 3600000).n >= 6;
 
@@ -62,9 +63,25 @@ async function processMention(ctx, m) {
   };
   const gv = ctx.cfg.giveaway ? require('./giveaway').parseGiveaway(m.text) : null;
   if (gv) return require('./giveaway').fromMention(ctx, m, gv, { queueReply, done });
-  const cmd = parseCommand(m.text, { replyTo: m.isReplyTo });
-  if (!cmd) return done('ignored');
+  let cmd = parseCommand(m.text, { replyTo: m.isReplyTo });
   const who = '@' + (m.authorHandle || 'there');
+  let viaLLM = false;
+  if (!cmd && ctx.intentLLM && /@dovifinance/i.test(String(m.text || '')) && PAYISH.test(String(m.text || ''))) {
+    const u0 = findUserByIdentity(ctx.db, 'x', String(m.authorId));
+    const on0 = u0 && !u0.frozen_at && ctx.db.prepare('SELECT 1 FROM autopay WHERE user_id = ? AND enabled = 1').get(u0.id);
+    if (on0 && !(ctx.env && ctx.env.DOVI_XPAY_DRY === '1')) {
+      try {
+        const r = await ctx.intentLLM.classify({ text: m.text, authorId: m.authorId, replyTo: m.isReplyTo, now: nowMs(ctx) });
+        if (r.intent === 'pay') { try { cmd = { to: r.to, amountMicro: parseUsd(r.amountUsd) }; viaLLM = true; } catch { cmd = null; } }
+        else if (r.intent === 'unclear' && !ctx.db.prepare("SELECT 1 FROM x_mentions WHERE author_id = ? AND detail = 'unclear_llm' AND created_at > ? LIMIT 1").get(String(m.authorId), nowMs(ctx) - RECENT_MS)) {
+          queueReply(ctx, id, who + ' I could not tell who to pay or how much. Write it like: send 1 usdc to @name');
+          return done('rejected', 'unclear_llm');
+        }
+      } catch { /* the model is optional: no answer means no payment and no reply */ }
+    }
+  }
+  if (ctx.env && ctx.env.DOVI_XPAY_DRY === '1') return done('dry_run', !cmd ? 'ignore' : cmd.error ? 'error:' + cmd.error : 'pay:' + cmd.to + ':' + cmd.amountMicro);
+  if (!cmd) return done('ignored');
   if (cmd.error && !findUserByIdentity(ctx.db, 'x', String(m.authorId))) return done('ignored', 'not_a_user');
   if (cmd.error === 'ambiguous') { queueReply(ctx, id, who + ' which one should I pay? Write it like: send 1 usdc to @name'); return done('rejected', 'ambiguous_recipient'); }
   if (cmd.error === 'multiple') { queueReply(ctx, id, who + ' one person at a time please. Try: send @name 5 usdc'); return done('rejected', 'multiple_recipients'); }
@@ -105,7 +122,7 @@ async function processMention(ctx, m) {
     const v = await claims.confirmFunded(ctx, { claimId: row.id, userId: user.id, txHash: r.txHash });
     audit(ctx.db, { actor: 'x:' + m.authorId, action: 'xpay.sent', subject: row.id, data: { tweet: id, amount: amount.toString() } });
     queueReply(ctx, id, target.label + ' you have ' + formatUsd(amount) + ' from ' + who + ' on DOVI. Claim it with one login: ' + v.link);
-    return done('sent', null, row.id);
+    return done('sent', viaLLM ? 'llm' : null, row.id);
   } catch (e) {
     audit(ctx.db, { actor: 'x:' + m.authorId, action: 'xpay.failed', subject: row.id, data: { tweet: id, error: String(e && e.message || e).slice(0, 160) } });
     queueReply(ctx, id, who + ' I could not confirm that one. Check Activity in DOVI before you try again, it may still arrive: ' + appLink(ctx, 'send'));
@@ -199,7 +216,11 @@ async function pollMentions(ctx) {
   const since = row ? Number(row.v) : Math.floor((ctx.now ? ctx.now() : Date.now()) / 1000) - 3600;
   const idRow = ctx.db.prepare('SELECT v FROM kv WHERE k = ?').get('xpay:sinceid');
   const sinceId = idRow ? idRow.v : null;
-  const list = await ctx.mentions.fetchMentions(since, sinceId);
+  const nRow = ctx.db.prepare('SELECT v FROM kv WHERE k = ?').get('xpay:polls');
+  const polls = (nRow ? Number(nRow.v) : 0) + 1;
+  ctx.db.prepare('INSERT INTO kv (k, v, updated_at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at').run('xpay:polls', String(polls), ctx.now ? ctx.now() : Date.now());
+  const catchUp = polls % 6 === 0;
+  const list = catchUp ? await ctx.mentions.fetchMentions(Math.floor((ctx.now ? ctx.now() : Date.now()) / 1000) - 3600, null) : await ctx.mentions.fetchMentions(since, sinceId);
   const out = [];
   let newest = since;
   let newestId = sinceId ? BigInt(sinceId) : 0n;

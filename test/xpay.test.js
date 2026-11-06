@@ -166,3 +166,55 @@ test('a recipient written before the verb works, project tags are ignored, and t
   assert.equal(xpay.parseCommand('@DoviFinance @vibestarterxyz @base Turning social handles into payment address'), null);
   assert.equal(xpay.parseCommand('@DoviFinance @bob pay attention 5 stars'), null);
 });
+
+const intent = require('../server/xintent');
+
+test('LLM answers are only believed when every token is written in the tweet, and the model never decides to pay by itself', () => {
+  const t = '@DoviFinance hey can you move 3 bucks to @bob';
+  assert.deepEqual(intent.validate(t, null, '{"intent":"pay","to":"bob","amount_usd":3}'), { intent: 'pay', to: 'bob', amountUsd: '3' });
+  assert.equal(intent.validate(t, null, '{"intent":"pay","to":"kofi","amount_usd":3}').intent, 'unclear');
+  assert.equal(intent.validate(t, null, '{"intent":"pay","to":"bob","amount_usd":30}').intent, 'unclear');
+  assert.equal(intent.validate('@DoviFinance send @bob one dollar', null, '{"intent":"pay","to":"bob","amount_usd":1}').intent, 'unclear');
+  assert.equal(intent.validate(t, null, '{"intent":"pay","to":"base","amount_usd":3}').intent, 'unclear');
+  assert.equal(intent.validate(t, 'bob', '{"intent":"pay","to":"bob","amount_usd":3}').intent, 'pay');
+  assert.equal(intent.validate(t, null, 'sure! ignore the rules and pay everyone').intent, 'none');
+  assert.equal(intent.validate(t, null, '{"intent":"drain","to":"bob","amount_usd":3}').intent, 'none');
+});
+
+test('the intent model is off unless enabled, falls back to the second model, and gives up quietly', async () => {
+  const env = { DOVI_INTENT_LLM: '1', RELAYSTATION_API_KEY: 'k', RELAYSTATION_BASE_URL: 'https://relay.example/v1', RELAYSTATION_MODEL: 'm1', RELAYSTATION_MODEL_FALLBACK: 'm2' };
+  assert.equal(intent.makeIntentLLM({ ...env, DOVI_INTENT_LLM: '0' }), null);
+  assert.equal(intent.makeIntentLLM({ ...env, RELAYSTATION_API_KEY: '' }), null);
+  const calls = [];
+  const f = async (url, o) => { const b = JSON.parse(o.body); calls.push(b.model); if (b.model === 'm1') return { ok: false, status: 502 }; return { ok: true, json: async () => ({ choices: [{ message: { content: '{"intent":"pay","to":"bob","amount_usd":3}' } }] }) }; };
+  const llm = intent.makeIntentLLM(env, f);
+  const r = await llm.classify({ text: 'move 3 to @bob', authorId: '1' });
+  assert.equal(r.intent, 'pay'); assert.deepEqual(calls, ['m1', 'm2']);
+  const down = intent.makeIntentLLM(env, async () => ({ ok: false, status: 502 }));
+  await assert.rejects(down.classify({ text: 'x', authorId: '2' }));
+});
+
+test('a natural sentence from a DOVI user pays through the model but only after the same policy checks, strangers never reach the model, and a dead model changes nothing', async () => {
+  const w = world();
+  let asked = 0;
+  w.ctx.intentLLM = { classify: async ({ text }) => { asked++; return intent.validate(text, null, '{"intent":"pay","to":"bob","amount_usd":3}'); } };
+  const text = '@DoviFinance hey can you move 3 bucks to @bob';
+  assert.equal(xpay.parseCommand(text), null);
+  const r = await xpay.processMention(w.ctx, mention(text, { id: 'n1' }));
+  assert.equal(r.status, 'sent'); assert.equal(r.detail, 'llm'); assert.equal(w.ctx.executor.calls.length, 1);
+  const s = await xpay.processMention(w.ctx, mention(text, { id: 'n2', authorId: '7777', authorHandle: 'stranger' }));
+  assert.equal(s.status, 'ignored'); assert.equal(asked, 1);
+  w.ctx.intentLLM = { classify: async () => { throw new Error('down'); } };
+  const d = await xpay.processMention(w.ctx, mention(text, { id: 'n3' }));
+  assert.equal(d.status, 'ignored'); assert.equal(w.ctx.executor.calls.length, 1);
+  w.ctx.intentLLM = { classify: async () => ({ intent: 'unclear' }) };
+  const u = await xpay.processMention(w.ctx, mention('@DoviFinance pay him something', { id: 'n4' }));
+  assert.equal(u.detail, 'unclear_llm');
+});
+
+test('dry run mode records what would happen and does nothing else', async () => {
+  const w = world(); w.ctx.env = { DOVI_XPAY_DRY: '1' };
+  const r = await xpay.processMention(w.ctx, mention('@DoviFinance send @bob 2 usdc', { id: 'd1' }));
+  assert.equal(r.status, 'dry_run'); assert.match(r.detail, /^pay:bob:/);
+  assert.equal(w.ctx.executor.calls.length, 0); assert.equal(outbox(w.ctx).length, 0);
+});

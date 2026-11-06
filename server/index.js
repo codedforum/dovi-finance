@@ -36,7 +36,7 @@ function buildCtx(env = process.env) {
   if ((env.DOVI_XPAY === '1' || env.DOVI_MCP === '1') && cfg.claim.contract) {
     try {
       ctx.executor = require('./executor').makeCdpExecutor(cfg, env);
-      if (env.DOVI_XPAY === '1') { ctx.mentions = require('./xpay').makeMentionReader(env); if (env.DOVI_XPOST === '1') ctx.xposter = require('./xposter').makeXPoster(env); }
+      if (env.DOVI_XPAY === '1') { ctx.mentions = require('./xpay').makeMentionReader(env); ctx.intentLLM = require('./xintent').makeIntentLLM(env); if (env.DOVI_XPOST === '1') ctx.xposter = require('./xposter').makeXPoster(env); }
     } catch (e) { console.error('[dovi] executor not ready:', e.message); }
   }
   try { ctx.attester = makeAttester(cfg, env); } catch (e) { console.error('[dovi] attester not ready:', e.message); }
