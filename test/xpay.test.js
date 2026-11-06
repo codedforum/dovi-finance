@@ -218,3 +218,14 @@ test('dry run mode records what would happen and does nothing else', async () =>
   assert.equal(r.status, 'dry_run'); assert.match(r.detail, /^pay:bob:/);
   assert.equal(w.ctx.executor.calls.length, 0); assert.equal(outbox(w.ctx).length, 0);
 });
+
+test('the labelled tweet set for the intent model is well formed', () => {
+  const cases = require('./fixtures/xintent-cases.json');
+  assert.ok(cases.length >= 50);
+  for (const c of cases) {
+    assert.ok(['pay', 'unclear', 'none'].includes(c.expect), c.text);
+    if (c.expect === 'pay') { assert.ok(/^[A-Za-z0-9_]{1,15}$/.test(c.to), c.text); assert.ok(Number(c.amount) > 0, c.text); }
+  }
+  const pays = cases.filter((c) => c.expect === 'pay').length; const negatives = cases.filter((c) => c.expect !== 'pay').length;
+  assert.ok(pays >= 15 && negatives >= 20);
+});
