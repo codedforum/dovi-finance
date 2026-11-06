@@ -157,3 +157,12 @@ test('by default a stranger with a clear command gets no reply at all, the set u
   assert.equal(r.status, 'ignored'); assert.equal(r.detail, 'not_a_user');
   assert.equal(outbox(w.ctx).length, 0);
 });
+
+test('a recipient written before the verb works, project tags are ignored, and two real names ask which one', () => {
+  const ok = xpay.parseCommand('@DoviFinance @Delightpro_ @base @vibestarterxyz Send 1 usdc');
+  assert.equal(ok.to, 'Delightpro_'); assert.equal(ok.amountMicro, 1000000n);
+  assert.equal(xpay.parseCommand('@DoviFinance @bob send 2 usdc thanks').to, 'bob');
+  assert.equal(xpay.parseCommand('@DoviFinance @bob @kofi send 2 usdc').error, 'ambiguous');
+  assert.equal(xpay.parseCommand('@DoviFinance @vibestarterxyz @base Turning social handles into payment address'), null);
+  assert.equal(xpay.parseCommand('@DoviFinance @bob pay attention 5 stars'), null);
+});

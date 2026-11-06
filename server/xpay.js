@@ -15,6 +15,7 @@ class XPayError extends Error {
 
 const nowMs = (ctx) => (ctx.now ? ctx.now() : Date.now());
 const BOT = 'dovifinance';
+const TAGS = new Set(['base', 'vibestarterxyz']);
 const ALLOWANCE_DAYS = 7n;
 
 function parseCommand(text, opts = {}) {
@@ -31,6 +32,11 @@ function parseCommand(text, opts = {}) {
   else if ((m = tail.match(new RegExp('^' + V + '\\s+' + N + U + '?\\s+(?:to\\s+)?' + H, 'i')))) { amountText = m[1]; to = m[2]; }
   else if ((m = tail.match(new RegExp('^' + H + '\\s+' + N + U, 'i')))) { to = m[1]; amountText = m[2]; }
   else if (opts.replyTo && (m = tail.match(new RegExp('^' + V + '\\s+' + N + U + '?(?![\\w.@])', 'i')))) { amountText = m[1]; to = String(opts.replyTo); }
+  else if ((m = tail.match(new RegExp('^((?:@[A-Za-z0-9_]{1,15}\\s+)+)' + V + '\\s+' + N + U + '?(?![\\w.@])', 'i')))) {
+    const names = [...m[1].matchAll(/@([A-Za-z0-9_]{1,15})/g)].map((x) => x[1]).filter((h) => h.toLowerCase() !== bot && !TAGS.has(h.toLowerCase()));
+    if (names.length > 1) return { error: 'ambiguous' };
+    if (names.length === 1) { to = names[0]; amountText = m[2]; }
+  }
   if (!to || !amountText || to.toLowerCase() === bot) return null;
   let amountMicro; try { amountMicro = parseUsd(amountText); } catch { return { error: 'amount' }; }
   return { to, amountMicro };
@@ -60,6 +66,7 @@ async function processMention(ctx, m) {
   if (!cmd) return done('ignored');
   const who = '@' + (m.authorHandle || 'there');
   if (cmd.error && !findUserByIdentity(ctx.db, 'x', String(m.authorId))) return done('ignored', 'not_a_user');
+  if (cmd.error === 'ambiguous') { queueReply(ctx, id, who + ' which one should I pay? Write it like: send 1 usdc to @name'); return done('rejected', 'ambiguous_recipient'); }
   if (cmd.error === 'multiple') { queueReply(ctx, id, who + ' one person at a time please. Try: send @name 5 usdc'); return done('rejected', 'multiple_recipients'); }
   if (cmd.error) { queueReply(ctx, id, who + ' I could not read that amount. Try: send @name 5 usdc'); return done('rejected', 'bad_amount'); }
 
