@@ -102,3 +102,24 @@ test('outbox: a giveaway winners post is not dropped just because the start repl
   assert.equal(r.sent, 2);
   assert.equal(ctx.db.prepare("SELECT COUNT(*) AS n FROM x_outbox WHERE status = 'skipped'").get().n, 1);
 });
+
+test('polling asks only for tweets after the newest id it has seen, so a processed mention is never paid for twice', async () => {
+  const urls = [];
+  const f = async (url) => { urls.push(decodeURIComponent(url)); return { ok: true, json: async () => ({ tweets: urls.length === 1 ? [{ id: '2117000000000000001', text: 'hi @DoviFinance', createdAt: 'Tue Nov 03 10:33:05 +0000 2026', author: { id: '111', userName: 'alice' } }] : [] }) }; };
+  const ctx = makeCtx(); ctx.mentions = xpay.makeMentionReader({ TWITTERAPI_IO_KEY: 'k' }, f); ctx.executor = {};
+  await xpay.pollMentions(ctx);
+  await xpay.pollMentions(ctx);
+  assert.match(urls[0], /since_time:/);
+  assert.match(urls[1], /since_id:2117000000000000001/); assert.doesNotMatch(urls[1], /since_time/);
+});
+
+test('a stranger or an account with no limits or no funds gets one reply, then silence for six hours, and a burst of new strangers is capped', async () => {
+  const ctx = makeCtx(); ctx.executor = {};
+  const mention = (id, aid, text = '@DoviFinance send @bob 2 usdc') => ({ id: String(id), text, authorId: String(aid), authorHandle: 'u' + aid, createdSec: 1793000000 });
+  const r1 = await xpay.processMention(ctx, mention(1, 901));
+  const r2 = await xpay.processMention(ctx, mention(2, 901));
+  assert.equal(r1.status, 'needs_account'); assert.equal(r2.status, 'ignored'); assert.equal(r2.detail, 'cooldown');
+  assert.equal(ctx.db.prepare("SELECT COUNT(*) AS n FROM x_outbox").get().n, 1);
+  for (let i = 0; i < 8; i++) await xpay.processMention(ctx, mention(10 + i, 1000 + i));
+  assert.equal(ctx.db.prepare("SELECT COUNT(*) AS n FROM x_outbox").get().n, 6);
+});

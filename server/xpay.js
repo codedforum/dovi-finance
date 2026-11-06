@@ -44,6 +44,10 @@ function queueReply(ctx, replyTo, text, kind = null) {
 
 const appLink = (ctx, hash) => ctx.cfg.publicUrl + '/app#' + hash;
 
+const RECENT_MS = 6 * 3600 * 1000;
+const recentSame = (ctx, authorId, status) => !!ctx.db.prepare('SELECT 1 FROM x_mentions WHERE author_id = ? AND status = ? AND created_at > ? LIMIT 1').get(String(authorId), status, nowMs(ctx) - RECENT_MS);
+const onboardingBurst = (ctx) => ctx.db.prepare("SELECT COUNT(*) AS n FROM x_mentions WHERE status = 'needs_account' AND created_at > ?").get(nowMs(ctx) - 3600000).n >= 6;
+
 async function processMention(ctx, m) {
   const id = String(m.id);
   const seen = ctx.db.prepare('SELECT status FROM x_mentions WHERE tweet_id = ?').get(id);
@@ -61,14 +65,14 @@ async function processMention(ctx, m) {
   if (cmd.error) { queueReply(ctx, id, who + ' I could not read that amount. Try: send @name 5 usdc'); return done('rejected', 'bad_amount'); }
 
   const user = findUserByIdentity(ctx.db, 'x', String(m.authorId));
-  if (!user) { queueReply(ctx, id, who + ' set up DOVI first, then turn on pay from X: ' + appLink(ctx, 'autopay')); return done('needs_account'); }
+  if (!user) { if (recentSame(ctx, m.authorId, 'needs_account') || onboardingBurst(ctx)) return done('ignored', 'cooldown'); queueReply(ctx, id, who + ' set up DOVI first, then turn on pay from X: ' + appLink(ctx, 'autopay')); return done('needs_account'); }
   if (user.frozen_at) { queueReply(ctx, id, who + ' your DOVI account is frozen, so I did not send that. Unfreeze it in the app: ' + appLink(ctx, 'account')); return done('rejected', 'account_frozen'); }
   const ap = ctx.db.prepare('SELECT * FROM autopay WHERE user_id = ? AND enabled = 1').get(user.id);
   const payer = userAddress(ctx.db, user.id, 'base');
-  if (!ap || !payer) { queueReply(ctx, id, who + ' turn on pay from X in DOVI first, you set the limits: ' + appLink(ctx, 'autopay')); return done('needs_autopay'); }
+  if (!ap || !payer) { if (recentSame(ctx, m.authorId, 'needs_autopay')) return done('ignored', 'cooldown'); queueReply(ctx, id, who + ' turn on pay from X in DOVI first, you set the limits: ' + appLink(ctx, 'autopay')); return done('needs_autopay'); }
 
   const c = ctx.cfg.claim; const amount = cmd.amountMicro;
-  const fail = (code, text, status = 'rejected') => { queueReply(ctx, id, who + ' ' + text); return done(status, code); };
+  const fail = (code, text, status = 'rejected') => { if ((status === 'needs_autopay' || status === 'insufficient') && recentSame(ctx, m.authorId, status)) return done('ignored', 'cooldown'); queueReply(ctx, id, who + ' ' + text); return done(status, code); };
   if (amount < c.minAmountMicro) return fail('below_minimum', 'the minimum is ' + formatUsd(c.minAmountMicro) + '.');
   if (amount > c.perClaimCapMicro) return fail('above_cap', 'the beta limit per payment is ' + formatUsd(c.perClaimCapMicro) + '.');
   if (amount > BigInt(ap.per_payment_micro)) return fail('above_autopay', 'that is above your pay from X limit of ' + formatUsd(BigInt(ap.per_payment_micro)) + ' per payment. Change it here: ' + appLink(ctx, 'autopay'));
@@ -169,8 +173,9 @@ function makeMentionReader(env = process.env, f = fetch) {
   const key = env.TWITTERAPI_IO_KEY; const handle = env.DOVI_X_HANDLE || 'DoviFinance';
   if (!key) return null;
   return {
-    async fetchMentions(sinceSec) {
-      const query = '@' + handle + ' (send OR pay OR give OR tip OR usdc OR usd OR dollars OR bucks OR giveaway OR winner OR winners OR raffle) -from:' + handle + (sinceSec ? ' since_time:' + Number(sinceSec) : '');
+    async fetchMentions(sinceSec, sinceId = null) {
+      const after = sinceId && /^\d{5,25}$/.test(String(sinceId)) ? ' since_id:' + String(sinceId) : (sinceSec ? ' since_time:' + Number(sinceSec) : '');
+      const query = '@' + handle + ' (send OR pay OR give OR tip OR usdc OR usd OR dollars OR bucks OR giveaway OR winner OR winners OR raffle) -from:' + handle + after;
       const r = await f('https://api.twitterapi.io/twitter/tweet/advanced_search?queryType=Latest&query=' + encodeURIComponent(query), { headers: { 'X-API-Key': key, 'user-agent': 'dovi/1.0' } });
       if (!r.ok) throw new Error('mentions ' + r.status);
       const j = await r.json();
@@ -186,13 +191,18 @@ async function pollMentions(ctx) {
   const k = 'xpay:since';
   const row = ctx.db.prepare('SELECT v FROM kv WHERE k = ?').get(k);
   const since = row ? Number(row.v) : Math.floor((ctx.now ? ctx.now() : Date.now()) / 1000) - 3600;
-  const list = await ctx.mentions.fetchMentions(since);
+  const idRow = ctx.db.prepare('SELECT v FROM kv WHERE k = ?').get('xpay:sinceid');
+  const sinceId = idRow ? idRow.v : null;
+  const list = await ctx.mentions.fetchMentions(since, sinceId);
   const out = [];
   let newest = since;
+  let newestId = sinceId ? BigInt(sinceId) : 0n;
   for (const m of list.slice().sort((a, b) => a.createdSec - b.createdSec)) {
     out.push(await processMention(ctx, m));
     if (m.createdSec > newest) newest = m.createdSec;
+    if (/^\d+$/.test(m.id) && BigInt(m.id) > newestId) newestId = BigInt(m.id);
   }
+  if (newestId > 0n) ctx.db.prepare('INSERT INTO kv (k, v, updated_at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at').run('xpay:sinceid', newestId.toString(), ctx.now ? ctx.now() : Date.now());
   ctx.db.prepare('INSERT INTO kv (k, v, updated_at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at').run(k, String(newest), ctx.now ? ctx.now() : Date.now());
   return { count: out.length, sent: out.filter((x) => x.status === 'sent').length };
 }

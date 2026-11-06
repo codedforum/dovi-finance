@@ -71,6 +71,9 @@ test('no account, no opt in, and chain opt in missing each get a helpful reply a
   assert.equal((await xpay.processMention(w.ctx, mention('@DoviFinance send @bob 2 usdc'))).status, 'needs_autopay');
   w.ctx.db.prepare('UPDATE autopay SET enabled = 1').run();
   w.ctx.chain.onchainSetAutoPay(ADDR.alice, 0n, 0n);
+  const quiet = await xpay.processMention(w.ctx, mention('@DoviFinance send @bob 2 usdc'));
+  assert.equal(quiet.status, 'ignored'); assert.equal(quiet.detail, 'cooldown');
+  const later = Date.now() + 7 * 3600 * 1000; w.ctx.now = () => later;
   assert.equal((await xpay.processMention(w.ctx, mention('@DoviFinance send @bob 2 usdc'))).status, 'needs_autopay');
   assert.equal(w.ctx.executor.calls.length, 0);
   assert.ok(outbox(w.ctx).every((t) => /autopay|DOVI/.test(t)));
