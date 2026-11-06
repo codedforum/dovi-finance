@@ -57,3 +57,13 @@ test('bad emails are rejected', async () => {
   setup();
   await assert.rejects(otp.start('nope'), /valid email/);
 });
+
+test('the login code email is a styled html and text pair with the code, an Open DOVI button and no forbidden punctuation', () => {
+  const emails = require('../server/emails/templates');
+  const m = emails.render('loginCode', { code: '127663' });
+  assert.equal(m.subject, 'Your DOVI code: 127663');
+  assert.match(m.html, /127663/); assert.match(m.html, /Open DOVI/); assert.match(m.html, /user-select:all/);
+  assert.match(m.text, /127663/);
+  assert.ok(!/[—–·]/.test(m.html.replace(/<[^>]+>/g, ' ') + m.text));
+  assert.equal(emails.render('loginCode', { code: '12<b>3456' }).html.includes('<b>'), false);
+});

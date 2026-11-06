@@ -27,9 +27,10 @@ export async function signInSheet({ title = 'Sign in to DOVI', lead = 'No wallet
       const btn = ef.querySelector('button');
       try {
         await busy(btn, () => api('/api/auth/email/start', { method: 'POST', body: { email } }));
-        ef.outerHTML = '<form id="cf" novalidate><p class="hint">We sent a 6 digit code to <b>' + esc(email) + '</b>.</p><label class="field" for="cd">Code</label><input class="input" id="cd" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"><button class="btn block mint" type="submit" style="margin-top:12px">Sign in</button></form>';
+        ef.outerHTML = '<form id="cf" novalidate><p class="hint">We sent a 6 digit code to <b>' + esc(email) + '</b>.</p><label class="field" for="cd">Code</label><input class="input" id="cd" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"><button class="linkbtn" id="pc" type="button">Paste code</button><button class="btn block mint" type="submit" style="margin-top:12px">Sign in</button></form>';
         const cf = so.querySelector('#cf');
         cf.querySelector('#cd').focus();
+        cf.querySelector('#pc').addEventListener('click', async () => { try { const t = await navigator.clipboard.readText(); const m = /\d{6}/.exec(t || ''); if (m) { cf.querySelector('#cd').value = m[0]; cf.querySelector('#cd').focus(); msg.hidden = true; } else { msg.textContent = 'Copy the 6 digit code from the email first, then tap Paste code.'; msg.hidden = false; } } catch { msg.textContent = 'Your browser blocked pasting. Press and hold in the code box and choose Paste.'; msg.hidden = false; } });
         cf.addEventListener('submit', async (e2) => {
           e2.preventDefault(); msg.hidden = true;
           const code = cf.querySelector('#cd').value.trim();
