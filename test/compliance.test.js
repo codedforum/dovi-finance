@@ -189,3 +189,17 @@ test('judges page is public, shows live counts and the contract link, and has no
   assert.ok(!/[—·]/.test(text));
   await close();
 });
+
+test('announcement page is public, names the test network, and makes no mainnet or live-swap claim', async () => {
+  const { call, close } = await boot();
+  const r = await call('GET', '/announcement');
+  const html = await r.text();
+  assert.equal(r.status, 200);
+  assert.match(html, /DOVI is live on the/);
+  assert.match(html, /0x07e5bE5687b739024f28bf8c85faf1d6E14fDbd4/);
+  const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<[^>]+>/g, ' ');
+  assert.ok(!/[—–·]/.test(text));
+  assert.match(text, /Mainnet\./);
+  assert.match(text, /Not live yet/);
+  await close();
+});

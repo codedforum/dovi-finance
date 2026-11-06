@@ -30,7 +30,7 @@ const { listActivity } = require('./activity');
 const agent = require('./agent/engine');
 const { earnings } = require('./indexer');
 
-const PAGES = { '/': '/index.html', '/app': '/app.html', '/app/': '/app.html', '/help': '/help.html', '/terms': '/terms.html', '/privacy': '/privacy.html', '/notifications': '/notifications.html', '/live': '/live.html' };
+const PAGES = { '/': '/index.html', '/app': '/app.html', '/app/': '/app.html', '/help': '/help.html', '/terms': '/terms.html', '/privacy': '/privacy.html', '/notifications': '/notifications.html', '/live': '/live.html', '/announcement': '/announcement.html' };
 
 const CDP_SDK_PINNED = 'https://esm.sh/@coinbase/cdp-core@0.0.128';
 /* the wallet SDK is an exact version, never a floating one. An override is accepted only if it is an exact version of the same package or a path on this site */
