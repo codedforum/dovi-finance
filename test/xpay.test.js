@@ -126,3 +126,26 @@ test('settings: enable needs X linked, validates limits, builds approve then set
   w.ctx.chain.onchainSetAutoPay(ADDR.alice, 0n, 0n);
   assert.equal((await xpay.confirmDisable(w.ctx, { userId: w.alice.id })).enabled, false);
 });
+
+test('ordinary comments under the DOVI post are ignored: no payment phrase means no parse and no reply', async () => {
+  const comments = [
+    '@smartcoded @DoviFinance @vibestarterxyz @base Turning social handles into payment address',
+    '@smartcoded @DoviFinance Sending dollars to an X handle without a wallet sounds like a low',
+    '@DoviFinance @vibestarterxyz @base The USDC-to-fiat feature is an innovative step',
+    '@DoviFinance gm, love the idea of paying anyone by handle',
+  ];
+  for (const t of comments) assert.equal(xpay.parseCommand(t), null, t);
+  const w = world();
+  for (const [i, t] of comments.entries()) assert.equal((await xpay.processMention(w.ctx, mention(t, { id: 'c' + i, authorId: '4000' + i, authorHandle: 'fan' + i }))).status, 'ignored');
+  assert.equal(outbox(w.ctx).length, 0);
+  const c = xpay.parseCommand('@DoviFinance @base @vibestarterxyz @DoviFinance send 1 usdc to @tycayomide');
+  assert.equal(c.to, 'tycayomide'); assert.equal(c.amountMicro, 1000000n);
+});
+
+test('a malformed command from a stranger gets no public reply, from a DOVI user it does', async () => {
+  const w = world();
+  const stranger = await xpay.processMention(w.ctx, mention('@DoviFinance send @bob @kofi 1 usdc', { id: 's1', authorId: '9999', authorHandle: 'rando' }));
+  assert.equal(stranger.status, 'ignored'); assert.equal(outbox(w.ctx).length, 0);
+  const member = await xpay.processMention(w.ctx, mention('@DoviFinance send @bob @kofi 1 usdc', { id: 's2' }));
+  assert.equal(member.status, 'rejected'); assert.equal(outbox(w.ctx).length, 1);
+});

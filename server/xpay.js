@@ -19,21 +19,19 @@ const ALLOWANCE_DAYS = 7n;
 
 function parseCommand(text, opts = {}) {
   const bot = (opts.bot || BOT).toLowerCase();
-  let raw = String(text || '').replace(/https?:\/\/\S+/g, ' ').trim();
-  raw = raw.replace(/^(?:@(?!dovifinance\b)[A-Za-z0-9_]{1,15}\s+)+/i, ' ');
-  if (!/@dovifinance/i.test(String(text || ''))) return null;
-  const handles = [...raw.matchAll(/(?:^|[^A-Za-z0-9_])@([A-Za-z0-9_]{1,15})\b/g)].map((m) => m[1]).filter((h) => h.toLowerCase() !== bot);
-  let to = null;
-  if (new Set(handles.map((h) => h.toLowerCase())).size > 1) return { error: 'multiple' };
-  if (handles.length) to = handles[0];
-  else if (opts.replyTo && String(opts.replyTo).toLowerCase() !== bot) to = String(opts.replyTo);
-  if (!to) return null;
-  const body = raw.replace(/@[A-Za-z0-9_]{1,15}/g, ' ').replace(/\s+/g, ' ').trim();
-  const verb = /\b(send|pay|give|tip)\b/i.test(body);
-  const m = body.match(/\$\s*(\d+(?:\.\d{1,6})?)|(\d+(?:\.\d{1,6})?)\s*(?:\$|(?:usdc|usd|dollars?|bucks)\b)|\b(?:send|pay|give|tip)\s+(\d+(?:\.\d{1,6})?)\b/i);
-  if (!m) return null;
-  const amountText = m[1] || m[2] || m[3];
-  if (!verb && !/\$|usdc|usd/i.test(body)) return null;
+  const raw = String(text || '').replace(/https?:\/\/\S+/g, ' ');
+  const re = /@dovifinance\b/gi; let last = -1; let hit;
+  while ((hit = re.exec(raw))) last = hit.index + hit[0].length;
+  if (last < 0) return null;
+  const tail = raw.slice(last).replace(/^[\s,:;-]+/, '').replace(/^please\s+/i, '');
+  const V = '(?:send|pay|give|tip)'; const H = '@([A-Za-z0-9_]{1,15})'; const N = '(?:\\$\\s*)?(\\d+(?:\\.\\d{1,6})?)'; const U = '(?:\\s*(?:usdc|usd|dollars?|bucks|\\$))';
+  if (new RegExp('^' + V + '\\s+@[A-Za-z0-9_]{1,15}\\s+@[A-Za-z0-9_]{1,15}', 'i').test(tail)) return { error: 'multiple' };
+  let to = null; let amountText = null; let m;
+  if ((m = tail.match(new RegExp('^' + V + '\\s+' + H + '\\s+' + N + U + '?(?![\\w.])', 'i')))) { to = m[1]; amountText = m[2]; }
+  else if ((m = tail.match(new RegExp('^' + V + '\\s+' + N + U + '?\\s+(?:to\\s+)?' + H, 'i')))) { amountText = m[1]; to = m[2]; }
+  else if ((m = tail.match(new RegExp('^' + H + '\\s+' + N + U, 'i')))) { to = m[1]; amountText = m[2]; }
+  else if (opts.replyTo && (m = tail.match(new RegExp('^' + V + '\\s+' + N + U + '?(?![\\w.@])', 'i')))) { amountText = m[1]; to = String(opts.replyTo); }
+  if (!to || !amountText || to.toLowerCase() === bot) return null;
   let amountMicro; try { amountMicro = parseUsd(amountText); } catch { return { error: 'amount' }; }
   return { to, amountMicro };
 }
@@ -56,11 +54,12 @@ async function processMention(ctx, m) {
     ctx.db.prepare('INSERT INTO x_mentions (tweet_id, author_id, author_handle, text, status, detail, claim_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, String(m.authorId), m.authorHandle || null, String(m.text || '').slice(0, 400), status, detail || null, claimId || null, nowMs(ctx));
     return { status, detail: detail || null, claimId: claimId || null };
   };
-  const gv = require('./giveaway').parseGiveaway(m.text);
+  const gv = ctx.cfg.giveaway ? require('./giveaway').parseGiveaway(m.text) : null;
   if (gv) return require('./giveaway').fromMention(ctx, m, gv, { queueReply, done });
   const cmd = parseCommand(m.text, { replyTo: m.isReplyTo });
   if (!cmd) return done('ignored');
   const who = '@' + (m.authorHandle || 'there');
+  if (cmd.error && !findUserByIdentity(ctx.db, 'x', String(m.authorId))) return done('ignored', 'not_a_user');
   if (cmd.error === 'multiple') { queueReply(ctx, id, who + ' one person at a time please. Try: send @name 5 usdc'); return done('rejected', 'multiple_recipients'); }
   if (cmd.error) { queueReply(ctx, id, who + ' I could not read that amount. Try: send @name 5 usdc'); return done('rejected', 'bad_amount'); }
 
