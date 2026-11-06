@@ -35,7 +35,7 @@ export async function signInSheet({ title = 'Sign in to DOVI', lead = 'No wallet
           e2.preventDefault(); msg.hidden = true;
           const code = cf.querySelector('#cd').value.trim();
           try {
-            await busy(cf.querySelector('button'), async () => { await api('/api/auth/email/verify', { method: 'POST', body: { email, code, invite: invite() || undefined } }); await wallet.start(); });
+            await busy(cf.querySelector('button[type=submit]'), async () => { await api('/api/auth/email/verify', { method: 'POST', body: { email, code, invite: invite() || undefined } }); await wallet.start(); });
             ok();
           } catch (e3) { fail(e3); }
         });

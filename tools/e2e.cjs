@@ -46,7 +46,7 @@ const text = (page) => page.evaluate(() => document.body.innerText);
   await alicePage.type('#em', 'alice@mail.com');
   await alicePage.click('#ef button'); await sleep(500);
   await alicePage.type('#cd', '123456');
-  await alicePage.click('#cf button'); await sleep(1500);
+  await alicePage.click('#cf button[type=submit]'); await sleep(1500);
   t = await text(alicePage);
   ok('email sign in lands on Home with a balance', /Your dollars/.test(t) && /\$7\.00/.test(t), t.slice(0, 80).replace(/\n/g, ' '));
   ok('chain chips: Base live and others coming soon', /Base/.test(t) && /Solana, coming soon/.test(t));
