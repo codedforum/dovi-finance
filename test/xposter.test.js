@@ -114,7 +114,7 @@ test('polling asks only for tweets after the newest id it has seen, so a process
 });
 
 test('a stranger or an account with no limits or no funds gets one reply, then silence for six hours, and a burst of new strangers is capped', async () => {
-  const ctx = makeCtx(); ctx.executor = {};
+  const ctx = makeCtx(); ctx.executor = {}; ctx.env = { DOVI_XPAY_ONBOARD: '1' };
   const mention = (id, aid, text = '@DoviFinance send @bob 2 usdc') => ({ id: String(id), text, authorId: String(aid), authorHandle: 'u' + aid, createdSec: 1793000000 });
   const r1 = await xpay.processMention(ctx, mention(1, 901));
   const r2 = await xpay.processMention(ctx, mention(2, 901));
