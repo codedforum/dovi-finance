@@ -53,7 +53,7 @@ test('a valid command makes the executor create the payment and queues a reply w
   const row = w.ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(r.claimId);
   assert.equal(row.status, 'funded'); assert.equal(row.source, 'x'); assert.equal(row.amount_micro, '2000000');
   const t = outbox(w.ctx)[0];
-  assert.match(t, /\$2\.00/); assert.match(t, /@alice/); assert.match(t, /dovi\.test/);
+  assert.match(t, /\$2\.00/); assert.match(t, /@alice/); assert.doesNotMatch(t, /dovi\.test|\.finance/, 'no domain in the text');
   assert.doesNotMatch(t, /https?:\/\//, 'no claim url by default');
   assert.doesNotMatch(t, /^@bob/, 'the recipient tag comes from the reply itself, not the text');
 });
@@ -66,7 +66,7 @@ test('payment replies never repeat the previous wording', async () => {
   const seen = [];
   for (let i = 0; i < 12; i++) {
     await xpay.processMention(w.ctx, mention('@DoviFinance send @kofi 1 usdc', { id: String(2000 + i * 7) }));
-    seen.push(outbox(w.ctx).at(-1).replace(/\$1\.00|@alice|dovi\.test/g, ''));
+    seen.push(outbox(w.ctx).at(-1).replace(/\$1\.00|@alice/g, ''));
   }
   for (let i = 1; i < seen.length; i++) assert.notEqual(seen[i], seen[i - 1], 'reply ' + i + ' repeats the one before');
   assert.ok(new Set(seen).size >= 6, 'at least six different phrasings across twelve replies');

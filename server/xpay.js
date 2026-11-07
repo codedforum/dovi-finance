@@ -145,7 +145,7 @@ async function processMention(ctx, m) {
     const r = await ctx.executor.createClaimFor({ payer, id: row.id, recipientHash: row.recipient_hash, amountMicro: row.amount_micro, expiry: row.expiry });
     const v = await claims.confirmFunded(ctx, { claimId: row.id, userId: user.id, txHash: r.txHash });
     audit(ctx.db, { actor: 'x:' + m.authorId, action: 'xpay.sent', subject: row.id, data: { tweet: id, amount: amount.toString() } });
-    const site = ctx.env && ctx.env.DOVI_XREPLY_LINK === '1' ? v.link : String(ctx.cfg.publicUrl).replace(/^https?:\/\//, '');
+    const site = ctx.env && ctx.env.DOVI_XREPLY_LINK === '1' ? v.link : 'DOVI';
     const keep = new Set([String(m.authorId), String(target.providerId)]);
     const skip = (m.mentionIds || []).filter((x) => !keep.has(String(x)));
     queueReply(ctx, id, paidText(ctx, id, { amt: formatUsd(amount), from: who, site }), null, skip);
