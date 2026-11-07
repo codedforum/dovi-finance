@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fund the executor</title>
+<style>
+:root{--bg:#fafaf9;--card:#fff;--ink:#1c1917;--mute:#78716c;--line:#e7e5e4;--or:#f97316;--ok:#15803d;--bad:#b91c1c}
+@media (prefers-color-scheme:dark){:root{--bg:#0c0a09;--card:#1c1917;--ink:#fafaf9;--mute:#a8a29e;--line:#2e2a27;--ok:#4ade80;--bad:#f87171}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;padding:24px 16px}
+main{max-width:560px;margin:0 auto}h1{font-size:22px;margin:0 0 4px}p.s{color:var(--mute);margin:0 0 20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:14px}
+.row{display:flex;justify-content:space-between;gap:12px;padding:4px 0}.row b{font-variant-numeric:tabular-nums}
+.mono{font-family:ui-monospace,monospace;font-size:13px;word-break:break-all;color:var(--mute)}
+label{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
+input[type=text],input[type=number]{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font-size:16px}
+button{width:100%;padding:13px;border:0;border-radius:10px;background:var(--or);color:#fff;font-size:16px;font-weight:600;cursor:pointer;margin-top:12px}
+button.g{background:transparent;color:var(--ink);border:1px solid var(--line)}button:disabled{opacity:.5;cursor:not-allowed}
+#msg{min-height:24px;font-size:14px;margin-top:8px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+a{color:var(--or)}h2{font-size:16px;margin:0 0 8px}.chk{display:flex;gap:8px;align-items:flex-start;font-size:14px;margin-top:10px}
+</style></head><body><main>
+<h1>Fund the executor</h1>
+<p class="s">Swap test ETH for Circle test USDC on Ethereum Sepolia. The USDC goes straight to the executor wallet.</p>
+
+<div class="card"><h2>1. Your wallet</h2>
+<div class="row"><span>Account</span><b id="acct">not connected</b></div>
+<div class="row"><span>Network</span><b id="net">-</b></div>
+<div class="row"><span>Your test ETH</span><b id="bal">-</b></div>
+<button id="connect" type="button">Connect wallet</button></div>
+
+<div class="card"><h2>2. Swap ETH for USDC</h2>
+<label for="amt">ETH to swap</label><input id="amt" type="number" min="0" step="0.001" value="0.01" inputmode="decimal">
+<div class="row"><span>You get about</span><b id="quote">-</b></div>
+<div class="row"><span>Minimum accepted (3% slippage)</span><b id="minq">-</b></div>
+<div class="row"><span>Pool</span><b>Uniswap v3, 0.3%</b></div>
+<div class="mono">Recipient (executor): <span id="exe"></span></div>
+<div class="chk"><input id="ok" type="checkbox"><label for="ok" style="margin:0;color:var(--ink)">The recipient above is correct</label></div>
+<button id="swap" type="button" disabled>Swap and send USDC to the executor</button></div>
+
+<div class="card"><h2>3. Gas for the bridge (optional)</h2>
+<p class="s" style="margin:0 0 6px">The bridge to Base Sepolia needs a little Ethereum Sepolia ETH on the executor. 0.002 is plenty.</p>
+<button id="gas" class="g" type="button" disabled>Send 0.002 ETH to the executor</button></div>
+
+<div class="card"><h2>Executor now</h2>
+<div class="row"><span>USDC on Ethereum Sepolia</span><b id="eu">-</b></div>
+<div class="row"><span>ETH on Ethereum Sepolia</span><b id="ee">-</b></div>
+<button id="refresh" class="g" type="button">Refresh</button></div>
+<div id="msg" role="status" aria-live="polite"></div>
+</main>
+<script>
+'use strict';
+const EXEC = '0xe6b9Ee5AFA6B45E39d6F17406e0E1C9Ab27207Df';
+const USDC = '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238';
+const WETH = '0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14';
+const QUOTER = '0xEd1f6473345F45b75F8179591dd5bA1888cf2FB3';
+const ROUTER = '0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E';
+const FEE = 3000, CHAIN = '0xaa36a7', RPC = 'https://ethereum-sepolia-rpc.publicnode.com';
+const $ = (id) => document.getElementById(id);
+const w32 = (hex) => hex.replace(/^0x/, '').toLowerCase().padStart(64, '0');
+const n32 = (n) => BigInt(n).toString(16).padStart(64, '0');
+const say = (t, c) => { const m = $('msg'); m.textContent = t; m.className = c || ''; };
+let acct = null, quoted = 0n;
+
+const rpc = async (method, params) => { const r = await fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) }); const j = await r.json(); if (j.error) throw new Error(j.error.message); return j.result; };
+const ethToWei = (s) => { const [a, b = ''] = String(s).trim().split('.'); if (!/^\d*$/.test(a) || !/^\d*$/.test(b)) return 0n; return BigInt(a || '0') * 10n ** 18n + BigInt((b + '0'.repeat(18)).slice(0, 18)); };
+const fmtEth = (wei) => (Number(wei) / 1e18).toFixed(5);
+const fmtUsd = (m) => (Number(m) / 1e6).toLocaleString(undefined, { maximumFractionDigits: 2 });
+
+async function executorBalances() {
+  try {
+    const u = BigInt(await rpc('eth_call', [{ to: USDC, data: '0x70a08231' + w32(EXEC) }, 'latest']));
+    const e = BigInt(await rpc('eth_getBalance', [EXEC, 'latest']));
+    $('eu').textContent = fmtUsd(u) + ' USDC'; $('ee').textContent = fmtEth(e) + ' ETH';
+  } catch (e) { $('eu').textContent = 'unavailable'; }
+}
+
+async function getQuote() {
+  const wei = ethToWei($('amt').value); quoted = 0n;
+  $('quote').textContent = '-'; $('minq').textContent = '-'; update();
+  if (wei <= 0n) return;
+  const data = '0xc6a5026a' + w32(WETH) + w32(USDC) + n32(wei) + n32(FEE) + n32(0);
+  try {
+    const out = await rpc('eth_call', [{ to: QUOTER, data }, 'latest']);
+    quoted = BigInt('0x' + out.slice(2, 66));
+    $('quote').textContent = fmtUsd(quoted) + ' USDC'; $('minq').textContent = fmtUsd(quoted * 97n / 100n) + ' USDC';
+  } catch (e) { $('quote').textContent = 'no quote'; }
+  update();
+}
+
+function update() {
+  const ready = acct && quoted > 0n && $('ok').checked;
+  $('swap').disabled = !ready; $('gas').disabled = !acct;
+}
+
+async function refreshWallet() {
+  if (!acct) return;
+  const cid = await window.ethereum.request({ method: 'eth_chainId' });
+  $('net').textContent = cid === CHAIN ? 'Ethereum Sepolia' : 'wrong network (' + cid + ')';
+  $('net').className = cid === CHAIN ? 'ok' : 'bad';
+  const b = BigInt(await rpc('eth_getBalance', [acct, 'latest']));
+  $('bal').textContent = fmtEth(b) + ' ETH';
+}
+
+async function ensureSepolia() {
+  const cid = await window.ethereum.request({ method: 'eth_chainId' });
+  if (cid !== CHAIN) await window.ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: CHAIN }] });
+}
+
+async function waitTx(hash) {
+  for (let i = 0; i < 90; i++) {
+    const r = await rpc('eth_getTransactionReceipt', [hash]);
+    if (r) return r.status === '0x1';
+    await new Promise((res) => setTimeout(res, 2000));
+  }
+  return null;
+}
+
+$('connect').addEventListener('click', async () => {
+  if (!window.ethereum) { say('No browser wallet found. Open this page in a browser with MetaMask or a similar wallet.', 'bad'); return; }
+  try {
+    const a = await window.ethereum.request({ method: 'eth_requestAccounts' }); acct = a[0];
+    $('acct').textContent = acct.slice(0, 6) + '…' + acct.slice(-4);
+    await ensureSepolia(); await refreshWallet(); await getQuote(); say('Connected.', 'ok');
+  } catch (e) { say('Could not connect: ' + (e.message || e), 'bad'); }
+  update();
+});
+
+$('amt').addEventListener('input', getQuote);
+$('ok').addEventListener('change', update);
+$('refresh').addEventListener('click', () => { executorBalances(); refreshWallet(); });
+
+$('swap').addEventListener('click', async () => {
+  try {
+    await ensureSepolia();
+    const wei = ethToWei($('amt').value);
+    if (wei <= 0n || quoted <= 0n) return;
+    const min = quoted * 97n / 100n;
+    const data = '0x04e45aaf' + w32(WETH) + w32(USDC) + n32(FEE) + w32(EXEC) + n32(wei) + n32(min) + n32(0);
+    say('Confirm the swap in your wallet…');
+    const hash = await window.ethereum.request({ method: 'eth_sendTransaction', params: [{ from: acct, to: ROUTER, value: '0x' + wei.toString(16), data }] });
+    say('Swap sent, waiting for it to confirm… ' + hash);
+    const ok = await waitTx(hash);
+    say(ok ? 'Done. ' + fmtUsd(quoted) + ' USDC (about) is now on the executor. ' + hash : ok === false ? 'The swap failed on chain. ' + hash : 'Still pending, check the hash: ' + hash, ok ? 'ok' : 'bad');
+    executorBalances(); refreshWallet();
+  } catch (e) { say('Not sent: ' + (e.message || e), 'bad'); }
+});
+
+$('gas').addEventListener('click', async () => {
+  try {
+    await ensureSepolia();
+    say('Confirm in your wallet…');
+    const hash = await window.ethereum.request({ method: 'eth_sendTransaction', params: [{ from: acct, to: EXEC, value: '0x' + (2n * 10n ** 15n).toString(16) }] });
+    const ok = await waitTx(hash);
+    say(ok ? 'Sent 0.002 ETH to the executor. ' + hash : 'Not confirmed: ' + hash, ok ? 'ok' : 'bad');
+    executorBalances(); refreshWallet();
+  } catch (e) { say('Not sent: ' + (e.message || e), 'bad'); }
+});
+
+$('exe').textContent = EXEC;
+if (window.ethereum) window.ethereum.on && (window.ethereum.on('chainChanged', () => refreshWallet()), window.ethereum.on('accountsChanged', () => location.reload()));
+executorBalances(); getQuote();
+</script></body></html>
