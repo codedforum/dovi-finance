@@ -35,15 +35,16 @@ async function feeFor(amount) {
   console.log('base-sepolia usdc', fmt(dUsdc), 'eth', Number(dEth) / 1e18);
   if (process.env.BRIDGE !== '1') return console.log('status only, set BRIDGE=1 to bridge');
   const amount = process.env.CCTP_AMOUNT_MICRO ? BigInt(process.env.CCTP_AMOUNT_MICRO) : sUsdc;
-  if (amount <= 0n || amount > sUsdc) return console.log('nothing to bridge');
-  if (sEth < 200000000000000n) return console.log('needs about 0.0002 ethereum sepolia eth for gas, has', Number(sEth) / 1e18);
-  const maxFee = await feeFor(amount);
-  console.log('bridging', fmt(amount), 'maxFee', fmt(maxFee), 'finality', finality);
+  if (!process.env.CCTP_BURN_HASH && (amount <= 0n || amount > sUsdc)) return console.log('nothing to bridge');
+  if (!process.env.CCTP_BURN_HASH && sEth < 200000000000000n) return console.log('needs about 0.0002 ethereum sepolia eth for gas, has', Number(sEth) / 1e18);
+  const resume = process.env.CCTP_BURN_HASH || '';
+  const maxFee = resume ? 0n : await feeFor(amount);
+  console.log(resume ? 'resuming from burn ' + resume : 'bridging ' + fmt(amount) + ' maxFee ' + fmt(maxFee) + ' finality ' + finality);
   const send = async (network, to, data) => { const r = await cdp.evm.sendTransaction({ address: acct.address, network, transaction: { to, data, value: 0n } }); return r.transactionHash; };
-  const allow = await src.readContract({ address: SRC.usdc, abi: erc20, functionName: 'allowance', args: [acct.address, TM] });
+  const allow = resume ? amount : await src.readContract({ address: SRC.usdc, abi: erc20, functionName: 'allowance', args: [acct.address, TM] });
   if (allow < amount) { const h = await send(SRC.name, SRC.usdc, encodeFunctionData({ abi: erc20, functionName: 'approve', args: [TM, amount] })); await src.waitForTransactionReceipt({ hash: h, timeout: 180000 }); console.log('approved'); }
-  const burn = await send(SRC.name, TM, encodeFunctionData({ abi: tmAbi, functionName: 'depositForBurn', args: [amount, DST.domain, pad(acct.address, { size: 32 }), SRC.usdc, pad('0x', { size: 32 }), maxFee, finality] }));
-  const rc = await src.waitForTransactionReceipt({ hash: burn, timeout: 180000 });
+  const burn = resume || await send(SRC.name, TM, encodeFunctionData({ abi: tmAbi, functionName: 'depositForBurn', args: [amount, DST.domain, pad(acct.address, { size: 32 }), SRC.usdc, pad('0x', { size: 32 }), maxFee, finality] }));
+  const rc = resume ? { status: 'success' } : await src.waitForTransactionReceipt({ hash: burn, timeout: 180000 });
   if (rc.status !== 'success') return console.log('burn reverted', burn);
   console.log('burned', burn);
   let att = null;
@@ -51,7 +52,7 @@ async function feeFor(amount) {
     await sleep(15000);
     try { const j = await (await fetch(`${IRIS}/v2/messages/${SRC.domain}?transactionHash=${burn}`)).json(); const m = j.messages && j.messages[0]; if (m && m.status === 'complete') att = m; } catch { /* retry */ }
   }
-  if (!att) return console.log('attestation not ready yet, rerun later with the burn hash', burn);
+  if (!att) return console.log('attestation not ready yet, rerun with CCTP_BURN_HASH=' + burn + ' BRIDGE=1');
   const mint = await send(DST.name, MT, encodeFunctionData({ abi: mtAbi, functionName: 'receiveMessage', args: [att.message, att.attestation] }));
   const mr = await dst.waitForTransactionReceipt({ hash: mint, timeout: 180000 });
   console.log(mr.status === 'success' ? 'minted on base-sepolia' : 'mint reverted', mint);

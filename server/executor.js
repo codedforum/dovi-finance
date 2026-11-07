@@ -26,7 +26,9 @@ function makeCdpExecutor(cfg, env = process.env) {
       const a = await account();
       const data = encodeFunctionData({ abi: [{ type: 'function', name: 'transfer', stateMutability: 'nonpayable', inputs: [{ name: 'to', type: 'address' }, { name: 'value', type: 'uint256' }], outputs: [{ type: 'bool' }] }], functionName: 'transfer', args: [to, BigInt(amountMicro)] });
       const r = await cdp.evm.sendTransaction({ address: a.address, network: cfg.base.cdpNetwork, transaction: { to: cfg.base.usdc, data, value: 0n } });
-      const rc = await pc.waitForTransactionReceipt({ hash: r.transactionHash, timeout: 90000 });
+      let rc;
+      try { rc = await pc.waitForTransactionReceipt({ hash: r.transactionHash, timeout: 90000 }); }
+      catch (e) { const err = new Error('usdc transfer not confirmed: ' + r.transactionHash); err.broadcast = true; throw err; }
       if (rc.status !== 'success') throw new Error('usdc transfer reverted: ' + r.transactionHash);
       return { txHash: r.transactionHash };
     },

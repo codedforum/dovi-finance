@@ -827,3 +827,26 @@ test('the Circle faucet is tried first, once per account a day, and a refusal fa
   tn.ctx.circleFaucet = { enabled: true, requestUsdc: async () => ({ ok: false, reason: 'http_400' }) };
   const fall = await dripCall(tn, id2, ADDR.bob); assert.equal(fall.status, 200); assert.equal((await fall.json()).starter, true);
 });
+
+test('parallel faucet requests from one account send the starter amount once and count the day once', async () => {
+  const id = 'email:race@x.co'; const tn = await dripBoot(id);
+  tn.ctx.executor.sendUsdc = async (x) => { await new Promise((r) => setTimeout(r, 30)); tn.ctx.sent.push(x); return {}; };
+  const res = await Promise.all([1, 2, 3].map(() => dripCall(tn, id, ADDR.alice)));
+  assert.equal(res.filter((r) => r.status === 200).length, 1);
+  assert.equal(tn.ctx.sent.length, 1);
+  const day = new Date(tn.ctx.now()).toISOString().slice(0, 10);
+  assert.equal(tn.ctx.db.prepare('SELECT v FROM kv WHERE k = ?').get('drip:day:' + day).v, '1');
+});
+
+test('a starter send that was broadcast but not confirmed keeps its reservation, one that never left is given back', async () => {
+  const id = 'email:bcast@x.co'; const tn = await dripBoot(id);
+  tn.ctx.executor.sendUsdc = async () => { const e = new Error('timeout'); e.broadcast = true; throw e; };
+  assert.equal((await dripCall(tn, id, ADDR.alice)).status, 429);
+  tn.ctx.executor.sendUsdc = async (x) => { tn.ctx.sent.push(x); return {}; };
+  assert.equal((await dripCall(tn, id, ADDR.alice)).status, 429); assert.equal(tn.ctx.sent.length, 0);
+  const id2 = 'email:neverleft@x.co'; userFromSession(tn.ctx, id2);
+  tn.ctx.executor.sendUsdc = async () => { throw new Error('rpc'); };
+  assert.equal((await dripCall(tn, id2, ADDR.bob)).status, 429);
+  const day = new Date(tn.ctx.now()).toISOString().slice(0, 10);
+  assert.equal(tn.ctx.db.prepare('SELECT v FROM kv WHERE k = ?').get('drip:day:' + day).v, '1');
+});
