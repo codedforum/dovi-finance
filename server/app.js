@@ -214,11 +214,15 @@ function createApp(ctx) {
     const a = parseAddress(query.get('address'));
     return { chain: 'base', symbol: 'USDC', micro: String(await (ctx.chain || ctx.reader).usdcBalance(a)) };
   }, { rl: ['bal', 240] });
-  authed('POST', '/api/faucet/usdc', async ({ body }) => {
+  authed('POST', '/api/faucet/usdc', async ({ user, body }) => {
     if (!ctx.cfg.base.testnet) throw new HttpError(404, 'not_found', 'Not found.');
     const a = parseAddress(body.address);
     const r = await (ctx.faucet || require('../lib/faucet')).requestTestUsdc(a);
-    if (!r.granted) throw new HttpError(429, 'faucet_limit', 'The test faucet has given this wallet its daily amount. Try again tomorrow, or use the Circle faucet for 20 more.');
+    if (!r.granted) {
+      const d = await require('./drip').starterDrip(ctx, user.id, a).catch(() => null);
+      if (d && d.micro) return { ok: true, usdc: Number(d.micro) / 1e6, starter: true };
+      throw new HttpError(429, 'faucet_limit', d && d.already ? 'You already got your starter test USDC. Get more from the Circle faucet at faucet.circle.com (20 at a time).' : 'The shared test faucet is at its limit right now. Get test USDC from the Circle faucet at faucet.circle.com (20 at a time).');
+    }
     return { ok: true, usdc: r.granted };
   }, { rl: ['money', 3] });
   authed('POST', '/api/onramp/url', async ({ body }) => {

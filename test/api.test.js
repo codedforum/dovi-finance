@@ -290,6 +290,35 @@ test('the test USDC faucet exists only on the test network and reports a spent d
   assert.equal((await tn.call('POST', '/api/faucet/usdc', { body: { address: ADDR.alice } })).status, 401);
 });
 
+const dripBoot = async (identity) => {
+  const tn = await boot(); tn.ctx.cfg.base.testnet = true; userFromSession(tn.ctx, identity);
+  tn.ctx.faucet = { requestTestUsdc: async () => ({ granted: 0, reason: 'project limit' }) };
+  tn.ctx.sent = [];
+  tn.ctx.executor = { address: async () => ADDR.bob, sendUsdc: async (x) => { tn.ctx.sent.push(x); return { txHash: '0x1' }; } };
+  tn.ctx.chain = { usdcBalance: async () => 50000000n };
+  return tn;
+};
+const dripCall = (tn, identity, address) => tn.call('POST', '/api/faucet/usdc', { identity, body: { address } });
+
+test('when the shared faucet is at its limit a new account gets one starter amount from the executor wallet', async () => {
+  const id = 'email:drip@x.co'; const tn = await dripBoot(id);
+  const first = await dripCall(tn, id, ADDR.alice);
+  assert.equal(first.status, 200); const j = await first.json(); assert.equal(j.usdc, 5); assert.equal(j.starter, true);
+  assert.equal(tn.ctx.sent.length, 1); assert.equal(tn.ctx.sent[0].amountMicro, 5000000n);
+  assert.equal((await dripCall(tn, id, ADDR.alice)).status, 429); assert.equal(tn.ctx.sent.length, 1);
+});
+
+test('the starter amount is skipped when the executor wallet is low, and a failed send can be retried', async () => {
+  const id = 'email:drip2@x.co'; const tn = await dripBoot(id);
+  tn.ctx.chain = { usdcBalance: async () => 1000000n };
+  assert.equal((await dripCall(tn, id, ADDR.bob)).status, 429);
+  tn.ctx.chain = { usdcBalance: async () => 50000000n };
+  tn.ctx.executor.sendUsdc = async () => { throw new Error('rpc'); };
+  assert.equal((await dripCall(tn, id, ADDR.bob)).status, 429);
+  tn.ctx.executor.sendUsdc = async (x) => { tn.ctx.sent.push(x); return {}; };
+  const ok = await dripCall(tn, id, ADDR.bob); assert.equal(ok.status, 200); assert.equal(tn.ctx.sent.length, 1);
+});
+
 test('CSP reports are counted per directive and blocked origin, capped, and only admins can read them', async () => {
   const s = await boot();
   const post = (b) => fetch(s.base + '/api/csp-report', { method: 'POST', headers: { 'content-type': 'application/csp-report' }, body: JSON.stringify(b) });
