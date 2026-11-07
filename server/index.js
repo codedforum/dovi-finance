@@ -28,6 +28,7 @@ function buildCtx(env = process.env) {
     reader: makeReader(cfg),
     attester: null,
     near: require('./nearintents').makeNearIntents(env),
+    circleFaucet: require('../lib/circle-faucet').makeCircleFaucet(env),
     executor: null, mentions: null, xposter: null, postChecker: require('./autorelease').makePostChecker(env), reqlog: require('./reqlog').makeReqLog(env),
   };
   ctx.notify = makeNotifier(db, hub, ctx.now);

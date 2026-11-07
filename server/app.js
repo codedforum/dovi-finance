@@ -217,6 +217,8 @@ function createApp(ctx) {
   authed('POST', '/api/faucet/usdc', async ({ user, body }) => {
     if (!ctx.cfg.base.testnet) throw new HttpError(404, 'not_found', 'Not found.');
     const a = parseAddress(body.address);
+    const c = await require('./drip').circleDrip(ctx, user.id, a).catch(() => null);
+    if (c && c.usdc) return { ok: true, usdc: c.usdc, circle: true };
     const r = await (ctx.faucet || require('../lib/faucet')).requestTestUsdc(a);
     if (!r.granted) {
       const d = await require('./drip').starterDrip(ctx, user.id, a).catch(() => null);

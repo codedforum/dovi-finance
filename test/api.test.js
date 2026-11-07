@@ -797,3 +797,33 @@ test('naira quote: indicative rate with its source, cached, and a clear unavaila
   const b = await (await s2.call('GET', '/api/public/fx')).json();
   assert.equal(b.available, false);
 });
+
+test('Circle faucet client sends the documented request and never leaks the key', async () => {
+  const { makeCircleFaucet } = require('../lib/circle-faucet');
+  assert.equal(makeCircleFaucet({}).enabled, false);
+  assert.equal((await makeCircleFaucet({}).requestUsdc(ADDR.alice)).reason, 'no_key');
+  let seen;
+  const ok = makeCircleFaucet({ CIRCLE_API_KEY: 'TEST_KEY:ID:SECRET' }, async (u, o) => { seen = { u, o }; return { status: 204 }; });
+  assert.equal((await ok.requestUsdc(ADDR.alice)).ok, true);
+  assert.equal(seen.u, 'https://api.circle.com/v1/faucet/drips');
+  assert.equal(seen.o.headers.Authorization, 'Bearer TEST_KEY:ID:SECRET');
+  assert.deepEqual(JSON.parse(seen.o.body), { address: ADDR.alice, blockchain: 'BASE-SEPOLIA', usdc: true });
+  assert.match(seen.o.headers['X-Request-Id'], /^[0-9a-f-]{36}$/);
+  const bad = makeCircleFaucet({ CIRCLE_API_KEY: 'TEST_KEY:ID:SECRET' }, async () => ({ status: 400, text: async () => 'bad Bearer TEST_KEY:ID:SECRET here' }));
+  const r = await bad.requestUsdc(ADDR.alice); assert.equal(r.ok, false); assert.equal(r.reason, 'http_400'); assert.ok(!JSON.stringify(r).includes('SECRET'));
+  const net = makeCircleFaucet({ CIRCLE_API_KEY: 'k' }, async () => { throw new Error('down'); });
+  assert.equal((await net.requestUsdc(ADDR.alice)).reason, 'network');
+});
+
+test('the Circle faucet is tried first, once per account a day, and a refusal falls through to the other faucets', async () => {
+  const id = 'email:circ@x.co'; const tn = await dripBoot(id);
+  let calls = 0; tn.ctx.circleFaucet = { enabled: true, requestUsdc: async () => { calls++; return { ok: true }; } };
+  const first = await dripCall(tn, id, ADDR.alice); const j = await first.json();
+  assert.equal(first.status, 200); assert.equal(j.circle, true); assert.equal(j.usdc, 20); assert.equal(calls, 1);
+  assert.equal(tn.ctx.sent.length, 0);
+  const again = await dripCall(tn, id, ADDR.alice); assert.equal(again.status, 200); assert.equal(calls, 1);
+  assert.equal((await again.json()).starter, true);
+  const id2 = 'email:circ2@x.co'; userFromSession(tn.ctx, id2);
+  tn.ctx.circleFaucet = { enabled: true, requestUsdc: async () => ({ ok: false, reason: 'http_400' }) };
+  const fall = await dripCall(tn, id2, ADDR.bob); assert.equal(fall.status, 200); assert.equal((await fall.json()).starter, true);
+});

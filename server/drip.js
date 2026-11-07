@@ -24,4 +24,26 @@ async function starterDrip(ctx, userId, address) {
   return { micro: amount };
 }
 
-module.exports = { starterDrip };
+/* One Circle faucet request per account and per wallet, and a daily cap, so the developer account allowance is not burned by repeats. */
+async function circleDrip(ctx, userId, address) {
+  const env = ctx.env || {};
+  const cf = ctx.circleFaucet;
+  if (env.DOVI_CIRCLE_DRIP === '0' || !cf || !cf.enabled) return null;
+  const perDay = Number(env.CIRCLE_DRIP_PER_DAY || 8);
+  const ukey = 'cdrip:user:' + userId; const akey = 'cdrip:addr:' + String(address).toLowerCase();
+  const seen = kvGet(ctx, ukey) || kvGet(ctx, akey);
+  if (seen && ctx.now() - Number(seen.v) < 24 * 3600 * 1000) return { already: true };
+  const day = 'cdrip:day:' + new Date(ctx.now()).toISOString().slice(0, 10);
+  const used = Number((kvGet(ctx, day) || {}).v || 0);
+  if (used >= perDay) return null;
+  kvSet(ctx, ukey, ctx.now()); kvSet(ctx, akey, ctx.now()); kvSet(ctx, day, used + 1);
+  const r = await cf.requestUsdc(address);
+  if (!r.ok) {
+    ctx.db.prepare('DELETE FROM kv WHERE k IN (?, ?)').run(ukey, akey); kvSet(ctx, day, used);
+    console.error('[dovi] circle faucet refused: ' + r.reason + (r.detail ? ' ' + r.detail : ''));
+    return null;
+  }
+  return { usdc: Number(env.CIRCLE_DRIP_USDC || 20) };
+}
+
+module.exports = { starterDrip, circleDrip };
