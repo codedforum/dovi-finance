@@ -80,7 +80,7 @@ async function boot() {
     session.address = await wallet.address();
     session.user = me.user;
     if (me.user.address !== session.address) await api('/api/me/address', { method: 'POST', body: { address: session.address } });
-  } catch (e) { $('#view').innerHTML = '<div class="empty"><div class="big" aria-hidden="true">!</div><h3>Your wallet is not ready</h3><p>' + errorText(e) + '</p><button class="btn" id="rt" type="button">Try again</button></div>'; $('#rt').addEventListener('click', boot); return; }
+  } catch (e) { $('#view').innerHTML = '<div class="empty"><div class="big" aria-hidden="true">!</div><h3>Your wallet is not ready</h3><p>' + escHtml(errorText(e)) + '</p><button class="btn" id="rt" type="button">Try again</button></div>'; $('#rt').addEventListener('click', boot); return; }
   startNotifications($('#bell'));
   const frozenBanner = (on) => {
     let el = document.getElementById('fzb');
@@ -103,4 +103,4 @@ async function boot() {
 $('#bell').addEventListener('click', openPanel);
 $$('.tab').forEach((t) => t.addEventListener('click', () => go(t.dataset.t)));
 window.addEventListener('hashchange', () => { if (session.address) show(); });
-boot().catch((e) => { $('#view').innerHTML = '<p class="err">' + errorText(e) + '</p>'; });
+boot().catch((e) => { $('#view').innerHTML = '<p class="err">' + escHtml(errorText(e)) + '</p>'; });

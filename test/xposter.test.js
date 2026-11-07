@@ -134,7 +134,7 @@ const { flushDms } = require('../server/xposter');
 function dmCtx(poster) {
   const { makeCtx } = require('./helpers');
   const ctx = makeCtx(); ctx.xposter = poster;
-  const add = (to, claim) => ctx.db.prepare("INSERT INTO x_dms (to_x_id, claim_id, text, status, created_at) VALUES (?, ?, 'hi', 'queued', 1)").run(to, claim);
+  const add = (to, claim) => ctx.db.prepare("INSERT INTO x_dms (to_x_id, claim_id, text, status, created_at) VALUES (?, ?, 'hi', 'queued', ?)").run(to, claim, ctx.now());
   return { ctx, add };
 }
 
@@ -164,4 +164,20 @@ test('direct messages go out three per run and twenty per hour', async () => {
   for (let i = 0; i < 5; i++) add(String(10 + i), 'k' + i);
   assert.equal((await flushDms(ctx)).sent, 3);
   assert.equal((await flushDms(ctx)).sent, 2);
+});
+
+test('a transient error pauses sending instead of retrying every cycle, and a wrong account keeps replies queued', async () => {
+  const { makeCtx } = require('./helpers');
+  const ctx = makeCtx(); let mode = 500;
+  ctx.xposter = { async reply() { const e = new Error(mode === 0 ? 'x_wrong_account:other' : 'boom'); e.status = mode === 0 ? 403 : mode; throw e; } };
+  ctx.db.prepare("INSERT INTO x_outbox (reply_to, text, status, created_at) VALUES ('1', 'a', 'queued', ?)").run(ctx.now());
+  let r = await flushOutbox(ctx);
+  assert.equal(r.sent, 0); assert.ok(ctx.xPauseUntil > ctx.now());
+  assert.deepEqual(await flushOutbox(ctx), { paused: true });
+  ctx.xPauseUntil = 0; mode = 0;
+  await flushOutbox(ctx);
+  assert.equal(ctx.db.prepare("SELECT status FROM x_outbox WHERE reply_to = '1'").get().status, 'queued', 'a credential problem never discards the reply');
+  ctx.xPauseUntil = 0; ctx.db.prepare("UPDATE x_outbox SET created_at = ?").run(ctx.now() - 7 * 3600 * 1000);
+  await flushOutbox(ctx);
+  assert.equal(ctx.db.prepare("SELECT status FROM x_outbox WHERE reply_to = '1'").get().status, 'failed', 'replies older than six hours are dropped');
 });

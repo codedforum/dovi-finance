@@ -21,7 +21,6 @@ async function main() {
     + tile('Time to claim', dur(d.avgClaimSeconds), 'Average from sent to claimed', 't-gold')
     + tile('Waiting now', String(p.waiting), 'Not claimed yet', 't-lilac')
     + tile('Accounts', String(d.accounts), 'DOVI accounts created', 't-mint')
-    + tile('On the waitlist', String(d.waitlist), 'People who joined with X', 't-blue')
     + '</div><p class="note">' + (d.testnet ? 'This is the test network, so no real money moved. ' : '') + 'Counts come straight from the DOVI server and refresh every minute. Updated ' + esc(fmtDateTime(d.generatedAt)) + (d.since ? ', first payment ' + esc(fmtDateTime(d.since)) : '') + '. Each payment can be checked on the block explorer from its receipt link.</p><a class="btn block mint" href="https://dovi.finance/">Pay anyone by handle with DOVI</a></div>';
 }
 main().catch(() => { view.innerHTML = '<p class="err">Something went wrong.</p>'; });

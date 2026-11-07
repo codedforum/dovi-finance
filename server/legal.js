@@ -22,7 +22,7 @@ const beta = '<p class="note">Beta version, last updated ' + UPDATED + '. A revi
 const PAGES = {
   privacy: { title: 'Privacy.', body: (b) => '<h1>Privacy</h1>' + beta +
     '<h2>Who we are</h2>' + businessBlock(b) +
-    '<h2>What we collect</h2><ul><li>Your sign in identity: your email, your Google account id, or your X account id and handle.</li><li>Your wallet address on Base.</li><li>Payment records: amounts, the recipient you typed, status, time, and notes you add.</li><li>Messages you type to Ask DOVI, so it can answer and show your history.</li><li>Your signed in devices (a label and the last time each was used) and your notification settings.</li><li>If you join the waitlist: your X handle and picture, your referral code, and an email if you add one.</li><li>If you report a problem: what you write.</li><li>Your IP address is used in memory for rate limits and abuse checks. Our request logs keep the page, status, timing and an account number, not your IP address.</li></ul>' +
+    '<h2>What we collect</h2><ul><li>Your sign in identity: your email, your Google account id, or your X account id and handle.</li><li>Your wallet address on Base.</li><li>Payment records: amounts, the recipient you typed, status, time, and notes you add.</li><li>Messages you type to Ask DOVI, so it can answer and show your history.</li><li>Your signed in devices (a label and the last time each was used) and your notification settings.</li><li>If you joined the early waitlist: your X handle and picture, your referral code, and an email if you added one.</li><li>If you report a problem: what you write.</li><li>Your IP address is used in memory for rate limits and abuse checks. Our request logs keep the page, status, timing and an account number, not your IP address.</li></ul>' +
     '<h2>What we do not collect</h2><p>We never see or store your private keys, your password or a seed phrase. Your wallet is created and protected by Coinbase through its embedded wallet service. We use no advertising trackers and no analytics tools.</p>' +
     '<h2>Why we use it</h2><ul><li>To run your account and make payments work (this is the service you asked for).</li><li>To send emails and notifications about your payments and your security.</li><li>To prevent fraud and abuse, and to meet legal duties.</li></ul><p>We do not sell your data.</p>' +
     '<h2>What is public</h2><p>Payments on Base are public on the blockchain and cannot be erased by us. A claim link page shows only the amount, the sender display name, the recipient label and the status.</p>' +
@@ -56,7 +56,7 @@ const PAGES = {
     '<p>DOVI uses only the cookies and browser storage it needs to work. We do not use advertising, analytics or tracking cookies, so there is nothing to switch off.</p>' +
     '<h2>Cookies we set</h2><table class="legaltable"><thead><tr><th scope="col">Name</th><th scope="col">What it does</th><th scope="col">How long</th></tr></thead><tbody>' +
     '<tr><td><code>dovi_sess</code></td><td>Keeps you signed in. It is HttpOnly, so pages cannot read it.</td><td>Until you sign out or it expires</td></tr>' +
-    '<tr><td><code>dovi_wl</code></td><td>Remembers your place on the waitlist after you join with X.</td><td>365 days</td></tr></tbody></table>' +
+    '</tbody></table>' +
     '<h2>Browser storage we use</h2><ul><li><code>dovi.cookie-notice</code> in local storage remembers that you saw the cookie notice.</li><li>A few <code>dovi.*</code> items in session storage hold drafts, such as an unfinished batch, until you close the tab.</li></ul>' +
     '<h2>Third parties</h2><ul><li><b>Coinbase</b> wallet code (delivered by esm.sh) may keep wallet session data in your browser so you stay signed in to your wallet.</li><li><b>Google</b> loads only if you press Sign in with Google.</li><li><b>Coinbase Pay</b> opens only if you add money on mainnet.</li></ul><p>These are needed for the feature you pick. You can clear them in your browser settings, which will sign you out.</p>' +
     '<h2>Questions</h2><p>' + contactLine(b) + ' See also <a href="/privacy">Privacy</a>.</p>' },
@@ -91,8 +91,9 @@ function judges(ctx) {
     (c ? '<li>Escrow contract on ' + esc(net) + ': <a href="' + esc(scan) + '"><code>' + esc(c) + '</code></a></li>' : '') +
     '<li>' + st.payments.sent + ' payments sent, ' + st.payments.claimed + ' claimed, ' + st.payments.returned + ' taken back, ' + usd + ' USDC in total. Source: the claims table, see <a href="/live">live numbers</a>.</li>' +
     '<li>Pay many people, locked payouts, scheduled release, payment links and statements.</li>' +
+    '<li>Pay from X: after you link X and turn it on in the app, tweet <code>@DoviFinance send 2 usdc to @name</code>. The bot replies without a link and messages the recipient the claim steps, if their messages are open.</li>' +
     '<li>A send API for agents (MCP) with a hard dollar cap per payment and per day that no tool can raise.</li></ul>' +
-    '<h2>What is not live yet</h2><ul><li>Base mainnet. DOVI stays on the test network until it is proven.</li><li>Reading payment requests from X replies is switched off.</li></ul>';
+    '<h2>What is not live yet</h2><ul><li>Base mainnet. DOVI stays on the test network until it is proven.</li><li>Private send, planned for the mainnet launch.</li></ul>';
   return appLinks(ctx, fs.readFileSync(path.join(ctx.cfg.publicDir, 'legal.html'), 'utf8').replace('<!--TITLE-->', 'Judges.').replace('<!--LEGAL-->', () => body));
 }
 

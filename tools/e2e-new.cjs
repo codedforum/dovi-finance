@@ -142,6 +142,8 @@ const noOverflow = (p) => p.evaluate(() => document.documentElement.scrollWidth 
   ok('home refreshes balance, recent activity and waiting claims by itself', live.a >= 1 && live.b >= 1 && live.c >= 1, JSON.stringify(live));
   const homeText = await text(bob);
   ok('home naira line shows no source, date or swap note', !/ExchangeRate|Not a swap|Indicative/.test(homeText), '');
+  ok('home does not call live features coming soon', !/Reply on X|Send from AI chat|Pay links/.test(homeText) && !/Pay from X\s*Coming soon/.test(homeText), '');
+  ok('no waitlist wording on home', !/waitlist/i.test(homeText), '');
   const mr = await bob.evaluate(async () => (await fetch('/api/dev/mention', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 't1', authorId: '555', authorHandle: 'bob', text: '@DoviFinance send @kofi 2 usdc' }) })).json());
   ok('a tweeted command sends the payment and queues a reply naming the amount and sender, with no claim url', mr.result.status === 'sent' && /\$2\.00/.test(mr.reply || '') && /@bob/.test(mr.reply || '') && !/https?:\/\//.test(mr.reply || ''), JSON.stringify(mr));
   const mr2 = await bob.evaluate(async () => (await fetch('/api/dev/mention', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 't2', authorId: '555', authorHandle: 'bob', text: '@DoviFinance send @kofi 9 usdc' }) })).json());

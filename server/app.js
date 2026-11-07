@@ -401,7 +401,7 @@ function createApp(ctx) {
     if (pl && d && d.claimId) paylinks.record(ctx, { paylinkId: pl.link.id, kind: 'claim', ref: d.claimId, amountMicro: amount, payerUserId: user.id });
     return d;
   }, { rl: ['money', 30] });
-  authed('GET', '/api/claims/incoming', async ({ user }) => ({ incoming: claims.incomingFor(ctx, user.id) }));
+  authed('GET', '/api/claims/incoming', async ({ user }) => ({ incoming: claims.incomingFor(ctx, user.id) }), { rl: ['bal', 240] });
   authed('POST', '/api/claims/:id/funded', async ({ user, params, body }) => claims.confirmFunded(ctx, { claimId: params.id, userId: user.id, txHash: body.txHash }), { rl: ['money', 60] });
   pub('GET', '/api/claims/:id', async ({ params }) => {
     const v = claims.publicView(ctx, params.id);
@@ -626,6 +626,7 @@ function createApp(ctx) {
       if (pathname === '/robots.txt' && ctx.cfg.base.testnet) { res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-cache' }); return res.end('User-agent: *\nDisallow: /\n'); }
       const claimPage = /^\/(?:claim\/0x[0-9a-f]{64}|c\/[2-9a-hj-km-np-zA-HJ-NP-Z]{8})$/.exec(pathname);
       if (claimPage && (req.method === 'GET' || req.method === 'HEAD')) { if (serveStatic(ctx.cfg.publicDir, '/claim.html', req, res)) return; }
+      if ((req.method === 'GET' || req.method === 'HEAD') && pathname === '/waitlist') { res.writeHead(302, { location: '/app', 'cache-control': 'no-store' }); res.end(); return; }
       if ((req.method === 'GET' || req.method === 'HEAD') && serveStatic(ctx.cfg.publicDir, pathname, req, res, PAGES)) return;
       if (pathname.startsWith('/api/')) return json(res, 404, { error: 'not_found', message: 'Not found.' });
       return json(res, 404, { error: 'not_found', message: 'Not found.' }, secHeaders());

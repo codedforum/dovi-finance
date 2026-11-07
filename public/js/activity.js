@@ -40,7 +40,7 @@ function histRow(x) {
   const neutral = ['claim_sent', 'claim_expired'].includes(x.kind);
   const who = x.counterparty ? ' ' + esc(x.counterparty) : '';
   const tail = x.kind === 'claim_returned' ? ', you got it back in full' : '';
-  return '<div class="item tap" role="button" tabindex="0" data-act="' + esc(x.id) + '" data-ref="' + esc(x.ref || '') + '" data-kind="' + esc(x.kind) + '"><div class="ico' + (inb ? ' in' : '') + '" aria-hidden="true">' + esc(k[0]) + '</div><div class="mid"><div class="t">' + esc(k[1]) + who + '</div><div class="d">' + esc(fmtDateTime(x.createdAt)) + ', ' + esc(timeAgo(x.createdAt)) + esc(tail) + '</div></div><div class="amt' + (inb ? ' pos' : '') + '">' + (inb ? '+' : '-') + esc(usd(x.amountMicro).replace('-', '')) + '</div></div>';
+  return '<div class="item tap" role="button" tabindex="0" data-act="' + esc(x.id) + '" data-ref="' + esc(x.ref || '') + '" data-kind="' + esc(x.kind) + '"><div class="ico' + (inb ? ' in' : '') + '" aria-hidden="true">' + esc(k[0]) + '</div><div class="mid"><div class="t">' + esc(k[1]) + who + '</div><div class="d">' + esc(fmtDateTime(x.createdAt)) + ', ' + esc(timeAgo(x.createdAt)) + esc(tail) + '</div></div><div class="amt' + (inb ? ' pos' : '') + '">' + (neutral ? '' : inb ? '+' : '-') + esc(usd(x.amountMicro).replace('-', '')) + '</div></div>';
 }
 
 const STEPS = [['prep', 'Refund prepared'], ['send', 'Sending your refund'], ['confirm', 'Confirming on the network'], ['done', 'Money back in your account']];
@@ -126,6 +126,7 @@ export async function openDetail(claimId, { reload = () => {} } = {}) {
       try {
         if (have) { await busy(pfl, () => api('/api/receipts/' + have.code + '/revoke', { method: 'POST', body: {} })); have = null; pfl.textContent = 'Share proof link'; toast({ title: 'Proof link turned off', ms: 2500 }); return; }
         const r = await busy(pfl, () => api('/api/receipts', { method: 'POST', body: { claimId } }));
+        if (!r) return;
         have = { code: r.code, url: r.url }; pfl.textContent = 'Stop sharing proof link';
         const ok = await copy(r.url); toast({ title: ok ? 'Proof link copied' : 'Proof link ready', body: 'Anyone with it can see this payment. You can turn it off here.', ms: 5000 });
       } catch (er) { toast({ title: 'Could not share', body: errorText(er), tone: 'bad', icon: '!' }); }
@@ -163,6 +164,7 @@ export async function renderActivity(root) {
     csvLink();
   }
   async function load() {
+    if (!root.isConnected) return;
     try {
       const c = await api('/api/claims');
       claims = c.claims;

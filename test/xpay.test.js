@@ -17,7 +17,7 @@ function world() {
   ctx.lookupDelayMs = 0;
   ctx.chain.onchainSetAutoPay(ADDR.alice, 5000000n, 10000000n);
   ctx.chain.onchainApprove(ADDR.alice, 100000000n);
-  ctx.executor = { calls: [], async createClaimFor(a) { this.calls.push(a); ctx.chain.onchainCreate(a.id, { sender: a.payer, amount: a.amountMicro, fee: 100000n, expiry: a.expiry, recipientHash: a.recipientHash }); return { txHash: '0x' + 'cd'.repeat(32) }; } };
+  ctx.executor = { calls: [], claimed: [], async claimFor(a) { this.claimed.push(a); ctx.chain.onchainClaim(a.id); return { txHash: '0x' + 'ef'.repeat(32) }; }, async createClaimFor(a) { this.calls.push(a); ctx.chain.onchainCreate(a.id, { sender: a.payer, amount: a.amountMicro, fee: 100000n, expiry: a.expiry, recipientHash: a.recipientHash }); return { txHash: '0x' + 'cd'.repeat(32) }; } };
   ctx.db.prepare('INSERT INTO autopay (user_id, per_payment_micro, per_day_micro, enabled, created_at, updated_at) VALUES (?, ?, ?, 1, 1, 1)').run(alice.id, '5000000', '10000000');
   return { ctx, alice };
 }
@@ -318,4 +318,118 @@ test('an in app send to an x handle queues one dm, email gets none, a sender is 
   const before = dms().length;
   await send('x', '999', '@off', 'koff');
   assert.equal(dms().length, before);
+});
+
+test('one tweet that throws never stalls the poll, it is recorded and the cursor moves past it', async () => {
+  const w = world();
+  w.ctx.chain.usdcBalance = async () => { throw new Error('rpc down'); };
+  const t0 = Math.floor(w.ctx.now() / 1000);
+  w.ctx.mentions = { async fetchMentions() { return [{ id: '9001', text: '@DoviFinance send @bob 2 usdc', authorId: '111', authorHandle: 'alice', createdSec: t0 }, { id: '9002', text: 'gm', authorId: '999', authorHandle: 'nobody', createdSec: t0 + 1 }]; } };
+  const r = await xpay.pollMentions(w.ctx);
+  assert.equal(r.count, 2);
+  assert.equal(w.ctx.db.prepare("SELECT status FROM x_mentions WHERE tweet_id = '9001'").get().status, 'failed');
+  assert.equal(w.ctx.db.prepare("SELECT v FROM kv WHERE k = 'xpay:sinceid'").get().v, '9002');
+});
+
+test('a tweet older than three hours is never paid', async () => {
+  const w = world();
+  const old = Math.floor(w.ctx.now() / 1000) - 4 * 3600;
+  const r = await xpay.processMention(w.ctx, mention('@DoviFinance send @bob 2 usdc', { id: '9101', createdSec: old }));
+  assert.equal(r.status, 'ignored'); assert.equal(r.detail, 'stale'); assert.equal(w.ctx.executor.calls.length, 0);
+});
+
+test('the mention reader follows result pages and drops retweets', async () => {
+  const calls = [];
+  const pages = [
+    { tweets: [{ id: '5', text: '@DoviFinance send 1 usdc to @a', author: { id: '1', userName: 'x' }, createdAt: 'Sat Nov 07 06:16:42 +0000 2026' }], has_next_page: true, next_cursor: 'c1' },
+    { tweets: [{ id: '4', text: 'RT @y: @DoviFinance send 5 usdc to @b', author: { id: '2', userName: 'z' }, createdAt: 'Sat Nov 07 06:15:42 +0000 2026' }, { id: '3', text: '@DoviFinance send 2 usdc to @c', retweeted_tweet: { id: '1' }, author: { id: '3', userName: 'w' }, createdAt: 'Sat Nov 07 06:14:42 +0000 2026' }], has_next_page: true, next_cursor: 'c2' },
+    { tweets: [{ id: '2', text: '@DoviFinance send 3 usdc to @d', author: { id: '4', userName: 'v' }, createdAt: 'Sat Nov 07 06:13:42 +0000 2026' }], has_next_page: false },
+  ];
+  const rd = xpay.makeMentionReader({ TWITTERAPI_IO_KEY: 'k' }, async (url) => { calls.push(url); return { ok: true, json: async () => pages[calls.length - 1] }; });
+  const got = await rd.fetchMentions(0, '100000');
+  assert.equal(calls.length, 3); assert.match(decodeURIComponent(calls[0]), /-filter:retweets/); assert.match(calls[1], /cursor=c1/); assert.match(calls[2], /cursor=c2/);
+  assert.deepEqual(got.map((t) => t.id), ['5', '2']);
+});
+
+test('a thousands separator is never read as a smaller amount', () => {
+  assert.deepEqual(xpay.parseCommand('@DoviFinance send @bob 1,000 usdc'), { error: 'amount' });
+  assert.deepEqual(xpay.parseCommand('@DoviFinance send 1,000 usdc to @bob'), { error: 'amount' });
+  const ok = xpay.parseCommand('@DoviFinance send @bob 5 usdc, thanks');
+  assert.ok(ok && ok.to === 'bob' && ok.amountMicro === 5000000n);
+});
+
+test('a payment confirmed after the bot gave up is announced once, with its own reply kind', async () => {
+  const w = world(); w.ctx.xpayRetryMs = 0;
+  const claims = require('../server/claims'); const real = claims.confirmFunded;
+  claims.confirmFunded = async () => { throw new Error('not_funded_yet'); };
+  let r; try { r = await xpay.processMention(w.ctx, mention('@DoviFinance send @bob 2 usdc', { id: '9201', mentionIds: ['555', '777'] })); } finally { claims.confirmFunded = real; }
+  assert.equal(r.status, 'failed');
+  assert.equal(w.ctx.db.prepare("SELECT COUNT(*) n FROM kv WHERE k LIKE 'xlate:%'").get().n, 1);
+  w.ctx.db.prepare("UPDATE claims SET status = 'funded' WHERE id = ?").run(r.claimId);
+  w.ctx.mentions = { async fetchMentions() { return []; } };
+  await xpay.pollMentions(w.ctx);
+  const late = w.ctx.db.prepare("SELECT kind, text, exclude FROM x_outbox WHERE kind = 'late_paid'").all();
+  assert.equal(late.length, 1); assert.match(late[0].text, /\$2\.00/); assert.deepEqual(JSON.parse(late[0].exclude), ['777']);
+  assert.equal(w.ctx.db.prepare('SELECT COUNT(*) n FROM x_dms WHERE claim_id = ?').get(r.claimId).n, 1);
+  assert.equal(w.ctx.db.prepare("SELECT COUNT(*) n FROM kv WHERE k LIKE 'xlate:%'").get().n, 0);
+  await xpay.pollMentions(w.ctx);
+  assert.equal(w.ctx.db.prepare("SELECT COUNT(*) n FROM x_outbox WHERE kind = 'late_paid'").get().n, 1, 'announced once');
+});
+
+test('a display name can never carry a link, a tag or a lookalike path into a public message', () => {
+  const { safeName } = require('../server/xdm');
+  assert.equal(safeName('a.co/free-usdc'), 'acofree-usdc');
+  assert.equal(safeName('@evil https://x.co'), 'evil httpsxco');
+  assert.equal(safeName(''), 'Someone'); assert.equal(safeName(null), 'Someone'); assert.equal(safeName('!!!'), 'Someone');
+  assert.equal(safeName('x'.repeat(60)).length, 20);
+});
+
+test('a user who keeps failing gets at most three public replies in ten minutes', async () => {
+  const w = world();
+  for (let i = 0; i < 6; i++) await xpay.processMention(w.ctx, mention('@DoviFinance send @bob 0.01 usdc', { id: '9300' + i }));
+  assert.equal(outbox(w.ctx).length, 3);
+  assert.equal(w.ctx.db.prepare("SELECT COUNT(*) n FROM x_mentions WHERE status = 'rejected'").get().n, 6, 'every tweet is still recorded');
+});
+
+test('the sender is told in the app when the recipient cannot be messaged', async () => {
+  const w = world();
+  const seen = []; w.ctx.notify = (uid, evt) => seen.push({ uid, evt });
+  const r = await xpay.processMention(w.ctx, mention('@DoviFinance send @bob 2 usdc', { id: '9401' }));
+  const err = new Error('closed'); err.status = 403;
+  w.ctx.xposter = { async dm() { throw err; } };
+  const { flushDms } = require('../server/xposter');
+  assert.deepEqual(await flushDms(w.ctx), { sent: 0, failed: 1 });
+  const told = seen.find((s) => s.evt.type === 'dm_failed');
+  assert.ok(told && told.uid === w.alice.id && /@bob/.test(told.evt.title));
+  assert.equal(w.ctx.db.prepare('SELECT status FROM x_dms WHERE claim_id = ?').get(r.claimId).status, 'failed');
+});
+
+test('a tweeted payment to someone who already has a DOVI account lands in their wallet at once', async () => {
+  const w = world();
+  const bob = user(w.ctx, 'x:555', [['x', '555', '@bob']]); setAddress(w.ctx.db, bob.id, 'base', ADDR.bob, w.ctx.now());
+  const r = await xpay.processMention(w.ctx, mention('@DoviFinance send @bob 2 usdc', { id: '9501' }));
+  assert.equal(r.status, 'sent'); assert.equal(r.detail, 'instant');
+  assert.equal(w.ctx.db.prepare('SELECT status FROM claims WHERE id = ?').get(r.claimId).status, 'claimed');
+  assert.equal(w.ctx.executor.claimed.length, 1); assert.equal(w.ctx.executor.claimed[0].recipient.toLowerCase(), ADDR.bob.toLowerCase());
+  assert.match(outbox(w.ctx)[0], /DOVI account/); assert.doesNotMatch(outbox(w.ctx)[0], /claim it|Sign in/i);
+  assert.equal(w.ctx.db.prepare('SELECT COUNT(*) n FROM x_dms').get().n, 0, 'no claim message for money that is already delivered');
+});
+
+test('if the instant claim fails the payment stays open and is announced like any other', async () => {
+  const w = world();
+  const bob = user(w.ctx, 'x:555', [['x', '555', '@bob']]); setAddress(w.ctx.db, bob.id, 'base', ADDR.bob, w.ctx.now());
+  w.ctx.executor.claimFor = async () => { throw new Error('rpc down'); };
+  const r = await xpay.processMention(w.ctx, mention('@DoviFinance send @bob 2 usdc', { id: '9502' }));
+  assert.equal(r.status, 'sent');
+  assert.equal(w.ctx.db.prepare('SELECT status FROM claims WHERE id = ?').get(r.claimId).status, 'funded');
+  assert.match(outbox(w.ctx)[0], /Sign in|Log in|claim|collect|receive/i);
+  assert.equal(w.ctx.db.prepare('SELECT COUNT(*) n FROM x_dms').get().n, 1);
+  assert.equal(w.ctx.db.prepare("SELECT COUNT(*) n FROM audit WHERE action = 'xpay.auto_claim_failed'").get().n, 1);
+});
+
+test('instant delivery can be switched off', async () => {
+  const w = world(); w.ctx.env.DOVI_XAUTOCLAIM = '0';
+  const bob = user(w.ctx, 'x:555', [['x', '555', '@bob']]); setAddress(w.ctx.db, bob.id, 'base', ADDR.bob, w.ctx.now());
+  const r = await xpay.processMention(w.ctx, mention('@DoviFinance send @bob 2 usdc', { id: '9503' }));
+  assert.equal(w.ctx.db.prepare('SELECT status FROM claims WHERE id = ?').get(r.claimId).status, 'funded'); assert.equal(w.ctx.executor.claimed.length, 0);
 });

@@ -158,8 +158,11 @@ function view(ctx, row, { includeTxs = false } = {}) {
 }
 
 function announce(ctx, row, sender) {
-  if (row.recipient_kind === 'email') mail(ctx, row.recipient_provider_id, 'claimInvite', { fromName: (sender && sender.display_name) || 'Someone', amountMicro: row.amount_micro, link: claimLink(ctx, row), expiry: row.expiry, now: nowMs(ctx) }, row.id);
-  if (row.recipient_kind === 'x' && row.source !== 'x') require('./xdm').queueClaimDm(ctx, row, { from: (sender && sender.display_name) || 'Someone', link: claimLink(ctx, row), amt: formatUsd(BigInt(row.amount_micro)) });
+  if (row.recipient_kind === 'email') mail(ctx, row.recipient_provider_id, 'claimInvite', { fromName: require('./xdm').safeName(sender && sender.display_name), amountMicro: row.amount_micro, link: claimLink(ctx, row), expiry: row.expiry, now: nowMs(ctx) }, row.id);
+  if (row.recipient_kind === 'x' && row.source !== 'x') {
+    const queued = require('./xdm').queueClaimDm(ctx, row, { from: require('./xdm').safeName(sender && sender.display_name), link: claimLink(ctx, row), amt: formatUsd(BigInt(row.amount_micro)) });
+    if (!queued) notify(ctx, row.sender_user_id, { ref: row.id, type: 'dm_skipped', title: 'Share your claim link with ' + row.recipient_label, privateTitle: 'Share your claim link', body: 'We could not message them on X. Send them the link from Activity.', action: { label: 'Open Activity', href: '/app#activity' } });
+  }
   const rcpt = findUserByIdentity(ctx.db, row.recipient_kind, row.recipient_provider_id);
   if (rcpt) notify(ctx, rcpt.id, { type: 'payment_received', title: (sender && sender.display_name || 'Someone') + ' sent you ' + formatUsd(BigInt(row.amount_micro)), privateTitle: 'You have a payment waiting', body: 'Open it to claim it.', amountMicro: row.amount_micro, action: { label: 'Claim', href: '/claim/' + row.id } });
 }
@@ -337,9 +340,8 @@ function listForSender(ctx, userId) {
 function incomingFor(ctx, userId) {
   const hashes = ctx.db.prepare('SELECT kind, provider_id FROM identities WHERE user_id = ?').all(userId).map((i) => recipientHash(i.kind, i.provider_id).toLowerCase());
   if (!hashes.length) return [];
-  const t = nowSec(ctx);
-  const rows = ctx.db.prepare("SELECT * FROM claims WHERE status = 'funded' AND expiry > ? ORDER BY created_at DESC LIMIT 200").all(t).filter((r) => hashes.includes(String(r.recipient_hash).toLowerCase()));
-  return rows.slice(0, 20).map((r) => { const s = ctx.db.prepare('SELECT display_name FROM users WHERE id = ?').get(r.sender_user_id); return { id: r.id, short: r.short || null, amountMicro: r.amount_micro, from: (s && s.display_name) || 'Someone', expiry: r.expiry, path: r.short ? '/c/' + r.short : '/claim/' + r.id }; });
+  const rows = ctx.db.prepare("SELECT * FROM claims WHERE status = 'funded' AND expiry > ? AND NOT (needs_release = 1 AND released_at IS NULL) AND lower(recipient_hash) IN (" + hashes.map(() => '?').join(',') + ') ORDER BY created_at DESC LIMIT 20').all(nowSec(ctx), ...hashes);
+  return rows.map((r) => { const s = ctx.db.prepare('SELECT display_name FROM users WHERE id = ?').get(r.sender_user_id); return { id: r.id, short: r.short || null, amountMicro: r.amount_micro, from: require('./xdm').safeName(s && s.display_name), expiry: r.expiry, path: r.short ? '/c/' + r.short : '/claim/' + r.id }; });
 }
 
 function sweep(ctx) {

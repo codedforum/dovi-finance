@@ -26,8 +26,9 @@ function parseCommand(text, opts = {}) {
   while ((hit = re.exec(raw))) last = hit.index + hit[0].length;
   if (last < 0) return null;
   const tail = raw.slice(last).replace(/^[\s,:;-]+/, '').replace(/^please\s+/i, '');
-  const V = '(?:send|pay|give|tip)'; const H = '@([A-Za-z0-9_]{1,15})'; const N = '(?:\\$\\s*)?(\\d+(?:\\.\\d{1,6})?)'; const U = '(?:\\s*(?:usdc|usd|dollars?|bucks|\\$))';
+  const V = '(?:send|pay|give|tip)'; const H = '@([A-Za-z0-9_]{1,15})'; const N = '(?:\\$\\s*)?(\\d+(?:\\.\\d{1,6})?)(?!,\\d)'; const U = '(?:\\s*(?:usdc|usd|dollars?|bucks|\\$))';
   if (new RegExp('^' + V + '\\s+@[A-Za-z0-9_]{1,15}\\s+@[A-Za-z0-9_]{1,15}', 'i').test(tail)) return { error: 'multiple' };
+  if (/^(?:send|pay|give|tip)\b[^\n]*\d,\d{3}/i.test(tail)) return { error: 'amount' };
   let to = null; let amountText = null; let m;
   if ((m = tail.match(new RegExp('^' + V + '\\s+' + H + '\\s+' + N + U + '?(?![\\w.])', 'i')))) { to = m[1]; amountText = m[2]; }
   else if ((m = tail.match(new RegExp('^' + V + '\\s+' + N + U + '?\\s+(?:to\\s+)?' + H, 'i')))) { amountText = m[1]; to = m[2]; }
@@ -62,6 +63,22 @@ const PAID_TEXT = [
   'Your {amt} from {from} is ready. Log in with X at {site} to claim it.',
   '{from} sent {amt} your way on DOVI. Claim it in one login at {site}.',
 ];
+const INSTANT_TEXT = [
+  '{amt} from {from} just landed in your DOVI account.',
+  '{from} sent you {amt} and it is already in your DOVI account.',
+  'Done. {amt} from {from} is in your DOVI account now.',
+  '{amt} from {from} arrived in your DOVI account, no claim needed.',
+  'Your DOVI account just received {amt} from {from}.',
+  '{from} paid you {amt}. It is already in your DOVI account.',
+];
+function instantText(ctx, tweetId, vars) {
+  let h = 0; for (const ch of String(tweetId)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const row = ctx.db.prepare('SELECT v FROM kv WHERE k = ?').get('xpay:tpl2');
+  let i = h % INSTANT_TEXT.length; if (row && Number(row.v) === i) i = (i + 1) % INSTANT_TEXT.length;
+  ctx.db.prepare('INSERT INTO kv (k, v, updated_at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at').run('xpay:tpl2', String(i), nowMs(ctx));
+  return INSTANT_TEXT[i].replace('{amt}', vars.amt).replace('{from}', vars.from);
+}
+
 function paidText(ctx, tweetId, vars) {
   let h = 0; for (const ch of String(tweetId)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   const row = ctx.db.prepare('SELECT v FROM kv WHERE k = ?').get('xpay:tpl');
@@ -76,20 +93,26 @@ const appLink = (ctx, hash) => ctx.cfg.publicUrl + '/app#' + hash;
 const RECENT_MS = 6 * 3600 * 1000;
 const PAYISH = /\b(send|pay|give|tip|transfer|usdc|usd|dollars?|bucks)\b|\$\s*\d/i;
 const recentSame = (ctx, authorId, status) => !!ctx.db.prepare('SELECT 1 FROM x_mentions WHERE author_id = ? AND status = ? AND created_at > ? LIMIT 1').get(String(authorId), status, nowMs(ctx) - RECENT_MS);
+const rejectBurst = (ctx, authorId) => ctx.db.prepare("SELECT COUNT(*) AS n FROM x_mentions WHERE author_id = ? AND status = 'rejected' AND created_at > ?").get(String(authorId), nowMs(ctx) - 600000).n >= 3;
+const STALE_SEC = 3 * 3600;
 const onboardingBurst = (ctx) => ctx.db.prepare("SELECT COUNT(*) AS n FROM x_mentions WHERE status = 'needs_account' AND created_at > ?").get(nowMs(ctx) - 3600000).n >= 6;
 
 async function processMention(ctx, m) {
   const id = String(m.id);
   const seen = ctx.db.prepare('SELECT status FROM x_mentions WHERE tweet_id = ?').get(id);
   if (seen) return { status: seen.status, duplicate: true };
+  const staleSec = m.createdSec ? Math.floor(nowMs(ctx) / 1000) - m.createdSec : 0;
   const done = (status, detail, claimId) => {
     ctx.db.prepare('INSERT INTO x_mentions (tweet_id, author_id, author_handle, text, status, detail, claim_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, String(m.authorId), m.authorHandle || null, String(m.text || '').slice(0, 400), status, detail || null, claimId || null, nowMs(ctx));
     return { status, detail: detail || null, claimId: claimId || null };
   };
+  if (staleSec > STALE_SEC) return done('ignored', 'stale');
   const gv = ctx.cfg.giveaway ? require('./giveaway').parseGiveaway(m.text) : null;
   if (gv) return require('./giveaway').fromMention(ctx, m, gv, { queueReply, done });
   let cmd = parseCommand(m.text, { replyTo: m.isReplyTo });
   const who = '@' + (m.authorHandle || 'there');
+  const exclude = (m.mentionIds || []).map(String).filter((x) => x !== String(m.authorId));
+  const say = (text) => { if (!rejectBurst(ctx, m.authorId)) queueReply(ctx, id, text, null, exclude); };
   let viaLLM = false;
   if (!cmd && ctx.intentLLM && /@dovifinance/i.test(String(m.text || '')) && PAYISH.test(String(m.text || ''))) {
     const u0 = findUserByIdentity(ctx.db, 'x', String(m.authorId));
@@ -99,7 +122,7 @@ async function processMention(ctx, m) {
         const r = await ctx.intentLLM.classify({ text: m.text, authorId: m.authorId, replyTo: m.isReplyTo, now: nowMs(ctx) });
         if (r.intent === 'pay') { try { cmd = { to: r.to, amountMicro: parseUsd(r.amountUsd) }; viaLLM = true; } catch { cmd = null; } }
         else if (r.intent === 'unclear' && !ctx.db.prepare("SELECT 1 FROM x_mentions WHERE author_id = ? AND detail = 'unclear_llm' AND created_at > ? LIMIT 1").get(String(m.authorId), nowMs(ctx) - RECENT_MS)) {
-          queueReply(ctx, id, who + ' I could not tell who to pay or how much. Write it like: send 1 usdc to @name');
+          say(who + ' I could not tell who to pay or how much. Write it like: send 1 usdc to @name');
           return done('rejected', 'unclear_llm');
         }
       } catch { /* the model is optional: no answer means no payment and no reply */ }
@@ -108,19 +131,19 @@ async function processMention(ctx, m) {
   if (ctx.env && ctx.env.DOVI_XPAY_DRY === '1') return done('dry_run', !cmd ? 'ignore' : cmd.error ? 'error:' + cmd.error : 'pay:' + cmd.to + ':' + cmd.amountMicro);
   if (!cmd) return done('ignored');
   if (cmd.error && !findUserByIdentity(ctx.db, 'x', String(m.authorId))) return done('ignored', 'not_a_user');
-  if (cmd.error === 'ambiguous') { queueReply(ctx, id, who + ' which one should I pay? Write it like: send 1 usdc to @name'); return done('rejected', 'ambiguous_recipient'); }
-  if (cmd.error === 'multiple') { queueReply(ctx, id, who + ' one person at a time please. Try: send @name 5 usdc'); return done('rejected', 'multiple_recipients'); }
-  if (cmd.error) { queueReply(ctx, id, who + ' I could not read that amount. Try: send @name 5 usdc'); return done('rejected', 'bad_amount'); }
+  if (cmd.error === 'ambiguous') { say(who + ' which one should I pay? Write it like: send 1 usdc to @name'); return done('rejected', 'ambiguous_recipient'); }
+  if (cmd.error === 'multiple') { say(who + ' one person at a time please. Try: send @name 5 usdc'); return done('rejected', 'multiple_recipients'); }
+  if (cmd.error) { say(who + ' I could not read that amount. Try: send @name 5 usdc'); return done('rejected', 'bad_amount'); }
 
   const user = findUserByIdentity(ctx.db, 'x', String(m.authorId));
-  if (!user) { if (!(ctx.env && ctx.env.DOVI_XPAY_ONBOARD === '1')) return done('ignored', 'not_a_user'); if (recentSame(ctx, m.authorId, 'needs_account') || onboardingBurst(ctx)) return done('ignored', 'cooldown'); queueReply(ctx, id, who + ' set up DOVI first, then turn on pay from X: ' + appLink(ctx, 'autopay')); return done('needs_account'); }
-  if (user.frozen_at) { queueReply(ctx, id, who + ' your DOVI account is frozen, so I did not send that. Unfreeze it in the app: ' + appLink(ctx, 'account')); return done('rejected', 'account_frozen'); }
+  if (!user) { if (!(ctx.env && ctx.env.DOVI_XPAY_ONBOARD === '1')) return done('ignored', 'not_a_user'); if (recentSame(ctx, m.authorId, 'needs_account') || onboardingBurst(ctx)) return done('ignored', 'cooldown'); say(who + ' set up DOVI first, then turn on pay from X: ' + appLink(ctx, 'autopay')); return done('needs_account'); }
+  if (user.frozen_at) { say(who + ' your DOVI account is frozen, so I did not send that. Unfreeze it in the app: ' + appLink(ctx, 'account')); return done('rejected', 'account_frozen'); }
   const ap = ctx.db.prepare('SELECT * FROM autopay WHERE user_id = ? AND enabled = 1').get(user.id);
   const payer = userAddress(ctx.db, user.id, 'base');
-  if (!ap || !payer) { if (recentSame(ctx, m.authorId, 'needs_autopay')) return done('ignored', 'cooldown'); queueReply(ctx, id, who + ' turn on pay from X in DOVI first, you set the limits: ' + appLink(ctx, 'autopay')); return done('needs_autopay'); }
+  if (!ap || !payer) { if (recentSame(ctx, m.authorId, 'needs_autopay')) return done('ignored', 'cooldown'); say(who + ' turn on pay from X in DOVI first, you set the limits: ' + appLink(ctx, 'autopay')); return done('needs_autopay'); }
 
   const c = ctx.cfg.claim; const amount = cmd.amountMicro;
-  const fail = (code, text, status = 'rejected') => { if ((status === 'needs_autopay' || status === 'insufficient') && recentSame(ctx, m.authorId, status)) return done('ignored', 'cooldown'); queueReply(ctx, id, who + ' ' + text); return done(status, code); };
+  const fail = (code, text, status = 'rejected') => { if ((status === 'needs_autopay' || status === 'insufficient') && recentSame(ctx, m.authorId, status)) return done('ignored', 'cooldown'); say(who + ' ' + text); return done(status, code); };
   if (amount < c.minAmountMicro) return fail('below_minimum', 'the minimum is ' + formatUsd(c.minAmountMicro) + '.');
   if (amount > c.perClaimCapMicro) return fail('above_cap', 'the beta limit per payment is ' + formatUsd(c.perClaimCapMicro) + '.');
   if (amount > BigInt(ap.per_payment_micro)) return fail('above_autopay', 'that is above your pay from X limit of ' + formatUsd(BigInt(ap.per_payment_micro)) + ' per payment. Change it here: ' + appLink(ctx, 'autopay'));
@@ -139,23 +162,65 @@ async function processMention(ctx, m) {
   if (BigInt(allow) < total) return fail('allowance', 'your pay from X allowance is used up. Renew it here: ' + appLink(ctx, 'autopay'), 'needs_autopay');
   if (!ctx.executor) return fail('executor_off', 'pay from X is not switched on yet.', 'unavailable');
 
-  const d = claims.createDraft(ctx, { userId: user.id, senderAddress: payer, kind: target.kind, providerId: target.providerId, label: target.label, amountMicro: amount, idempotencyKey: 'x:' + id });
+  let d;
+  try { d = claims.createDraft(ctx, { userId: user.id, senderAddress: payer, kind: target.kind, providerId: target.providerId, label: target.label, amountMicro: amount, idempotencyKey: 'x:' + id }); }
+  catch (e) { return fail(e.code || 'draft_failed', e.message || 'I could not start that payment.'); }
   ctx.db.prepare("UPDATE claims SET source = 'x', x_tweet_id = ? WHERE id = ?").run(id, d.claimId);
   const row = ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(d.claimId);
+  const keep = new Set([String(m.authorId), String(target.providerId)]);
+  const skip = (m.mentionIds || []).map(String).filter((x) => !keep.has(x));
+  let v;
   try {
     const r = await ctx.executor.createClaimFor({ payer, id: row.id, recipientHash: row.recipient_hash, amountMicro: row.amount_micro, expiry: row.expiry });
-    const v = await claims.confirmFunded(ctx, { claimId: row.id, userId: user.id, txHash: r.txHash });
-    audit(ctx.db, { actor: 'x:' + m.authorId, action: 'xpay.sent', subject: row.id, data: { tweet: id, amount: amount.toString() } });
-    const site = ctx.env && ctx.env.DOVI_XREPLY_LINK === '1' ? v.link : 'DOVI';
-    const keep = new Set([String(m.authorId), String(target.providerId)]);
-    const skip = (m.mentionIds || []).filter((x) => !keep.has(String(x)));
-    queueReply(ctx, id, paidText(ctx, id, { amt: formatUsd(amount), from: who, site }), null, skip);
-    queueClaimDm(ctx, row, { from: who, link: v.link, amt: formatUsd(amount) });
-    return done('sent', viaLLM ? 'llm' : null, row.id);
+    v = await confirmWithRetry(ctx, { claimId: row.id, userId: user.id, txHash: r.txHash });
   } catch (e) {
     audit(ctx.db, { actor: 'x:' + m.authorId, action: 'xpay.failed', subject: row.id, data: { tweet: id, error: String(e && e.message || e).slice(0, 160) } });
-    queueReply(ctx, id, who + ' I could not confirm that one. Check Activity in DOVI before you try again, it may still arrive: ' + appLink(ctx, 'send'));
+    ctx.db.prepare('INSERT INTO kv (k, v, updated_at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at').run('xlate:' + row.id, JSON.stringify({ claimId: row.id, tweet: id, who, amt: formatUsd(amount), skip, at: nowMs(ctx) }), nowMs(ctx));
+    say(who + ' I could not confirm that one. Check Activity in DOVI before you try again, it may still arrive: ' + appLink(ctx, 'send'));
     return done('failed', String(e && e.message || e).slice(0, 160), row.id);
+  }
+  audit(ctx.db, { actor: 'x:' + m.authorId, action: 'xpay.sent', subject: row.id, data: { tweet: id, amount: amount.toString() } });
+  const rcpt = findUserByIdentity(ctx.db, target.kind, target.providerId);
+  const rcptAddr = rcpt ? userAddress(ctx.db, rcpt.id, 'base') : null;
+  if (rcptAddr && typeof ctx.executor.claimFor === 'function' && !(ctx.env && ctx.env.DOVI_XAUTOCLAIM === '0')) {
+    try {
+      const prep = await claims.prepareClaim(ctx, { claimId: row.id, userId: rcpt.id, recipientAddress: rcptAddr });
+      const t = await ctx.executor.claimFor({ id: row.id, recipient: rcptAddr, deadline: prep.deadline, attestation: prep.attestation });
+      await claims.confirmClaimed(ctx, { claimId: row.id, userId: rcpt.id, txHash: t.txHash });
+      audit(ctx.db, { actor: 'x:' + m.authorId, action: 'xpay.auto_claimed', subject: row.id, data: { tweet: id } });
+      queueReply(ctx, id, instantText(ctx, id, { amt: formatUsd(amount), from: who }), null, skip);
+      return done('sent', viaLLM ? 'llm' : 'instant', row.id);
+    } catch (e) {
+      audit(ctx.db, { actor: 'x:' + m.authorId, action: 'xpay.auto_claim_failed', subject: row.id, data: { tweet: id, error: String(e && e.message || e).slice(0, 160) } });
+    }
+  }
+  const site = ctx.env && ctx.env.DOVI_XREPLY_LINK === '1' ? v.link : 'DOVI';
+  queueReply(ctx, id, paidText(ctx, id, { amt: formatUsd(amount), from: who, site }), null, skip);
+  queueClaimDm(ctx, row, { from: who, link: v.link, amt: formatUsd(amount) });
+  return done('sent', viaLLM ? 'llm' : null, row.id);
+}
+
+/* a payment that landed on chain after the bot gave up waiting is announced once it is confirmed */
+async function confirmWithRetry(ctx, args) {
+  let last;
+  for (let i = 0; i < 3; i++) {
+    try { return await claims.confirmFunded(ctx, args); } catch (e) { last = e; if (i < 2) await new Promise((r) => setTimeout(r, ctx.xpayRetryMs != null ? ctx.xpayRetryMs : 2000)); }
+  }
+  throw last;
+}
+
+function announceLate(ctx) {
+  for (const r of ctx.db.prepare("SELECT k, v FROM kv WHERE k LIKE 'xlate:%'").all()) {
+    const drop = () => ctx.db.prepare('DELETE FROM kv WHERE k = ?').run(r.k);
+    let info; try { info = JSON.parse(r.v); } catch { drop(); continue; }
+    const row = ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(info.claimId);
+    if (!row) { drop(); continue; }
+    if (row.status === 'funded') {
+      queueReply(ctx, info.tweet, paidText(ctx, info.tweet, { amt: info.amt, from: info.who, site: 'DOVI' }), 'late_paid', info.skip);
+      queueClaimDm(ctx, row, { from: info.who, link: ctx.cfg.publicUrl + (row.short ? '/c/' + row.short : '/claim/' + row.id), amt: info.amt });
+      audit(ctx.db, { actor: 'system', action: 'xpay.late_announced', subject: row.id });
+      drop();
+    } else if (row.status !== 'draft' || nowMs(ctx) - info.at > 30 * 60 * 1000) { audit(ctx.db, { actor: 'system', action: 'xpay.late_dropped', subject: row.id, data: { status: row.status } }); drop(); }
   }
 }
 
@@ -227,12 +292,18 @@ function makeMentionReader(env = process.env, f = fetch) {
   return {
     async fetchMentions(sinceSec, sinceId = null) {
       const after = sinceId && /^\d{5,25}$/.test(String(sinceId)) ? ' since_id:' + String(sinceId) : (sinceSec ? ' since_time:' + Number(sinceSec) : '');
-      const query = '@' + handle + ' (send OR pay OR give OR tip OR usdc OR usd OR dollars OR bucks OR giveaway OR winner OR winners OR raffle) -from:' + handle + after;
-      const r = await f('https://api.twitterapi.io/twitter/tweet/advanced_search?queryType=Latest&query=' + encodeURIComponent(query), { headers: { 'X-API-Key': key, 'user-agent': 'dovi/1.0' } });
-      if (!r.ok) throw new Error('mentions ' + r.status);
-      const j = await r.json();
-      const list = (j.tweets || (j.data && j.data.tweets) || []);
-      return list.map((t) => ({ id: String(t.id), text: t.text, authorId: String(t.author && t.author.id), authorHandle: t.author && (t.author.userName || t.author.username), createdAt: t.createdAt, createdSec: Math.floor(new Date(t.createdAt).getTime() / 1000) || 0, isReplyTo: t.inReplyToUsername || null, replyToId: t.inReplyToId ? String(t.inReplyToId) : null, mentionIds: ((t.entities && t.entities.user_mentions) || []).map((u) => String(u.id_str || u.id || '')).filter((x) => /^\d+$/.test(x)) }))
+      const query = '@' + handle + ' (send OR pay OR give OR tip OR usdc OR usd OR dollars OR bucks OR giveaway OR winner OR winners OR raffle) -from:' + handle + ' -filter:retweets' + after;
+      const all = []; let cursor = '';
+      for (let page = 0; page < 5; page++) {
+        const r = await f('https://api.twitterapi.io/twitter/tweet/advanced_search?queryType=Latest&query=' + encodeURIComponent(query) + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''), { headers: { 'X-API-Key': key, 'user-agent': 'dovi/1.0' } });
+        if (!r.ok) throw new Error('mentions ' + r.status);
+        const j = await r.json();
+        all.push(...(j.tweets || (j.data && j.data.tweets) || []));
+        const next = j.next_cursor || (j.data && j.data.next_cursor);
+        if (!(j.has_next_page || (j.data && j.data.has_next_page)) || !next) break;
+        cursor = next;
+      }
+      return all.filter((t) => !t.retweeted_tweet && !/^RT @/.test(String(t.text || ''))).map((t) => ({ id: String(t.id), text: t.text, authorId: String(t.author && t.author.id), authorHandle: t.author && (t.author.userName || t.author.username), createdAt: t.createdAt, createdSec: Math.floor(new Date(t.createdAt).getTime() / 1000) || 0, isReplyTo: t.inReplyToUsername || null, replyToId: t.inReplyToId ? String(t.inReplyToId) : null, mentionIds: ((t.entities && t.entities.user_mentions) || []).map((u) => String(u.id_str || u.id || '')).filter((x) => /^\d+$/.test(x)) }))
         .filter((t) => t.id && t.authorId && t.authorId !== 'undefined' && String(t.authorHandle || '').toLowerCase() !== String(handle).toLowerCase());
     },
   };
@@ -248,12 +319,18 @@ async function pollMentions(ctx) {
   const nRow = ctx.db.prepare('SELECT v FROM kv WHERE k = ?').get('xpay:polls');
   const polls = (nRow ? Number(nRow.v) : 0) + 1;
   ctx.db.prepare('INSERT INTO kv (k, v, updated_at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at').run('xpay:polls', String(polls), ctx.now ? ctx.now() : Date.now());
+  try { announceLate(ctx); } catch (e) { console.error('[dovi] xpay late', e.message); }
   const list = await ctx.mentions.fetchMentions(since, sinceId);
   const out = [];
   let newest = since;
   let newestId = sinceId ? BigInt(sinceId) : 0n;
   for (const m of list.slice().sort((a, b) => a.createdSec - b.createdSec)) {
-    out.push(await processMention(ctx, m));
+    try { out.push(await processMention(ctx, m)); }
+    catch (e) {
+      console.error('[dovi] xpay mention', m.id, e.message);
+      try { ctx.db.prepare('INSERT OR IGNORE INTO x_mentions (tweet_id, author_id, author_handle, text, status, detail, claim_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(String(m.id), String(m.authorId), m.authorHandle || null, String(m.text || '').slice(0, 400), 'failed', 'error:' + String(e && e.message || e).slice(0, 120), null, nowMs(ctx)); } catch { /* already recorded */ }
+      out.push({ status: 'failed' });
+    }
     if (m.createdSec > newest) newest = m.createdSec;
     if (/^\d+$/.test(m.id) && BigInt(m.id) > newestId) newestId = BigInt(m.id);
   }

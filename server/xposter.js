@@ -53,10 +53,14 @@ function makeXPoster(env = process.env, f = fetch) {
 
 const MAX_PER_RUN = 3;
 const MAX_PER_HOUR = 30;
+const STALE_REPLY_MS = 6 * 3600 * 1000;
+const STALE_DM_MS = 24 * 3600 * 1000;
 
 async function flushOutbox(ctx) {
   if (!ctx.xposter) return { skipped: true };
   const now = ctx.now ? ctx.now() : Date.now();
+  if (ctx.xPauseUntil && now < ctx.xPauseUntil) return { paused: true };
+  ctx.db.prepare("UPDATE x_outbox SET status = 'failed' WHERE status = 'queued' AND created_at < ?").run(now - STALE_REPLY_MS);
   const sentLastHour = ctx.db.prepare("SELECT COUNT(*) AS n FROM x_outbox WHERE status = 'sent' AND sent_at > ?").get(now - 3600000).n;
   let budget = Math.min(MAX_PER_RUN, Math.max(0, MAX_PER_HOUR - sentLastHour));
   const rows = ctx.db.prepare("SELECT * FROM x_outbox WHERE status = 'queued' ORDER BY id LIMIT ?").all(budget);
@@ -69,10 +73,11 @@ async function flushOutbox(ctx) {
       await ctx.xposter.reply(r.reply_to, r.text, ex);
       ctx.db.prepare("UPDATE x_outbox SET status = 'sent', sent_at = ? WHERE id = ?").run(ctx.now ? ctx.now() : Date.now(), r.id); sent++;
     } catch (e) {
-      const permanent = e.status === 403 || e.status === 400 || /x_wrong_account/.test(e.message);
-      ctx.db.prepare('UPDATE x_outbox SET status = ? WHERE id = ?').run(permanent ? 'failed' : 'queued', r.id); failed++;
-      if (/x_wrong_account/.test(e.message)) break;
-      if (!permanent) break;
+      const permanent = (e.status === 403 || e.status === 400) && !/x_wrong_account/.test(e.message);
+      ctx.db.prepare('UPDATE x_outbox SET status = ? WHERE id = ?').run(permanent ? 'failed' : 'queued', r.id);
+      if (permanent) { failed++; continue; }
+      ctx.xPauseUntil = (ctx.now ? ctx.now() : Date.now()) + (e.status === 429 ? 300000 : 120000);
+      break;
     }
   }
   return { sent, failed };
@@ -81,10 +86,19 @@ async function flushOutbox(ctx) {
 const MAX_DM_PER_RUN = 3;
 const MAX_DM_PER_HOUR = 20;
 
+function tellSender(ctx, dm) {
+  try {
+    const c = dm.claim_id ? ctx.db.prepare('SELECT sender_user_id, recipient_label FROM claims WHERE id = ?').get(dm.claim_id) : null;
+    if (c && ctx.notify) ctx.notify(c.sender_user_id, { ref: dm.claim_id, type: 'dm_failed', title: 'Could not message ' + c.recipient_label, privateTitle: 'A message could not be sent', body: 'Their X messages are closed. Share your claim link with them yourself.', action: { label: 'Open Activity', href: '/app#activity' } });
+  } catch { /* the sender is told on the next screen load anyway */ }
+}
+
 /* direct messages to payment recipients: a closed inbox fails once and is not retried */
 async function flushDms(ctx) {
   if (!ctx.xposter || typeof ctx.xposter.dm !== 'function') return { skipped: true };
   const now = ctx.now ? ctx.now() : Date.now();
+  if (ctx.xDmPauseUntil && now < ctx.xDmPauseUntil) return { paused: true };
+  ctx.db.prepare("UPDATE x_dms SET status = 'failed', error = 'stale' WHERE status = 'queued' AND created_at < ?").run(now - STALE_DM_MS);
   const sentLastHour = ctx.db.prepare("SELECT COUNT(*) AS n FROM x_dms WHERE status = 'sent' AND sent_at > ?").get(now - 3600000).n;
   const budget = Math.min(MAX_DM_PER_RUN, Math.max(0, MAX_DM_PER_HOUR - sentLastHour));
   let sent = 0; let failed = 0;
@@ -93,9 +107,11 @@ async function flushDms(ctx) {
       await ctx.xposter.dm(r.to_x_id, r.text);
       ctx.db.prepare("UPDATE x_dms SET status = 'sent', sent_at = ? WHERE id = ?").run(ctx.now ? ctx.now() : Date.now(), r.id); sent++;
     } catch (e) {
-      const permanent = e.status === 403 || e.status === 400 || e.status === 404;
+      const permanent = (e.status === 403 || e.status === 400 || e.status === 404) && !/x_wrong_account/.test(e.message);
       ctx.db.prepare('UPDATE x_dms SET status = ?, error = ? WHERE id = ?').run(permanent ? 'failed' : 'queued', String(e && e.message || e).slice(0, 160), r.id);
-      if (permanent) failed++; else break;
+      if (permanent) { failed++; tellSender(ctx, r); continue; }
+      ctx.xDmPauseUntil = (ctx.now ? ctx.now() : Date.now()) + (e.status === 429 ? 300000 : 120000);
+      break;
     }
   }
   return { sent, failed };

@@ -21,6 +21,15 @@ function makeCdpExecutor(cfg, env = process.env) {
       if (rc.status !== 'success') throw new Error('createClaimFor reverted: ' + r.transactionHash);
       return { txHash: r.transactionHash };
     },
+    /* submits a claim that already carries the server attestation, so the funds go to the recipient wallet without a click */
+    async claimFor({ id, recipient, deadline, attestation }) {
+      const a = await account();
+      const data = encodeFunctionData({ abi, functionName: 'claim', args: [id, recipient, BigInt(deadline), attestation] });
+      const r = await cdp.evm.sendTransaction({ address: a.address, network: cfg.base.cdpNetwork, transaction: { to: cfg.claim.contract, data, value: 0n } });
+      const rc = await pc.waitForTransactionReceipt({ hash: r.transactionHash, timeout: 90000 });
+      if (rc.status !== 'success') throw new Error('claim reverted: ' + r.transactionHash);
+      return { txHash: r.transactionHash };
+    },
   };
 }
 
