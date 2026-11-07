@@ -1,9 +1,9 @@
 'use strict';
 /* direct message to an X recipient of a claim: queued once per claim, sent by the poster with its own caps */
 const { audit } = require('./audit');
-const PER_SENDER_DAY = 300;
-const GLOBAL_DAY = 300;
-const MAX_QUEUED = 50;
+const PER_SENDER_DAY = 2000;
+const GLOBAL_DAY = 2000;
+const MAX_QUEUED = 300;
 const nowMs = (ctx) => (ctx.now ? ctx.now() : Date.now());
 
 function dmText({ amt, from, link, days }) {

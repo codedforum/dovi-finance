@@ -84,7 +84,7 @@ async function flushOutbox(ctx) {
 }
 
 const MAX_DM_PER_RUN = 3;
-const MAX_DM_PER_HOUR = 20;
+const MAX_DM_PER_HOUR = 300;
 
 function tellSender(ctx, dm) {
   try {
