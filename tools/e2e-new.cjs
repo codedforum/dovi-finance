@@ -135,6 +135,13 @@ const noOverflow = (p) => p.evaluate(() => document.documentElement.scrollWidth 
   t = await text(bob);
   ok('page now shows On with limits and a turn off button', /\bOn\b/.test(t) && /Turn off pay from X/.test(t));
   await bob.screenshot({ path: SHOTS + '/10-autopay-on.png' });
+  await bob.goto(BASE + '/app#home', { waitUntil: 'networkidle2' }); await sleep(800);
+  await bob.evaluate(() => { window.__n = { a: 0, b: 0, c: 0 }; const f = window.fetch; window.fetch = (...x) => { const u = String(x[0]); if (u.includes('/api/activity')) window.__n.a++; if (u.includes('/api/wallet/balance')) window.__n.b++; if (u.includes('/api/claims/incoming')) window.__n.c++; return f(...x); }; });
+  await sleep(16500);
+  const live = await bob.evaluate(() => window.__n);
+  ok('home refreshes balance, recent activity and waiting claims by itself', live.a >= 1 && live.b >= 1 && live.c >= 1, JSON.stringify(live));
+  const homeText = await text(bob);
+  ok('home naira line shows no source, date or swap note', !/ExchangeRate|Not a swap|Indicative/.test(homeText), '');
   const mr = await bob.evaluate(async () => (await fetch('/api/dev/mention', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 't1', authorId: '555', authorHandle: 'bob', text: '@DoviFinance send @kofi 2 usdc' }) })).json());
   ok('a tweeted command sends the payment and queues a reply naming the amount and sender, with no claim url', mr.result.status === 'sent' && /\$2\.00/.test(mr.reply || '') && /@bob/.test(mr.reply || '') && !/https?:\/\//.test(mr.reply || ''), JSON.stringify(mr));
   const mr2 = await bob.evaluate(async () => (await fetch('/api/dev/mention', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 't2', authorId: '555', authorHandle: 'bob', text: '@DoviFinance send @kofi 9 usdc' }) })).json());

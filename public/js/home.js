@@ -7,6 +7,8 @@ import { chipsHtml } from './chains.js?v=dev';
 import { particles, countUp } from './fx.js?v=dev';
 
 let notifHandler = null;
+let liveTimer = null;
+let visHandler = null;
 export async function renderHome(root, session, { go }) {
   root.innerHTML = [
     '<section class="home-top">',
@@ -35,24 +37,39 @@ export async function renderHome(root, session, { go }) {
   ].join('');
   particles(root.querySelector('.fxp'), 18);
   root.querySelector('#ag').addEventListener('submit', (e) => { e.preventDefault(); const q = root.querySelector('#agq').value.trim(); if (q) sessionStorage.setItem('dovi.ask', q); go('agent'); });
-  api('/api/claims/incoming').then((r) => { const el = root.querySelector('#inc'); if (!el || !r.incoming || !r.incoming.length) return; el.innerHTML = r.incoming.map((c) => '<a class="hero-card" style="display:block;margin:0 0 12px;text-decoration:none" href="' + esc(c.path) + '"><div class="lbl"><span>Waiting for you</span></div><div class="bal" style="font-size:32px">' + esc(usd(c.amountMicro)) + '</div><div class="sub">From ' + esc(c.from) + '. Tap to claim.</div></a>').join(''); }).catch(() => {});
+  function loadIncoming() {
+    api('/api/claims/incoming').then((r) => { const el = root.querySelector('#inc'); if (!el) return; const list = r.incoming || []; el.innerHTML = list.map((c) => '<a class="hero-card" style="display:block;margin:0 0 12px;text-decoration:none" href="' + esc(c.path) + '"><div class="lbl"><span>Waiting for you</span></div><div class="bal" style="font-size:32px">' + esc(usd(c.amountMicro)) + '</div><div class="sub">From ' + esc(c.from) + '. Tap to claim.</div></a>').join(''); }).catch(() => {});
+  }
+  loadIncoming();
   chipsHtml().then((h) => { const el = root.querySelector('#ch'); if (el) el.innerHTML = h; }).catch(() => {});
   const bal = root.querySelector('#bal');
   let fx = null;
-  const showNgn = () => { const el = root.querySelector('#ngn'); if (!el || !fx || !fx.available || session.balanceMicro == null) return; const usdc = Number(session.balanceMicro) / 1e6; const n = new Intl.NumberFormat('en-NG', { maximumFractionDigits: 0 }); el.hidden = false; el.textContent = 'About ₦' + n.format(usdc * fx.rate) + ' at ₦' + n.format(fx.rate) + ' per $1. Indicative rate from ' + fx.source + ', ' + new Date(fx.updatedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + (fx.stale ? ' (older)' : '') + '. Not a swap.'; };
+  const showNgn = () => { const el = root.querySelector('#ngn'); if (!el || !fx || !fx.available || session.balanceMicro == null) return; const usdc = Number(session.balanceMicro) / 1e6; const n = new Intl.NumberFormat('en-NG', { maximumFractionDigits: 0 }); el.hidden = false; el.textContent = 'About ₦' + n.format(usdc * fx.rate) + ' at ₦' + n.format(fx.rate) + ' per $1.'; };
   api('/api/public/fx').then((r) => { fx = r; showNgn(); }).catch(() => {});
   async function refreshBalance() {
-    try { const b = await api('/api/wallet/balance?address=' + encodeURIComponent(session.address)); session.balanceMicro = b.micro; countUp(bal, Number(b.micro), (v) => usd(Math.round(v))); showNgn(); }
-    catch (e) { bal.classList.add('err'); bal.innerHTML = 'Balance unavailable <button class="linkbtn" type="button" id="rb">Retry</button>'; bal.title = errorText(e); const rb = bal.querySelector('#rb'); if (rb) rb.addEventListener('click', () => { bal.classList.remove('err'); bal.textContent = '...'; refreshBalance(); }); }
+    try { const b = await api('/api/wallet/balance?address=' + encodeURIComponent(session.address)); const changed = String(session.balanceMicro) !== String(b.micro) || !bal.dataset.done; session.balanceMicro = b.micro; bal.classList.remove('err'); if (changed) { bal.dataset.done = '1'; countUp(bal, Number(b.micro), (v) => usd(Math.round(v))); } showNgn(); }
+    catch (e) { delete bal.dataset.done; bal.classList.add('err'); bal.innerHTML = 'Balance unavailable <button class="linkbtn" type="button" id="rb">Retry</button>'; bal.title = errorText(e); const rb = bal.querySelector('#rb'); if (rb) rb.addEventListener('click', () => { bal.classList.remove('err'); bal.textContent = '...'; refreshBalance(); }); }
   }
   refreshBalance();
+  function loadRecent() {
   api('/api/activity?limit=3').then((a) => {
-    const rc = root.querySelector('#rc'); if (!rc) return;
+    const rc = root.querySelector('#rc'); if (!rc) return; rc.dataset.ok = '1';
     rc.innerHTML = a.activity.length ? a.activity.map((x) => { const inb = ['claim_received', 'receive', 'claim_returned', 'topup'].includes(x.kind); const ret = x.kind === 'claim_returned'; return '<div class="item"><div class="ico' + (inb ? ' in' : '') + '" aria-hidden="true">' + (ret ? '↩' : inb ? '↙' : '↗') + '</div><div class="mid"><div class="t">' + (ret ? 'Returned to you' : inb ? 'Received' : 'Sent') + (!ret && x.counterparty ? ' to ' + esc(x.counterparty) : '') + '</div><div class="d">' + esc(timeAgo(x.createdAt)) + '</div></div><div class="amt' + (inb ? ' pos' : '') + '">' + (inb ? '+' : '-') + esc(usd(x.amountMicro).replace('-', '')) + '</div></div>'; }).join('') : '<div class="empty"><div class="big" aria-hidden="true">✉</div><h3>Send your first dollars</h3><p>Type a handle or an email. They claim it with one login.</p><button class="btn mint" data-a="send" type="button">Send dollars</button></div>';
-  }).catch(() => { const rc = root.querySelector('#rc'); if (rc) rc.innerHTML = ''; });
-  if (notifHandler) document.removeEventListener('dovi:notification', notifHandler);
-  notifHandler = refreshBalance;
-  document.addEventListener('dovi:notification', refreshBalance);
+  }).catch(() => { const rc = root.querySelector('#rc'); if (rc && !rc.dataset.ok) rc.innerHTML = ''; });
+  }
+  loadRecent();
+  const stopLive = () => {
+    if (notifHandler) document.removeEventListener('dovi:notification', notifHandler);
+    if (visHandler) document.removeEventListener('visibilitychange', visHandler);
+    if (liveTimer) clearInterval(liveTimer);
+    notifHandler = null; visHandler = null; liveTimer = null;
+  };
+  stopLive();
+  const refreshAll = () => { if (!root.querySelector('#bal')) { stopLive(); return; } refreshBalance(); loadRecent(); loadIncoming(); };
+  notifHandler = refreshAll; document.addEventListener('dovi:notification', refreshAll);
+  visHandler = () => { if (document.visibilityState === 'visible') refreshAll(); };
+  document.addEventListener('visibilitychange', visHandler);
+  liveTimer = setInterval(() => { if (document.visibilityState === 'visible') refreshAll(); }, 15000);
 
   root.addEventListener('click', async (ev) => {
     const a = ev.target.closest('[data-a]'); if (!a) return;
