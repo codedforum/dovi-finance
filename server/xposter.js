@@ -34,6 +34,12 @@ function makeXPoster(env = process.env, f = fetch) {
   return {
     handle,
     verify: async () => { await assertAccount(); return handle; },
+    async dm(toXId, text) {
+      await assertAccount();
+      if (!/^\d{1,25}$/.test(String(toXId))) throw Object.assign(new Error('bad_recipient'), { status: 400 });
+      const j = await call('POST', '/2/dm_conversations/with/' + String(toXId) + '/messages', { text: String(text).slice(0, 9000) });
+      return { id: j && j.data && j.data.dm_event_id };
+    },
     async reply(tweetId, text, exclude = []) {
       await assertAccount();
       const reply = { in_reply_to_tweet_id: String(tweetId) };
@@ -72,4 +78,27 @@ async function flushOutbox(ctx) {
   return { sent, failed };
 }
 
-module.exports = { makeXPoster, oauthHeader, flushOutbox, MAX_PER_HOUR };
+const MAX_DM_PER_RUN = 3;
+const MAX_DM_PER_HOUR = 20;
+
+/* direct messages to payment recipients: a closed inbox fails once and is not retried */
+async function flushDms(ctx) {
+  if (!ctx.xposter || typeof ctx.xposter.dm !== 'function') return { skipped: true };
+  const now = ctx.now ? ctx.now() : Date.now();
+  const sentLastHour = ctx.db.prepare("SELECT COUNT(*) AS n FROM x_dms WHERE status = 'sent' AND sent_at > ?").get(now - 3600000).n;
+  const budget = Math.min(MAX_DM_PER_RUN, Math.max(0, MAX_DM_PER_HOUR - sentLastHour));
+  let sent = 0; let failed = 0;
+  for (const r of ctx.db.prepare("SELECT * FROM x_dms WHERE status = 'queued' ORDER BY id LIMIT ?").all(budget)) {
+    try {
+      await ctx.xposter.dm(r.to_x_id, r.text);
+      ctx.db.prepare("UPDATE x_dms SET status = 'sent', sent_at = ? WHERE id = ?").run(ctx.now ? ctx.now() : Date.now(), r.id); sent++;
+    } catch (e) {
+      const permanent = e.status === 403 || e.status === 400 || e.status === 404;
+      ctx.db.prepare('UPDATE x_dms SET status = ?, error = ? WHERE id = ?').run(permanent ? 'failed' : 'queued', String(e && e.message || e).slice(0, 160), r.id);
+      if (permanent) failed++; else break;
+    }
+  }
+  return { sent, failed };
+}
+
+module.exports = { makeXPoster, oauthHeader, flushOutbox, flushDms, MAX_PER_HOUR };

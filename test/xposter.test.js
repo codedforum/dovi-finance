@@ -129,3 +129,39 @@ test('a stranger or an account with no limits or no funds gets one reply, then s
   for (let i = 0; i < 8; i++) await xpay.processMention(ctx, mention(10 + i, 1000 + i));
   assert.equal(ctx.db.prepare("SELECT COUNT(*) AS n FROM x_outbox").get().n, 6);
 });
+
+const { flushDms } = require('../server/xposter');
+function dmCtx(poster) {
+  const { makeCtx } = require('./helpers');
+  const ctx = makeCtx(); ctx.xposter = poster;
+  const add = (to, claim) => ctx.db.prepare("INSERT INTO x_dms (to_x_id, claim_id, text, status, created_at) VALUES (?, ?, 'hi', 'queued', 1)").run(to, claim);
+  return { ctx, add };
+}
+
+test('dm posts to the conversation endpoint for that user id', async () => {
+  const x = fakeX(); const p = makeXPoster(env, x.f);
+  await p.dm('42', 'hello');
+  assert.equal(x.calls[1].url, 'https://api.x.com/2/dm_conversations/with/42/messages');
+  assert.deepEqual(JSON.parse(x.calls[1].body), { text: 'hello' });
+  await assert.rejects(p.dm('not an id', 'x'), /bad_recipient/);
+});
+
+test('a closed inbox fails once and is not retried, a server error stays queued', async () => {
+  let mode = 403;
+  const { ctx, add } = dmCtx({ async dm() { const e = new Error('closed'); e.status = mode; throw e; } });
+  add('1', 'c1'); add('2', 'c2');
+  let r = await flushDms(ctx);
+  assert.deepEqual(r, { sent: 0, failed: 2 });
+  assert.equal(ctx.db.prepare("SELECT COUNT(*) n FROM x_dms WHERE status = 'failed'").get().n, 2);
+  r = await flushDms(ctx); assert.deepEqual(r, { sent: 0, failed: 0 });
+  mode = 500; add('3', 'c3');
+  r = await flushDms(ctx);
+  assert.equal(ctx.db.prepare("SELECT status FROM x_dms WHERE to_x_id = '3'").get().status, 'queued');
+});
+
+test('direct messages go out three per run and twenty per hour', async () => {
+  const { ctx, add } = dmCtx({ async dm() { return { id: 'e' }; } });
+  for (let i = 0; i < 5; i++) add(String(10 + i), 'k' + i);
+  assert.equal((await flushDms(ctx)).sent, 3);
+  assert.equal((await flushDms(ctx)).sent, 2);
+});

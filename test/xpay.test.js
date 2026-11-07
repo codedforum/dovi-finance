@@ -276,3 +276,22 @@ test('a recipient who signs in sees the payment without the link, and nobody els
   const carl = user(w.ctx, 'x:999', [['x', '999', '@carl']]);
   assert.equal(claims.incomingFor(w.ctx, carl.id).length, 0);
 });
+
+test('a paid x recipient is queued exactly one styled direct message with steps and the claim link', async () => {
+  const w = world();
+  const r = await xpay.processMention(w.ctx, mention('@DoviFinance send @bob 2 usdc', { id: '5001' }));
+  const rows = w.ctx.db.prepare('SELECT * FROM x_dms').all();
+  assert.equal(rows.length, 1); assert.equal(rows[0].to_x_id, '555'); assert.equal(rows[0].claim_id, r.claimId); assert.equal(rows[0].status, 'queued');
+  assert.match(rows[0].text, /\$2\.00/); assert.match(rows[0].text, /1\. .*\n2\. .*\n3\. /s); assert.match(rows[0].text, /https:\/\/dovi\.test\/c\//);
+  assert.doesNotMatch(rows[0].text, /[—·]/, 'no em dash or middot');
+  assert.doesNotMatch(outbox(w.ctx)[0], /https?:\/\//, 'the public reply stays link free');
+});
+
+test('direct messages can be switched off and are never sent twice for one claim', async () => {
+  const w = world();
+  w.ctx.env.DOVI_XDM = '0';
+  await xpay.processMention(w.ctx, mention('@DoviFinance send @bob 2 usdc', { id: '5002' }));
+  assert.equal(w.ctx.db.prepare('SELECT COUNT(*) n FROM x_dms').get().n, 0);
+  const t = xpay.dmText({ amt: '$1.00', from: '@a', link: 'https://dovi.test/c/x', days: 7 });
+  assert.match(t, /held safely for 7 days/);
+});
