@@ -1,7 +1,8 @@
 'use strict';
 /* direct message to an X recipient of a claim: queued once per claim, sent by the poster with its own caps */
-const PER_SENDER_DAY = 10;
-const GLOBAL_DAY = 150;
+const { audit } = require('./audit');
+const PER_SENDER_DAY = 300;
+const GLOBAL_DAY = 300;
 const MAX_QUEUED = 50;
 const nowMs = (ctx) => (ctx.now ? ctx.now() : Date.now());
 
@@ -33,10 +34,11 @@ function queueClaimDm(ctx, row, { from, link, amt }) {
   if (ctx.env && ctx.env.DOVI_XDM === '0') return false;
   if (row.recipient_kind !== 'x' || !/^\d+$/.test(String(row.recipient_provider_id))) return false;
   const used = ctx.db.prepare('SELECT COUNT(*) AS n FROM x_dms d JOIN claims c ON c.id = d.claim_id WHERE c.sender_user_id = ? AND d.created_at > ?').get(row.sender_user_id, nowMs(ctx) - 86400000).n;
-  if (used >= PER_SENDER_DAY) return false;
+  const senderCap = Number(ctx.env && ctx.env.DOVI_XDM_PER_SENDER) > 0 ? Number(ctx.env.DOVI_XDM_PER_SENDER) : PER_SENDER_DAY;
+  if (used >= senderCap) { audit(ctx.db, { actor: 'system', action: 'xdm.capped', subject: row.id, data: { reason: 'sender_day', cap: senderCap } }); return false; }
   const day = ctx.db.prepare("SELECT COUNT(*) AS n FROM x_dms WHERE created_at > ?").get(nowMs(ctx) - 86400000).n;
   const queued = ctx.db.prepare("SELECT COUNT(*) AS n FROM x_dms WHERE status = 'queued'").get().n;
-  if (day >= GLOBAL_DAY || queued >= MAX_QUEUED) return false;
+  if (day >= GLOBAL_DAY || queued >= MAX_QUEUED) { audit(ctx.db, { actor: 'system', action: 'xdm.capped', subject: row.id, data: { reason: day >= GLOBAL_DAY ? 'global_day' : 'queue_full' } }); return false; }
   const days = Math.max(1, Math.round((Number(row.expiry) - Math.floor(nowMs(ctx) / 1000)) / 86400));
   const r = ctx.db.prepare('INSERT OR IGNORE INTO x_dms (to_x_id, claim_id, text, status, created_at) VALUES (?, ?, ?, ?, ?)').run(String(row.recipient_provider_id), row.id, dmText({ amt, from, link, days }), 'queued', nowMs(ctx));
   return r.changes > 0;

@@ -312,8 +312,9 @@ test('an in app send to an x handle queues one dm, email gets none, a sender is 
   assert.match(dms()[0].text, /sent you \$2\.00/); assert.match(dms()[0].text, /https:\/\/dovi\.test\/c\//);
   await send('email', 'zed@example.com', 'zed@example.com', 'k2');
   assert.equal(dms().length, 1, 'an email recipient gets the email, not a dm');
-  for (let i = 0; i < 12; i++) await send('x', String(800 + i), '@u' + i, 'kk' + i);
-  assert.equal(dms().length, require('../server/xdm').PER_SENDER_DAY, 'one sender cannot spend the bot dm allowance');
+  w.ctx.env.DOVI_XDM_PER_SENDER = '6';
+  for (let i = 0; i < 8; i++) await send('x', String(800 + i), '@u' + i, 'kk' + i);
+  assert.equal(dms().length, 6, 'one sender cannot spend the bot dm allowance');
   w.ctx.env.DOVI_XDM = '0';
   const before = dms().length;
   await send('x', '999', '@off', 'koff');
@@ -432,4 +433,19 @@ test('instant delivery can be switched off', async () => {
   const bob = user(w.ctx, 'x:555', [['x', '555', '@bob']]); setAddress(w.ctx.db, bob.id, 'base', ADDR.bob, w.ctx.now());
   const r = await xpay.processMention(w.ctx, mention('@DoviFinance send @bob 2 usdc', { id: '9503' }));
   assert.equal(w.ctx.db.prepare('SELECT status FROM claims WHERE id = ?').get(r.claimId).status, 'funded'); assert.equal(w.ctx.executor.claimed.length, 0);
+});
+
+test('a payment asked for later is refused with one reply and nothing is paid', async () => {
+  const w = world();
+  w.ctx.intentLLM = { classify: async () => ({ intent: 'pay', to: 'bob', amountUsd: '5' }) };
+  for (const t of ['@DoviFinance in 1hr send @bob 5 usdc', '@DoviFinance send @bob 5 usdc tomorrow', '@DoviFinance send @bob 2 usdc in 2 days', '@DoviFinance send @bob 2 usdc at 5pm']) {
+    const r = await xpay.processMention(w.ctx, mention(t));
+    assert.equal(r.status, 'rejected', t); assert.equal(r.detail, 'scheduled', t);
+  }
+  assert.equal(w.ctx.executor.calls.length, 0, 'no payment was made');
+  assert.match(outbox(w.ctx)[0], /cannot schedule/);
+  const stranger = await xpay.processMention(w.ctx, mention('@DoviFinance send @bob 5 usdc tomorrow', { authorId: '909', authorHandle: 'nobody' }));
+  assert.equal(stranger.status, 'ignored');
+  const now = await xpay.processMention(w.ctx, mention('@DoviFinance send @bob 2 usdc'));
+  assert.equal(now.status, 'sent'); assert.equal(w.ctx.executor.calls.length, 1);
 });

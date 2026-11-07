@@ -16,6 +16,8 @@ class XPayError extends Error {
 
 const nowMs = (ctx) => (ctx.now ? ctx.now() : Date.now());
 const BOT = 'dovifinance';
+/* wording that asks for a later payment: DOVI only pays now, so these are refused instead of paid early */
+const TIMED = /\b(?:in|after|within)\s+(?:an?|one|two|three|four|five|ten|\d+)\s*(?:hrs?|hours?|mins?|minutes?|days?|weeks?)\b|\b(?:tomorrow|tonight|later today|next\s+(?:week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b|\bat\s+\d{1,2}(?::\d\d\s*(?:am|pm|utc)?|\s*(?:am|pm|utc))\b/i;
 const TAGS = new Set(['base', 'vibestarterxyz']);
 const ALLOWANCE_DAYS = 7n;
 
@@ -127,6 +129,11 @@ async function processMention(ctx, m) {
         }
       } catch { /* the model is optional: no answer means no payment and no reply */ }
     }
+  }
+  if (cmd && !cmd.error && TIMED.test(String(m.text || ''))) {
+    if (!findUserByIdentity(ctx.db, 'x', String(m.authorId))) return done('ignored', 'not_a_user');
+    say(who + ' I pay right away and cannot schedule a payment. Send it again when you want it paid.');
+    return done('rejected', 'scheduled');
   }
   if (ctx.env && ctx.env.DOVI_XPAY_DRY === '1') return done('dry_run', !cmd ? 'ignore' : cmd.error ? 'error:' + cmd.error : 'pay:' + cmd.to + ':' + cmd.amountMicro);
   if (!cmd) return done('ignored');
