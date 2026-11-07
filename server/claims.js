@@ -159,6 +159,7 @@ function view(ctx, row, { includeTxs = false } = {}) {
 
 function announce(ctx, row, sender) {
   if (row.recipient_kind === 'email') mail(ctx, row.recipient_provider_id, 'claimInvite', { fromName: (sender && sender.display_name) || 'Someone', amountMicro: row.amount_micro, link: claimLink(ctx, row), expiry: row.expiry, now: nowMs(ctx) }, row.id);
+  if (row.recipient_kind === 'x' && row.source !== 'x') require('./xdm').queueClaimDm(ctx, row, { from: (sender && sender.display_name) || 'Someone', link: claimLink(ctx, row), amt: formatUsd(BigInt(row.amount_micro)) });
   const rcpt = findUserByIdentity(ctx.db, row.recipient_kind, row.recipient_provider_id);
   if (rcpt) notify(ctx, rcpt.id, { type: 'payment_received', title: (sender && sender.display_name || 'Someone') + ' sent you ' + formatUsd(BigInt(row.amount_micro)), privateTitle: 'You have a payment waiting', body: 'Open it to claim it.', amountMicro: row.amount_micro, action: { label: 'Claim', href: '/claim/' + row.id } });
 }

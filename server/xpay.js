@@ -8,6 +8,7 @@ const { findUserByIdentity, getAddress: userAddress, userHasIdentity } = require
 const { utcDay } = require('./limits');
 const { audit } = require('./audit');
 const claims = require('./claims');
+const { dmText, queueClaimDm } = require('./xdm');
 
 class XPayError extends Error {
   constructor(code, message, status = 400) { super(message || code); this.name = 'XPayError'; this.code = code; this.status = status; }
@@ -61,25 +62,6 @@ const PAID_TEXT = [
   'Your {amt} from {from} is ready. Log in with X at {site} to claim it.',
   '{from} sent {amt} your way on DOVI. Claim it in one login at {site}.',
 ];
-/* the direct message a recipient gets: plain text with line breaks, numbered steps and the claim link */
-function dmText({ amt, from, link, days }) {
-  return [
-    '\u{1F4B8} You have ' + amt + ' waiting on DOVI',
-    '',
-    from + ' sent you ' + amt + ' in USDC.',
-    '',
-    'How to claim it:',
-    '1. Open your claim link below',
-    '2. Sign in with this X account (no wallet needed)',
-    '3. Tap Claim and choose where it goes',
-    '',
-    link,
-    '',
-    'It is held safely for ' + days + ' days, then it goes back to ' + from + '.',
-    'This is a test payment on Base Sepolia, so no real money yet.',
-  ].join('\n');
-}
-
 function paidText(ctx, tweetId, vars) {
   let h = 0; for (const ch of String(tweetId)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   const row = ctx.db.prepare('SELECT v FROM kv WHERE k = ?').get('xpay:tpl');
@@ -168,10 +150,7 @@ async function processMention(ctx, m) {
     const keep = new Set([String(m.authorId), String(target.providerId)]);
     const skip = (m.mentionIds || []).filter((x) => !keep.has(String(x)));
     queueReply(ctx, id, paidText(ctx, id, { amt: formatUsd(amount), from: who, site }), null, skip);
-    if (target.kind === 'x' && /^\d+$/.test(String(target.providerId)) && !(ctx.env && ctx.env.DOVI_XDM === '0')) {
-      const days = Math.max(1, Math.round((Number(row.expiry) - Math.floor(nowMs(ctx) / 1000)) / 86400));
-      ctx.db.prepare('INSERT OR IGNORE INTO x_dms (to_x_id, claim_id, text, status, created_at) VALUES (?, ?, ?, ?, ?)').run(String(target.providerId), row.id, dmText({ amt: formatUsd(amount), from: who, link: v.link, days }), 'queued', nowMs(ctx));
-    }
+    queueClaimDm(ctx, row, { from: who, link: v.link, amt: formatUsd(amount) });
     return done('sent', viaLLM ? 'llm' : null, row.id);
   } catch (e) {
     audit(ctx.db, { actor: 'x:' + m.authorId, action: 'xpay.failed', subject: row.id, data: { tweet: id, error: String(e && e.message || e).slice(0, 160) } });

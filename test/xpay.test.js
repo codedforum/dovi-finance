@@ -295,3 +295,27 @@ test('direct messages can be switched off and are never sent twice for one claim
   const t = xpay.dmText({ amt: '$1.00', from: '@a', link: 'https://dovi.test/c/x', days: 7 });
   assert.match(t, /held safely for 7 days/);
 });
+
+test('an in app send to an x handle queues one dm, email gets none, a sender is capped per day, and it can be switched off', async () => {
+  const w = world();
+  const claims = require('../server/claims');
+  const send = async (kind, pid, label, key) => {
+    const d = claims.createDraft(w.ctx, { userId: w.alice.id, senderAddress: ADDR.alice, kind, providerId: pid, label, amountMicro: 2000000n, idempotencyKey: key });
+    const row = w.ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(d.claimId);
+    const r = await w.ctx.executor.createClaimFor({ payer: ADDR.alice, id: row.id, recipientHash: row.recipient_hash, amountMicro: row.amount_micro, expiry: row.expiry });
+    await claims.confirmFunded(w.ctx, { claimId: row.id, userId: w.alice.id, txHash: r.txHash });
+    return row.id;
+  };
+  const dms = () => w.ctx.db.prepare('SELECT * FROM x_dms ORDER BY id').all();
+  const id1 = await send('x', '700', '@zed', 'k1');
+  assert.equal(dms().length, 1); assert.equal(dms()[0].claim_id, id1); assert.equal(dms()[0].to_x_id, '700');
+  assert.match(dms()[0].text, /sent you \$2\.00/); assert.match(dms()[0].text, /https:\/\/dovi\.test\/c\//);
+  await send('email', 'zed@example.com', 'zed@example.com', 'k2');
+  assert.equal(dms().length, 1, 'an email recipient gets the email, not a dm');
+  for (let i = 0; i < 12; i++) await send('x', String(800 + i), '@u' + i, 'kk' + i);
+  assert.equal(dms().length, require('../server/xdm').PER_SENDER_DAY, 'one sender cannot spend the bot dm allowance');
+  w.ctx.env.DOVI_XDM = '0';
+  const before = dms().length;
+  await send('x', '999', '@off', 'koff');
+  assert.equal(dms().length, before);
+});
