@@ -15,13 +15,18 @@ const MAX_OPEN = 3;
 const MAX_ATTEMPTS = 6;
 const nowOf = (ctx) => (ctx.now ? ctx.now() : Date.now());
 
+const FOLLOW_CHECK_MAX = 80;
+
 function parseGiveaway(text) {
   const raw = String(text || '').replace(/https?:\/\/\S+/g, ' ');
   if (!/@dovifinance\b/i.test(raw)) return null;
   const body = raw.replace(/@[A-Za-z0-9_]{1,15}/g, ' ').replace(/\s+/g, ' ').trim();
   if (!/\b(giveaway|give away|raffle|winners?)\b/i.test(body) && !/\b(pick|select|choose|draw)\b.*\b(winners?|someone|a winner)\b/i.test(body)) return null;
-  const wm = body.match(/(\d{1,3})\s*(?:lucky\s+)?winners?\b/i);
-  const winners = wm ? Number(wm[1]) : 1;
+  const NUMW = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twenty: 20 };
+  const toN = (t) => (/^\d+$/.test(t) ? Number(t) : NUMW[String(t).toLowerCase()]);
+  const wm = body.match(/\b(\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|twenty)\b(?!\s*(?:hours?|hrs?|h|days?|d|minutes?|mins?)\b)\s+(?:[A-Za-z]+\s+){0,2}?(?:lucky\s+)?winners?\b/i) || body.match(/\bwinners?\s*(?:[:=]|are|is|will be)?\s*(\d{1,3})\b/i);
+  if (!wm && /\bwinners\b/i.test(body)) return { error: 'count', message: 'Tell me how many winners, for example "3 winners", and tag me again.' };
+  const winners = wm ? toN(wm[1]) : 1;
   if (!Number.isInteger(winners) || winners < 1 || winners > MAX_WINNERS) return { error: 'winners', message: 'I can pick between 1 and ' + MAX_WINNERS + ' winners.' };
   let ms = 24 * 3600 * 1000;
   const dm = body.match(/\b(?:in|after|within|for|ends? in)\s+(\d+(?:\.\d+)?)\s*(minutes?|mins?|hours?|hrs?|h|days?|d)\b/i) || body.match(/\b(\d+(?:\.\d+)?)\s*(hours?|hrs?|h|days?|d)\b/i);
@@ -98,9 +103,19 @@ async function draw(ctx, row) {
   const bot = String((ctx.env && ctx.env.DOVI_X_HANDLE) || 'DoviFinance').toLowerCase();
   pool = pool.filter((id) => !(creator && String(creator.provider_id) === id) && String(handles.get(id) || '').toLowerCase() !== bot);
   const seed = crypto.randomBytes(16).toString('hex');
-  const winners = pick(pool, row.winners, seed);
+  const order = pick(pool, pool.length, seed);
+  let winners; let followChecked = 0;
+  if (reqs.follow && reader.follows) {
+    winners = [];
+    for (const id of order) {
+      if (winners.length >= row.winners || followChecked >= FOLLOW_CHECK_MAX) break;
+      const h = handles.get(id); if (!h) continue;
+      followChecked += 1;
+      if (await reader.follows(h, bot)) winners.push(id);
+    }
+  } else winners = order.slice(0, row.winners);
   const poolHash = crypto.createHash('sha256').update(pool.slice().sort().join(',')).digest('hex');
-  const result = { eligible: pool.length, seed, poolHash, winners: winners.map((id) => ({ id, handle: handles.get(id) || null })), drawnAt: nowOf(ctx), likesChecked: false };
+  const result = { eligible: pool.length, seed, poolHash, winners: winners.map((id) => ({ id, handle: handles.get(id) || null })), drawnAt: nowOf(ctx), likesChecked: false, followChecked: !!(reqs.follow && reader.follows), followLooked: followChecked };
   const ins = ctx.db.prepare('INSERT OR IGNORE INTO giveaway_pool (giveaway_id, x_id, handle) VALUES (?, ?, ?)');
   for (const id of pool.slice(0, 5000)) ins.run(row.id, id, handles.get(id) || null);
   const won = ctx.db.prepare("UPDATE giveaways SET status = 'drawn', result = ?, drawn_at = ? WHERE id = ? AND status = 'open'").run(JSON.stringify(result), result.drawnAt, row.id);
@@ -111,7 +126,7 @@ async function draw(ctx, row) {
 
 function announcement(ctx, g) {
   const r = g.result; const names = r.winners.map((w) => '@' + w.handle).filter((x) => x.length > 1);
-  const need = [g.reqs.rt && 'retweeted', g.reqs.comment && 'replied', g.reqs.quote && 'quoted'].filter(Boolean).join(' and ');
+  const need = [g.reqs.follow && 'followed us', g.reqs.rt && 'retweeted', g.reqs.comment && 'replied', g.reqs.quote && 'quoted'].filter(Boolean).join(' and ');
   if (!names.length) return 'Giveaway ended. Nobody met the requirements, so there are no winners. Draw record: ' + g.url;
   const head = 'Giveaway winners, picked at random from ' + r.eligible + ' people who ' + need + ': ';
   const tail = '. Likes cannot be checked on X. Draw record: ' + g.url;
@@ -178,8 +193,9 @@ async function fromMention(ctx, m, parsed, { queueReply, done }) {
     throw e;
   }
   const hrs = Math.round(parsed.ms / 360000) / 10;
-  const need = [parsed.reqs.rt && 'retweet', parsed.reqs.comment && 'reply to', parsed.reqs.quote && 'quote'].filter(Boolean).join(' and ');
-  queueReply(ctx, m.id, 'Giveaway started. I will pick ' + parsed.winners + (parsed.winners === 1 ? ' winner' : ' winners') + ' at random in ' + hrs + ' hours from people who ' + need + ' this post. Likes cannot be checked on X. Record: ' + g.url);
+  const need = [parsed.reqs.rt && 'retweet', parsed.reqs.comment && 'reply to', parsed.reqs.quote && 'quote'].filter(Boolean).join(' and ') + ' this post';
+  const needAll = parsed.reqs.follow ? 'follow us and ' + need : need;
+  queueReply(ctx, m.id, 'Giveaway started. I will pick ' + parsed.winners + (parsed.winners === 1 ? ' winner' : ' winners') + ' at random in ' + hrs + ' hours from people who ' + needAll + '. Likes cannot be checked on X. Record: ' + g.url);
   return done('giveaway', null);
 }
 
@@ -206,6 +222,10 @@ function makeEngagementReader(env = process.env, f = fetch) {
     retweeters: (id) => pages('/twitter/tweet/retweeters', id, (j) => (j.users || []).map(user).filter(Boolean), 25),
     replies: (id) => pages('/twitter/tweet/replies', id, (j) => (j.tweets || j.replies || []).map((t) => user(t.author)).filter(Boolean), 60),
     quotes: (id) => pages('/twitter/tweet/quotes', id, (j) => (j.tweets || []).map((t) => user(t.author)).filter(Boolean), 25),
+    async follows(userName, target) {
+      const j = await get('/twitter/user/check_follow_relationship', { source_user_name: String(userName), target_user_name: String(target) });
+      return !!(j && j.data && j.data.following);
+    },
     async tweet(id) {
       const j = await get('/twitter/tweets', { tweet_ids: String(id) });
       const t = (j.tweets || [])[0];

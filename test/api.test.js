@@ -850,3 +850,33 @@ test('a starter send that was broadcast but not confirmed keeps its reservation,
   const day = new Date(tn.ctx.now()).toISOString().slice(0, 10);
   assert.equal(tn.ctx.db.prepare('SELECT v FROM kv WHERE k = ?').get('drip:day:' + day).v, '1');
 });
+
+test('giveaway wording: the real announcement post reads as 5 winners, a missing count is asked for and never guessed', () => {
+  const { parseGiveaway } = require('../server/giveaway');
+  const real = "I'm testing the next @DoviFinance features this week, and I'm paying 5 of you to try them.\n\nThe giveaway:\n1. Follow @DoviFinance\n2. Comment on this post in the next 24 hours\n3. I draw 5 random winners and each gets $5 in DOVI test USDC";
+  const r = parseGiveaway(real);
+  assert.equal(r.winners, 5); assert.equal(r.prizeMicro, '5000000'); assert.equal(r.ms, 24 * 3600 * 1000); assert.equal(r.reqs.follow, true); assert.equal(r.reqs.comment, true);
+  assert.equal(parseGiveaway('@DoviFinance giveaway 3 winners reply to this, $10 each').winners, 3);
+  assert.equal(parseGiveaway('@DoviFinance giveaway, pick five lucky winners, retweet').winners, 5);
+  assert.equal(parseGiveaway('@DoviFinance giveaway winners: 4 rt').winners, 4);
+  assert.equal(parseGiveaway('@DoviFinance giveaway pick a winner, reply').winners, 1);
+  assert.equal(parseGiveaway('@DoviFinance giveaway in 24 hours pick winners comment').error, 'count');
+});
+
+test('a follow requirement is enforced at the draw, and the public reply names it', async () => {
+  const s = await boot();
+  s.ctx.cfg.giveaway = true; s.ctx.cfg.payBaseUrl = 'https://dovi.finance';
+  const followers = new Set(['b', 'd']);
+  s.ctx.engagement = { async tweet(id) { return { id, authorId: '555', isReply: false }; }, async retweeters() { return []; }, async quotes() { return []; }, async replies() { return ['a', 'b', 'c', 'd', 'e'].map((h, i) => ({ id: String(i + 1), handle: h })); }, async follows(user) { return followers.has(user); } };
+  const bob = 'x:555'; const u = userFromSession(s.ctx, bob); s.ctx.db.prepare("UPDATE identities SET label = '@bob' WHERE kind = 'x' AND provider_id = '555'").run();
+  const gw = require('../server/giveaway');
+  const g = gw.create(s.ctx, { userId: u.id || u, tweetId: '20000', parsed: { winners: 5, ms: 3600000, reqs: { like: false, rt: false, comment: true, quote: false, follow: true }, prizeMicro: '5000000' } });
+  s.ctx.now = () => Date.now() + 3700000;
+  await gw.drawDue(s.ctx);
+  const v = gw.get(s.ctx, g.id);
+  assert.equal(v.status, 'drawn'); assert.equal(v.result.followChecked, true);
+  assert.deepEqual(v.result.winners.map((w) => w.handle).sort(), ['b', 'd']);
+  assert.match(gw.announcement(s.ctx, v), /followed us and replied/);
+  const said = []; await gw.fromMention(s.ctx, { id: '777', authorId: '555', text: 'x', replyToId: null }, gw.parseGiveaway('@DoviFinance giveaway 5 random winners, follow and reply, $5 each'), { queueReply: (c, id, t) => said.push(t), done: () => {} });
+  assert.ok(said.some((t) => /pick 5 winners/.test(t) && /follow us and reply to this post/.test(t)), said.join(' | '));
+});
