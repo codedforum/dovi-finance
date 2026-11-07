@@ -41,6 +41,12 @@ test('reply verifies the account first, then posts a threaded reply with an oaut
   assert.equal(x.calls.filter((c) => c.url.endsWith('/2/users/me')).length, 1);
 });
 
+test('reply asks X to drop the tags it would add on its own', async () => {
+  const x = fakeX(); const p = makeXPoster(env, x.f);
+  await p.reply('200', 'hello', ['1628067904083181570', 'bad id', '777']);
+  assert.deepEqual(JSON.parse(x.calls[1].body).reply, { in_reply_to_tweet_id: '200', exclude_reply_user_ids: ['1628067904083181570', '777'] });
+});
+
 test('reply refuses to post from the wrong account', async () => {
   const x = fakeX({ username: 'smartcoded' }); const p = makeXPoster(env, x.f);
   await assert.rejects(p.reply('123', 'hello'), /x_wrong_account/);

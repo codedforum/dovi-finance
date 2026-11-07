@@ -136,7 +136,7 @@ const noOverflow = (p) => p.evaluate(() => document.documentElement.scrollWidth 
   ok('page now shows On with limits and a turn off button', /\bOn\b/.test(t) && /Turn off pay from X/.test(t));
   await bob.screenshot({ path: SHOTS + '/10-autopay-on.png' });
   const mr = await bob.evaluate(async () => (await fetch('/api/dev/mention', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 't1', authorId: '555', authorHandle: 'bob', text: '@DoviFinance send @kofi 2 usdc' }) })).json());
-  ok('a tweeted command sends the payment and queues a reply with the claim link', mr.result.status === 'sent' && /@kofi you have \$2\.00 from @bob/.test(mr.reply || ''), JSON.stringify(mr));
+  ok('a tweeted command sends the payment and queues a reply naming the amount and sender, with no claim url', mr.result.status === 'sent' && /\$2\.00/.test(mr.reply || '') && /@bob/.test(mr.reply || '') && !/https?:\/\//.test(mr.reply || ''), JSON.stringify(mr));
   const mr2 = await bob.evaluate(async () => (await fetch('/api/dev/mention', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 't2', authorId: '555', authorHandle: 'bob', text: '@DoviFinance send @kofi 9 usdc' }) })).json());
   ok('over the limit is refused with a reply', mr2.result.status === 'rejected' && /limit/.test(mr2.reply || ''), JSON.stringify(mr2));
   await bob.goto(BASE + '/app#activity', { waitUntil: 'networkidle2' }); await sleep(900);

@@ -332,6 +332,15 @@ function listForSender(ctx, userId) {
   return ctx.db.prepare('SELECT * FROM claims WHERE sender_user_id = ? ORDER BY created_at DESC LIMIT 100').all(userId).map((r) => view(ctx, r));
 }
 
+/* funded claims addressed to any identity the signed in user has verified */
+function incomingFor(ctx, userId) {
+  const hashes = ctx.db.prepare('SELECT kind, provider_id FROM identities WHERE user_id = ?').all(userId).map((i) => recipientHash(i.kind, i.provider_id).toLowerCase());
+  if (!hashes.length) return [];
+  const t = nowSec(ctx);
+  const rows = ctx.db.prepare("SELECT * FROM claims WHERE status = 'funded' AND expiry > ? ORDER BY created_at DESC LIMIT 200").all(t).filter((r) => hashes.includes(String(r.recipient_hash).toLowerCase()));
+  return rows.slice(0, 20).map((r) => { const s = ctx.db.prepare('SELECT display_name FROM users WHERE id = ?').get(r.sender_user_id); return { id: r.id, short: r.short || null, amountMicro: r.amount_micro, from: (s && s.display_name) || 'Someone', expiry: r.expiry, path: r.short ? '/c/' + r.short : '/claim/' + r.id }; });
+}
+
 function sweep(ctx) {
   const t = nowSec(ctx);
   ctx.db.prepare("DELETE FROM kv WHERE k LIKE 'xstate:%' AND updated_at < ?").run(nowMs(ctx) - 15 * 60 * 1000);
@@ -350,4 +359,4 @@ function sweep(ctx) {
   return { expiring, expired: Number(done.changes) };
 }
 
-module.exports = { mail, lockFor, autoFor, release, newShort, detailFor, ClaimError, createDraft, confirmFunded, publicView, prepareClaim, confirmClaimed, prepareReclaim, prepareReclaimChecked, confirmReclaimed, listForSender, sweep, effectiveStatus, view, ON };
+module.exports = { mail, lockFor, autoFor, release, newShort, detailFor, ClaimError, createDraft, confirmFunded, publicView, prepareClaim, confirmClaimed, prepareReclaim, prepareReclaimChecked, confirmReclaimed, listForSender, incomingFor, sweep, effectiveStatus, view, ON };

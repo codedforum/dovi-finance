@@ -401,6 +401,7 @@ function createApp(ctx) {
     if (pl && d && d.claimId) paylinks.record(ctx, { paylinkId: pl.link.id, kind: 'claim', ref: d.claimId, amountMicro: amount, payerUserId: user.id });
     return d;
   }, { rl: ['money', 30] });
+  authed('GET', '/api/claims/incoming', async ({ user }) => ({ incoming: claims.incomingFor(ctx, user.id) }));
   authed('POST', '/api/claims/:id/funded', async ({ user, params, body }) => claims.confirmFunded(ctx, { claimId: params.id, userId: user.id, txHash: body.txHash }), { rl: ['money', 60] });
   pub('GET', '/api/claims/:id', async ({ params }) => {
     const v = claims.publicView(ctx, params.id);

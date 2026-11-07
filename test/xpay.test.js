@@ -52,7 +52,33 @@ test('a valid command makes the executor create the payment and queues a reply w
   assert.equal(w.ctx.executor.calls[0].payer, ADDR.alice);
   const row = w.ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(r.claimId);
   assert.equal(row.status, 'funded'); assert.equal(row.source, 'x'); assert.equal(row.amount_micro, '2000000');
-  assert.match(outbox(w.ctx)[0], /@bob you have \$2\.00 from @alice on DOVI\. Claim it with one login: https:\/\/dovi\.test\/c\//);
+  const t = outbox(w.ctx)[0];
+  assert.match(t, /\$2\.00/); assert.match(t, /@alice/); assert.match(t, /dovi\.test/);
+  assert.doesNotMatch(t, /https?:\/\//, 'no claim url by default');
+  assert.doesNotMatch(t, /^@bob/, 'the recipient tag comes from the reply itself, not the text');
+});
+
+test('payment replies never repeat the previous wording', async () => {
+  const w = world();
+  w.ctx.chain.onchainSetAutoPay(ADDR.alice, 5000000n, 100000000n);
+  w.ctx.chain.onchainApprove(ADDR.alice, 1000000000n);
+  w.ctx.db.prepare('UPDATE autopay SET per_day_micro = ? WHERE user_id = ?').run('100000000', w.alice.id);
+  const seen = [];
+  for (let i = 0; i < 12; i++) {
+    await xpay.processMention(w.ctx, mention('@DoviFinance send @kofi 1 usdc', { id: String(2000 + i * 7) }));
+    seen.push(outbox(w.ctx).at(-1).replace(/\$1\.00|@alice|dovi\.test/g, ''));
+  }
+  for (let i = 1; i < seen.length; i++) assert.notEqual(seen[i], seen[i - 1], 'reply ' + i + ' repeats the one before');
+  assert.ok(new Set(seen).size >= 6, 'at least six different phrasings across twelve replies');
+});
+
+test('the reply keeps only the payer and the recipient tagged and can carry the claim url on request', async () => {
+  const w = world();
+  w.ctx.env.DOVI_XREPLY_LINK = '1';
+  await xpay.processMention(w.ctx, mention('@DoviFinance @base Hello @DoviFinance send @bob 2 usdc', { id: '3001', mentionIds: ['555', '1628067904083181570', '777'] }));
+  const row = w.ctx.db.prepare('SELECT text, exclude FROM x_outbox ORDER BY id DESC LIMIT 1').get();
+  assert.deepEqual(JSON.parse(row.exclude).sort(), ['1628067904083181570', '777']);
+  assert.match(row.text, /https:\/\/dovi\.test\/c\//);
 });
 
 test('the same tweet is never paid twice', async () => {
@@ -228,4 +254,25 @@ test('the labelled tweet set for the intent model is well formed', () => {
   }
   const pays = cases.filter((c) => c.expect === 'pay').length; const negatives = cases.filter((c) => c.expect !== 'pay').length;
   assert.ok(pays >= 15 && negatives >= 20);
+});
+
+test('every poll reads only after the last seen tweet, never an hour back', async () => {
+  const { ctx } = world();
+  const asks = [];
+  let n = 1000;
+  ctx.mentions = { async fetchMentions(sec, id) { asks.push({ sec, id }); n += 1; return [{ id: String(n), createdSec: Math.floor(ctx.now() / 1000) + n, authorId: '999', authorHandle: 'nobody', text: 'gm @DoviFinance' }]; } };
+  for (let i = 0; i < 14; i++) await xpay.pollMentions(ctx);
+  assert.equal(asks.length, 14);
+  for (let i = 1; i < asks.length; i++) assert.equal(asks[i].id, String(1000 + i), 'poll ' + (i + 1) + ' starts after the previous newest id');
+});
+
+test('a recipient who signs in sees the payment without the link, and nobody else does', async () => {
+  const w = world();
+  await xpay.processMention(w.ctx, mention('@DoviFinance send @bob 2 usdc', { id: '4001' }));
+  const claims = require('../server/claims');
+  const bob = user(w.ctx, 'x:555', [['x', '555', '@bob']]);
+  const list = claims.incomingFor(w.ctx, bob.id);
+  assert.equal(list.length, 1); assert.equal(list[0].amountMicro, '2000000'); assert.match(list[0].path, /^\/c\/|^\/claim\//);
+  const carl = user(w.ctx, 'x:999', [['x', '999', '@carl']]);
+  assert.equal(claims.incomingFor(w.ctx, carl.id).length, 0);
 });

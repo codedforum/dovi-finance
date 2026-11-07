@@ -42,8 +42,32 @@ function parseCommand(text, opts = {}) {
   return { to, amountMicro };
 }
 
-function queueReply(ctx, replyTo, text, kind = null) {
-  ctx.db.prepare('INSERT INTO x_outbox (reply_to, text, status, created_at, kind) VALUES (?, ?, ?, ?, ?)').run(String(replyTo), String(text).slice(0, 270), 'queued', nowMs(ctx), kind);
+function queueReply(ctx, replyTo, text, kind = null, exclude = null) {
+  ctx.db.prepare('INSERT INTO x_outbox (reply_to, text, status, created_at, kind, exclude) VALUES (?, ?, ?, ?, ?, ?)').run(String(replyTo), String(text).slice(0, 270), 'queued', nowMs(ctx), kind, exclude && exclude.length ? JSON.stringify(exclude.map(String)) : null);
+}
+
+/* payment notice wording: a different phrasing from the one used last, so replies never repeat */
+const PAID_TEXT = [
+  '{amt} from {from} is waiting for you on DOVI. Sign in with this X account at {site} to claim it.',
+  '{from} sent you {amt} on DOVI. Log in at {site} with this X account and it is yours.',
+  'Good news, {amt} from {from} is held for you. Claim it at {site} with one login.',
+  'You have {amt} waiting from {from}. Open {site}, sign in with X and claim it.',
+  '{from} just paid you {amt} on DOVI. One login at {site} and it is in your wallet.',
+  '{amt} is held for you, sent by {from}. Sign in at {site} with your X account to collect it.',
+  'Heads up, {from} sent you {amt}. Collect it by signing in at {site} with X.',
+  '{amt} from {from} is ready to claim. Head to {site} and log in with this X account.',
+  '{from} has {amt} for you on DOVI. Sign in at {site} with X to receive it.',
+  'A payment of {amt} from {from} is waiting. Sign in at {site} with your X account, no wallet needed.',
+  'Your {amt} from {from} is ready. Log in with X at {site} to claim it.',
+  '{from} sent {amt} your way on DOVI. Claim it in one login at {site}.',
+];
+function paidText(ctx, tweetId, vars) {
+  let h = 0; for (const ch of String(tweetId)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const row = ctx.db.prepare('SELECT v FROM kv WHERE k = ?').get('xpay:tpl');
+  const last = row ? Number(row.v) : -1;
+  let i = h % PAID_TEXT.length; if (i === last) i = (i + 1) % PAID_TEXT.length;
+  ctx.db.prepare('INSERT INTO kv (k, v, updated_at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at').run('xpay:tpl', String(i), nowMs(ctx));
+  return PAID_TEXT[i].replace('{amt}', vars.amt).replace('{from}', vars.from).replace('{site}', vars.site);
 }
 
 const appLink = (ctx, hash) => ctx.cfg.publicUrl + '/app#' + hash;
@@ -121,7 +145,10 @@ async function processMention(ctx, m) {
     const r = await ctx.executor.createClaimFor({ payer, id: row.id, recipientHash: row.recipient_hash, amountMicro: row.amount_micro, expiry: row.expiry });
     const v = await claims.confirmFunded(ctx, { claimId: row.id, userId: user.id, txHash: r.txHash });
     audit(ctx.db, { actor: 'x:' + m.authorId, action: 'xpay.sent', subject: row.id, data: { tweet: id, amount: amount.toString() } });
-    queueReply(ctx, id, target.label + ' you have ' + formatUsd(amount) + ' from ' + who + ' on DOVI. Claim it with one login: ' + v.link);
+    const site = ctx.env && ctx.env.DOVI_XREPLY_LINK === '1' ? v.link : String(ctx.cfg.publicUrl).replace(/^https?:\/\//, '');
+    const keep = new Set([String(m.authorId), String(target.providerId)]);
+    const skip = (m.mentionIds || []).filter((x) => !keep.has(String(x)));
+    queueReply(ctx, id, paidText(ctx, id, { amt: formatUsd(amount), from: who, site }), null, skip);
     return done('sent', viaLLM ? 'llm' : null, row.id);
   } catch (e) {
     audit(ctx.db, { actor: 'x:' + m.authorId, action: 'xpay.failed', subject: row.id, data: { tweet: id, error: String(e && e.message || e).slice(0, 160) } });
@@ -203,7 +230,7 @@ function makeMentionReader(env = process.env, f = fetch) {
       if (!r.ok) throw new Error('mentions ' + r.status);
       const j = await r.json();
       const list = (j.tweets || (j.data && j.data.tweets) || []);
-      return list.map((t) => ({ id: String(t.id), text: t.text, authorId: String(t.author && t.author.id), authorHandle: t.author && (t.author.userName || t.author.username), createdAt: t.createdAt, createdSec: Math.floor(new Date(t.createdAt).getTime() / 1000) || 0, isReplyTo: t.inReplyToUsername || null, replyToId: t.inReplyToId ? String(t.inReplyToId) : null }))
+      return list.map((t) => ({ id: String(t.id), text: t.text, authorId: String(t.author && t.author.id), authorHandle: t.author && (t.author.userName || t.author.username), createdAt: t.createdAt, createdSec: Math.floor(new Date(t.createdAt).getTime() / 1000) || 0, isReplyTo: t.inReplyToUsername || null, replyToId: t.inReplyToId ? String(t.inReplyToId) : null, mentionIds: ((t.entities && t.entities.user_mentions) || []).map((u) => String(u.id_str || u.id || '')).filter((x) => /^\d+$/.test(x)) }))
         .filter((t) => t.id && t.authorId && t.authorId !== 'undefined' && String(t.authorHandle || '').toLowerCase() !== String(handle).toLowerCase());
     },
   };
@@ -219,8 +246,7 @@ async function pollMentions(ctx) {
   const nRow = ctx.db.prepare('SELECT v FROM kv WHERE k = ?').get('xpay:polls');
   const polls = (nRow ? Number(nRow.v) : 0) + 1;
   ctx.db.prepare('INSERT INTO kv (k, v, updated_at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at').run('xpay:polls', String(polls), ctx.now ? ctx.now() : Date.now());
-  const catchUp = polls % 6 === 0;
-  const list = catchUp ? await ctx.mentions.fetchMentions(Math.floor((ctx.now ? ctx.now() : Date.now()) / 1000) - 3600, null) : await ctx.mentions.fetchMentions(since, sinceId);
+  const list = await ctx.mentions.fetchMentions(since, sinceId);
   const out = [];
   let newest = since;
   let newestId = sinceId ? BigInt(sinceId) : 0n;

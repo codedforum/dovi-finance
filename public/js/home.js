@@ -13,6 +13,7 @@ export async function renderHome(root, session, { go }) {
     '<div class="hero-card"><div class="lbl"><span>Your dollars</span><span class="chip live sm">' + logo('base') + 'Base Sepolia</span></div><div class="bal" id="bal"><span class="skeleton" style="display:inline-block;width:190px;height:56px;background:rgba(255,255,255,.15)"></span></div><div class="sub">' + logo('usdc') + ' USDC. Not a bank deposit.</div><div class="sub" id="ngn" hidden></div><div class="acts"><button class="act" data-a="add" type="button"><span class="ai" aria-hidden="true">＋</span>Add money</button><button class="act" data-a="send" type="button"><span class="ai" aria-hidden="true">↗</span>Send</button><button class="act" data-a="request" type="button"><span class="ai" aria-hidden="true">↙</span>Request</button><button class="act" data-a="receive" type="button"><span class="ai" aria-hidden="true">⌗</span>Receive</button></div></div>',
     '<form class="agent-card" id="ag"><span class="ag-ic" aria-hidden="true">◎</span><span class="kick">DOVI agent</span><h1>Money should understand you.</h1><p>Send, request or check in plain English. DOVI shows a preview and waits for your approval.</p><div class="ag-in"><label class="sr" for="agq">Ask DOVI</label><input id="agq" class="ag-field" maxlength="200" autocomplete="off" placeholder="Try &quot;send $20 to @ada&quot;"><button type="submit" aria-label="Ask">↑</button></div></form>',
     '</section>',
+    '<div id="inc"></div>',
     '<h2 class="sec">Everything your dollars can do</h2>',
     '<div class="tiles">',
     '<button class="tile t-mint" data-a="send" type="button"><span class="ti2" aria-hidden="true">↗</span><b>Send to a handle</b><small>X handle or email. They claim with one login.</small></button>',
@@ -34,6 +35,7 @@ export async function renderHome(root, session, { go }) {
   ].join('');
   particles(root.querySelector('.fxp'), 18);
   root.querySelector('#ag').addEventListener('submit', (e) => { e.preventDefault(); const q = root.querySelector('#agq').value.trim(); if (q) sessionStorage.setItem('dovi.ask', q); go('agent'); });
+  api('/api/claims/incoming').then((r) => { const el = root.querySelector('#inc'); if (!el || !r.incoming || !r.incoming.length) return; el.innerHTML = r.incoming.map((c) => '<a class="hero-card" style="display:block;margin:0 0 12px;text-decoration:none" href="' + esc(c.path) + '"><div class="lbl"><span>Waiting for you</span></div><div class="bal" style="font-size:32px">' + esc(usd(c.amountMicro)) + '</div><div class="sub">From ' + esc(c.from) + '. Tap to claim.</div></a>').join(''); }).catch(() => {});
   chipsHtml().then((h) => { const el = root.querySelector('#ch'); if (el) el.innerHTML = h; }).catch(() => {});
   const bal = root.querySelector('#bal');
   let fx = null;

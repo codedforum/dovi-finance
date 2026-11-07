@@ -34,9 +34,12 @@ function makeXPoster(env = process.env, f = fetch) {
   return {
     handle,
     verify: async () => { await assertAccount(); return handle; },
-    async reply(tweetId, text) {
+    async reply(tweetId, text, exclude = []) {
       await assertAccount();
-      const j = await call('POST', '/2/tweets', { text: String(text).slice(0, 280), reply: { in_reply_to_tweet_id: String(tweetId) } });
+      const reply = { in_reply_to_tweet_id: String(tweetId) };
+      const ids = (exclude || []).map(String).filter((x) => /^\d{1,25}$/.test(x)).slice(0, 50);
+      if (ids.length) reply.exclude_reply_user_ids = ids;
+      const j = await call('POST', '/2/tweets', { text: String(text).slice(0, 280), reply });
       return { id: j && j.data && j.data.id };
     },
   };
@@ -56,7 +59,8 @@ async function flushOutbox(ctx) {
     const dup = ctx.db.prepare("SELECT 1 FROM x_outbox WHERE reply_to = ? AND status = 'sent' AND COALESCE(kind, '') = COALESCE(?, '')").get(r.reply_to, r.kind || null);
     if (dup) { ctx.db.prepare("UPDATE x_outbox SET status = 'skipped' WHERE id = ?").run(r.id); continue; }
     try {
-      await ctx.xposter.reply(r.reply_to, r.text);
+      let ex = []; try { ex = r.exclude ? JSON.parse(r.exclude) : []; } catch { ex = []; }
+      await ctx.xposter.reply(r.reply_to, r.text, ex);
       ctx.db.prepare("UPDATE x_outbox SET status = 'sent', sent_at = ? WHERE id = ?").run(ctx.now ? ctx.now() : Date.now(), r.id); sent++;
     } catch (e) {
       const permanent = e.status === 403 || e.status === 400 || /x_wrong_account/.test(e.message);
