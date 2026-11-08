@@ -23,6 +23,7 @@ const naira = require('./naira');
 const controls = require('./controls');
 const tokens = require('./tokens');
 const recovery = require('./recovery');
+const swap = require('./swap');
 const xpay = require('./xpay');
 const agentkeys = require('./agentkeys');
 const legal = require('./legal');
@@ -423,6 +424,10 @@ function createApp(ctx) {
   authed('POST', '/api/claims/:id/claimed', async ({ user, params, body }) => claims.confirmClaimed(ctx, { claimId: params.id, userId: user.id, txHash: body.txHash }), { rl: ['money', 60] });
   authed('POST', '/api/claims/:id/prepare-reclaim', async ({ user, params }) => claims.prepareReclaimChecked(ctx, { claimId: params.id, userId: user.id }), { rl: ['money', 20] });
   authed('POST', '/api/claims/:id/reclaimed', async ({ user, params, body }) => claims.confirmReclaimed(ctx, { claimId: params.id, userId: user.id, txHash: body.txHash }), { rl: ['money', 60] });
+  /* swap in the test pool */
+  authed('GET', '/api/swap/options', async () => swap.options(ctx), { rl: ['bal', 120] });
+  authed('POST', '/api/swap/quote', async ({ body }) => { const q = await swap.quote(ctx, { from: body.from, to: body.to, amount: body.amount, slippageBps: body.slippageBps }); return q.view; }, { rl: ['bal', 120] });
+  authed('POST', '/api/swap/prepare', async ({ user, body }) => { assertActive(user); return swap.prepare(ctx, { userId: user.id, from: body.from, to: body.to, amount: body.amount, address: body.address, slippageBps: body.slippageBps }); }, { rl: ['money', 30] });
   /* account recovery */
   authed('POST', '/api/recovery/request', async ({ user, body }) => recovery.request(ctx, { requesterUserId: user.id, lost: body.lost, note: body.note }), { rl: ['auth', 5] });
   authed('GET', '/api/recovery/mine', async ({ user }) => ({ enabled: !!ctx.cfg.recovery.enabled, mine: recovery.mine(ctx, user.id), incoming: recovery.incomingFor(ctx, user.id) }), { rl: ['bal', 60] });
@@ -638,7 +643,7 @@ function createApp(ctx) {
     res.setHeader('x-request-id', rid);
     if (ctx.reqlog) res.on('finish', () => ctx.reqlog({ ts: new Date(t0).toISOString(), rid, m: req.method, p: require('./reqlog').redact(pathname), s: res.statusCode, ms: Date.now() - t0, u: req.__uid || null }));
     const fail = (e) => {
-      const known = e instanceof HttpError || e instanceof controls.ControlError || e instanceof tokens.TokenError || e instanceof recovery.RecoveryError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof naira.NairaError || e instanceof xpay.XPayError || e instanceof agentkeys.AgentKeyError || e instanceof datareq.DataRequestError || e instanceof waitlist.WaitlistError || e instanceof paylinks.PaylinkError || e instanceof receipts.ReceiptError || e instanceof giveaway.GiveawayError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
+      const known = e instanceof HttpError || e instanceof controls.ControlError || e instanceof tokens.TokenError || e instanceof recovery.RecoveryError || e instanceof swap.SwapError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof naira.NairaError || e instanceof xpay.XPayError || e instanceof agentkeys.AgentKeyError || e instanceof datareq.DataRequestError || e instanceof waitlist.WaitlistError || e instanceof paylinks.PaylinkError || e instanceof receipts.ReceiptError || e instanceof giveaway.GiveawayError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
       const status = e instanceof ChainNotLive ? 503 : (e.status || (known ? 400 : 500));
       if (!known) console.error('[dovi] unhandled', e && e.stack || e);
       const code = e instanceof ChainNotLive ? 'chain_not_live' : (e.code || 'server_error');

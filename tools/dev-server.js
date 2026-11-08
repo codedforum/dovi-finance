@@ -35,6 +35,7 @@ ctx.chain.usdcBalance = async () => 7000000n;
 ctx.executor = { async createClaimFor({ payer, id, recipientHash, amountMicro, expiry }) { ctx.chain.onchainCreate(id, { sender: payer, amount: BigInt(amountMicro), fee: feeFor(BigInt(amountMicro), ctx.cfg.claim), expiry, recipientHash }); return { txHash: '0x' + crypto.randomBytes(32).toString('hex') }; } };
 ctx.chain.readAutoPay = async (payer) => ctx.chain.autoPays.get(String(payer).toLowerCase()) || { perPayment: 0n, perDay: 0n };
 if (process.env.DOVI_DEV_TOKENS === '1') ctx.cfg.tokens = [{ symbol: 'VIBES', name: 'Vibes', address: '0x2222222222222222222222222222222222222222', decimals: 18, minUnits: 10n ** 18n, perClaimUnits: 1000n * 10n ** 18n, test: true }];
+if (process.env.DOVI_DEV_TOKENS === '1') { ctx.cfg.pool = { address: '0x3333333333333333333333333333333333333333' }; ctx.chain.usdcAddr = ctx.cfg.base.usdc; ctx.cfg.tokens[0].faucet = true; }
 if (process.env.DOVI_DEV_NAIRA === '1') {
   ctx.env = { ...(ctx.env || {}), DOVI_NAIRA: '1' }; ctx.cfg.base.testnet = true;
   ctx.executor.address = async () => '0x00000000000000000000000000000000000e0ec1';
@@ -82,7 +83,12 @@ http.createServer(async (req, res) => {
   if (u.pathname === '/api/dev/execute' && req.method === 'POST') {
     const { from, calls } = await readBody(req);
     for (const c of calls) {
-      if (c.to.toLowerCase() === ctx.cfg.claim.contract.toLowerCase()) {
+      if (ctx.cfg.pool && c.to.toLowerCase() === ctx.cfg.pool.address.toLowerCase()) {
+        const d = decodeFunctionData({ abi: require('../server/chain-client').POOL_ABI, data: c.data });
+        const usdcIn = String(d.args[0]).toLowerCase() === ctx.cfg.base.usdc.toLowerCase();
+        const out = await ctx.chain.poolQuote(c.to, d.args[0], d.args[1]);
+        if (usdcIn) { ctx.chain.pool.a += d.args[1]; ctx.chain.pool.b -= out; } else { ctx.chain.pool.b += d.args[1]; ctx.chain.pool.a -= out; }
+      } else if (c.to.toLowerCase() === ctx.cfg.claim.contract.toLowerCase()) {
         let d; try { d = decodeFunctionData({ abi, data: c.data }); } catch { d = decodeFunctionData({ abi: require('../server/abi/DoviClaimV4.json'), data: c.data }); }
         if (d.functionName === 'createTokenClaim') { const [token, id, hash, amount, expiry] = d.args; ctx.chain.onchainTokenCreate(id, { sender: from, token, amount, expiry, recipientHash: hash }); }
         if (d.functionName === 'claimToken') ctx.chain.onchainTokenClaim(d.args[0]);

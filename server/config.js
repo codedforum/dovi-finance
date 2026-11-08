@@ -60,6 +60,7 @@ function loadConfig(env = process.env) {
     },
     recovery: { enabled: env.DOVI_RECOVERY === '1', delayMs: Number(env.DOVI_RECOVERY_DELAY_MS || (Math.max(1, Number(env.DOVI_RECOVERY_DELAY_HOURS || 72)) * 3600000)) },
     tokens: extraTokens(env, env.DOVI_NETWORK === 'sepolia'),
+    pool: env.DOVI_NETWORK === 'sepolia' && /^0x[0-9a-fA-F]{40}$/.test(String(env.DOVI_POOL || '').trim()) ? { address: String(env.DOVI_POOL).trim() } : null,
     attester: { mode: env.DOVI_ATTESTER_MODE || 'local', keyEnv: 'DOVI_ATTESTER_KEY' },
     admins: String(env.DOVI_ADMINS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
     payBaseUrl: (env.DOVI_PAY_URL || env.DOVI_URL || 'http://localhost:3225').replace(/\/+$/, ''),

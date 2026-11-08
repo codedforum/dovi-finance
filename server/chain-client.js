@@ -2,6 +2,12 @@
 const abi = require('./abi/DoviClaim.json');
 const abi4 = require('./abi/DoviClaimV4.json');
 
+const POOL_ABI = [
+  { type: 'function', name: 'reserveA', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
+  { type: 'function', name: 'reserveB', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
+  { type: 'function', name: 'quote', stateMutability: 'view', inputs: [{ name: 'tokenIn', type: 'address' }, { name: 'amountIn', type: 'uint256' }], outputs: [{ type: 'uint256' }] },
+  { type: 'function', name: 'swap', stateMutability: 'nonpayable', inputs: [{ name: 'tokenIn', type: 'address' }, { name: 'amountIn', type: 'uint256' }, { name: 'minOut', type: 'uint256' }, { name: 'to', type: 'address' }], outputs: [{ type: 'uint256' }] },
+];
 const ERC20_ABI = [
   { type: 'function', name: 'approve', stateMutability: 'nonpayable', inputs: [{ name: 'spender', type: 'address' }, { name: 'amount', type: 'uint256' }], outputs: [{ type: 'bool' }] },
   { type: 'function', name: 'allowance', stateMutability: 'view', inputs: [{ name: 'o', type: 'address' }, { name: 's', type: 'address' }], outputs: [{ type: 'uint256' }] },
@@ -32,6 +38,11 @@ function makeChainClient(cfg, client = null) {
       return { enabled: !!r[0], minAmount: BigInt(r[1]), perClaimCap: BigInt(r[2]), globalCap: BigInt(r[3]), locked: BigInt(r[4]) };
     },
     async tokenBalance(token, owner) { return BigInt(await pc.readContract({ address: token, abi: ERC20_ABI, functionName: 'balanceOf', args: [owner] })); },
+    async poolReserves(pool) {
+      const [a, b] = await Promise.all(['reserveA', 'reserveB'].map((functionName) => pc.readContract({ address: pool, abi: POOL_ABI, functionName })));
+      return { a: BigInt(a), b: BigInt(b) };
+    },
+    async poolQuote(pool, tokenIn, amountIn) { return BigInt(await pc.readContract({ address: pool, abi: POOL_ABI, functionName: 'quote', args: [tokenIn, amountIn] })); },
     async readLock(id) { try { return Number(await pc.readContract({ address, abi, functionName: 'reclaimAfter', args: [id] })); } catch { return 0; } },
     async usdcBalance(owner) { return pc.readContract({ address: cfg.base.usdc, abi: ERC20_ABI, functionName: 'balanceOf', args: [owner] }); },
     async readAutoPay(payer) { const r = await pc.readContract({ address, abi, functionName: 'autoPay', args: [payer] }); return { perPayment: BigInt(r[0]), perDay: BigInt(r[1]) }; },
@@ -83,4 +94,4 @@ function makeReader(cfg) {
   return { async usdcBalance(owner) { return pc.readContract({ address: cfg.base.usdc, abi: ERC20_ABI, functionName: 'balanceOf', args: [owner] }); } };
 }
 
-module.exports = { makeReader, makeChainClient, ERC20_ABI, abi };
+module.exports = { POOL_ABI, makeReader, makeChainClient, ERC20_ABI, abi };

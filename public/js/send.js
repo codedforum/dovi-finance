@@ -6,6 +6,7 @@ import { recipientCard, wireAvatars, avatarHtml } from './people.js?v=dev';
 import { particles } from './fx.js?v=dev';
 import { downloadReceipt } from './receipt.js?v=dev';
 import { openAddMoney, roundUpCents } from './addmoney.js?v=dev';
+import { mountSendPicker } from './tokens.js?v=dev';
 
 export function microToDecimal(micro) {
   const m = BigInt(micro); const w = m / 1000000n; const f = String(m % 1000000n).padStart(6, '0').replace(/0+$/, '');
@@ -138,6 +139,7 @@ async function openReview({ to, amount, note, paylink, lockHours, payOnDelivery,
 
 export function renderSend(root, session, { onDone } = {}) {
   root.innerHTML = '<h2 class="sec">Send dollars</h2><form class="card sendform" id="sf" novalidate><label class="field" for="to" style="margin-top:0">To</label><input class="input" id="to" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@handle or email"><div class="recent" id="rc" hidden></div><div id="rp" class="rp" aria-live="polite"></div><p class="hint">They do not need a wallet. They sign in and claim it.</p><label class="field" for="am">Amount in USD</label><div class="amount-chips" id="chips">' + ['1', '5', '10', '20'].map((c) => '<button type="button" class="chip pc" data-v="' + c + '">$' + c + '</button>').join('') + '</div><div class="amount-wrap"><span class="cur" aria-hidden="true">$</span><input class="input" id="am" inputmode="decimal" autocomplete="off" placeholder="5.00"></div><label class="field" for="nt">Note (optional)</label><input class="input" id="nt" maxlength="140" placeholder="For lunch"><div id="msg" class="err" role="alert" hidden></div><button class="btn block mint" type="submit" style="margin-top:16px">Review</button></form>';
+  mountSendPicker(root, session);
   const form = root.querySelector('#sf'); const msg = root.querySelector('#msg'); const rp = root.querySelector('#rp'); const toEl = form.querySelector('#to');
   api('/api/public/cdp-config').then((c) => {
     if (!c.lockEnabled) return;
