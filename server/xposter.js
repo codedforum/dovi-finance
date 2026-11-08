@@ -40,6 +40,50 @@ function makeXPoster(env = process.env, f = fetch) {
       const j = await call('POST', '/2/dm_conversations/with/' + String(toXId) + '/messages', { text: String(text).slice(0, 9000) });
       return { id: j && j.data && j.data.dm_event_id };
     },
+    /* uploads one mp4 with the classic chunked upload and waits until X has processed it; returns the media id */
+    async uploadVideo(bytes, { chunk = 4 * 1024 * 1024, pollMs = 2000, tries = 60 } = {}) {
+      await assertAccount();
+      const UP = 'https://upload.twitter.com/1.1/media/upload.json';
+      const form = async (params) => {
+        const r = await f(UP, { method: 'POST', headers: { authorization: oauthHeader('POST', UP, creds, params), 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'dovi/1.0' }, body: new URLSearchParams(params).toString() });
+        let j = null; try { j = await r.json(); } catch { j = null; }
+        if (!r.ok) { const e = new Error((j && (j.error || (j.errors && j.errors[0] && j.errors[0].message))) || 'x upload ' + r.status); e.status = r.status; throw e; }
+        return j || {};
+      };
+      const total = bytes.length;
+      if (!total || total > 512 * 1024 * 1024) throw new Error('bad_video_size');
+      const init = await form({ command: 'INIT', total_bytes: String(total), media_type: 'video/mp4', media_category: 'tweet_video' });
+      const id = String(init.media_id_string || init.media_id || '');
+      if (!/^\d+$/.test(id)) throw new Error('x_upload_no_id');
+      for (let i = 0, off = 0; off < total; i++, off += chunk) {
+        const fd = new FormData();
+        fd.append('command', 'APPEND'); fd.append('media_id', id); fd.append('segment_index', String(i));
+        fd.append('media', new Blob([bytes.subarray(off, Math.min(total, off + chunk))], { type: 'application/octet-stream' }), 'chunk.bin');
+        const r = await f(UP, { method: 'POST', headers: { authorization: oauthHeader('POST', UP, creds), 'user-agent': 'dovi/1.0' }, body: fd });
+        if (!r.ok) { const e = new Error('x append ' + r.status); e.status = r.status; throw e; }
+      }
+      let info = (await form({ command: 'FINALIZE', media_id: id })).processing_info;
+      for (let n = 0; info && n < tries; n++) {
+        if (info.state === 'succeeded') break;
+        if (info.state === 'failed') throw new Error('x_video_failed:' + String(info.error && info.error.message || '').slice(0, 80));
+        await new Promise((r) => setTimeout(r, Math.max(pollMs, Number(info.check_after_secs || 0) * (pollMs > 100 ? 1000 : 0))));
+        const q = { command: 'STATUS', media_id: id };
+        const r = await f(UP + '?' + new URLSearchParams(q).toString(), { headers: { authorization: oauthHeader('GET', UP, creds, q), 'user-agent': 'dovi/1.0' } });
+        let j = null; try { j = await r.json(); } catch { j = null; }
+        if (!r.ok) { const e = new Error('x status ' + r.status); e.status = r.status; throw e; }
+        info = j && j.processing_info;
+      }
+      if (info && info.state !== 'succeeded') throw new Error('x_video_timeout');
+      return id;
+    },
+    /* a top level post, optionally with an uploaded video */
+    async post(text, { mediaId = null } = {}) {
+      await assertAccount();
+      const body = { text: String(text).slice(0, 280) };
+      if (mediaId) body.media = { media_ids: [String(mediaId)] };
+      const j = await call('POST', '/2/tweets', body);
+      return { id: j && j.data && j.data.id };
+    },
     async reply(tweetId, text, exclude = []) {
       await assertAccount();
       const reply = { in_reply_to_tweet_id: String(tweetId) };

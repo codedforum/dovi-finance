@@ -181,3 +181,51 @@ test('a transient error pauses sending instead of retrying every cycle, and a wr
   await flushOutbox(ctx);
   assert.equal(ctx.db.prepare("SELECT status FROM x_outbox WHERE reply_to = '1'").get().status, 'failed', 'replies older than six hours are dropped');
 });
+
+test('video upload runs INIT, chunked APPEND, FINALIZE and STATUS, then a top level post carries the media id', async () => {
+  const env = { X_POST_CONSUMER_KEY: 'ck', X_POST_CONSUMER_SECRET: 'cs', X_POST_ACCESS_TOKEN: 'at', X_POST_ACCESS_SECRET: 'as', DOVI_X_HANDLE: 'DoviFinance' };
+  const calls = [];
+  const f = async (url, init = {}) => {
+    const u = String(url); const body = init.body;
+    calls.push({ url: u, method: init.method || 'GET', auth: init.headers && init.headers.authorization, body: typeof body === 'string' ? body : (body ? '[form]' : null), appended: body && typeof body !== 'string' && body.get ? Number(body.get('segment_index')) : null });
+    const ok = (j) => ({ ok: true, status: 200, json: async () => j });
+    if (u.endsWith('/2/users/me')) return ok({ data: { username: 'DoviFinance' } });
+    if (u.includes('upload.twitter.com')) {
+      if (init.method === 'POST' && typeof body === 'string' && body.includes('command=INIT')) return ok({ media_id_string: '12345' });
+      if (init.method === 'POST' && typeof body !== 'string') return { ok: true, status: 204, json: async () => ({}) };
+      if (init.method === 'POST' && body.includes('command=FINALIZE')) return ok({ processing_info: { state: 'pending', check_after_secs: 0 } });
+      if (u.includes('command=STATUS')) return ok({ processing_info: { state: 'succeeded' } });
+    }
+    if (u.endsWith('/2/tweets')) return ok({ data: { id: '777' } });
+    throw new Error('unexpected ' + u);
+  };
+  const { makeXPoster } = require('../server/xposter');
+  const x = makeXPoster(env, f);
+  const id = await x.uploadVideo(Buffer.alloc(10), { chunk: 4, pollMs: 1 });
+  assert.equal(id, '12345');
+  const seq = calls.filter((c) => c.url.includes('upload.twitter.com')).map((c) => (c.appended != null ? 'APPEND' + c.appended : (c.body || '').match(/command=(\w+)/)?.[1] || (c.url.match(/command=(\w+)/) || [])[1]));
+  assert.deepEqual(seq, ['INIT', 'APPEND0', 'APPEND1', 'APPEND2', 'FINALIZE', 'STATUS']);
+  assert.ok(calls.filter((c) => c.url.includes('upload.twitter.com')).every((c) => /^OAuth /.test(c.auth)));
+  const p = await x.post('hello', { mediaId: id });
+  assert.equal(p.id, '777');
+  const tweet = calls.filter((c) => c.url.endsWith('/2/tweets')).pop();
+  assert.deepEqual(JSON.parse(tweet.body), { text: 'hello', media: { media_ids: ['12345'] } });
+  await assert.rejects(x.uploadVideo(Buffer.alloc(0)), /bad_video_size/);
+});
+
+test('video upload stops on a processing failure and never posts under the wrong account', async () => {
+  const env = { X_POST_CONSUMER_KEY: 'ck', X_POST_CONSUMER_SECRET: 'cs', X_POST_ACCESS_TOKEN: 'at', X_POST_ACCESS_SECRET: 'as', DOVI_X_HANDLE: 'DoviFinance' };
+  const { makeXPoster } = require('../server/xposter');
+  const wrong = makeXPoster(env, async (u) => ({ ok: true, status: 200, json: async () => ({ data: { username: 'someoneelse' } }) }));
+  await assert.rejects(wrong.post('x'), /x_wrong_account/);
+  await assert.rejects(wrong.uploadVideo(Buffer.alloc(5)), /x_wrong_account/);
+  const bad = makeXPoster(env, async (u, init = {}) => {
+    const ok = (j) => ({ ok: true, status: 200, json: async () => j }); const b = init.body;
+    if (String(u).endsWith('/2/users/me')) return ok({ data: { username: 'DoviFinance' } });
+    if (typeof b === 'string' && b.includes('command=INIT')) return ok({ media_id_string: '9' });
+    if (typeof b !== 'string' && b) return { ok: true, status: 204, json: async () => ({}) };
+    if (typeof b === 'string' && b.includes('command=FINALIZE')) return ok({ processing_info: { state: 'in_progress', check_after_secs: 0 } });
+    return ok({ processing_info: { state: 'failed', error: { message: 'bad codec' } } });
+  });
+  await assert.rejects(bad.uploadVideo(Buffer.alloc(5), { pollMs: 1 }), /x_video_failed:bad codec/);
+});
