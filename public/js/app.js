@@ -2,6 +2,7 @@ import { api } from './api.js?v=dev';
 import * as wallet from './wallet.js?v=dev';
 import { signInSheet } from './signin.js?v=dev';
 import { renderHome } from './home.js?v=dev';
+import { openTokenClaim } from './tokens.js?v=dev';
 import { renderSend } from './send.js?v=dev';
 import { renderActivity, openDetail } from './activity.js?v=dev';
 import { renderAgent } from './agent.js?v=dev';
@@ -41,6 +42,7 @@ function show() {
 }
 
 let pendingClaim = null;
+let pendingTokenClaim = null;
 document.addEventListener('dovi:open-claim', (ev) => { openDetail(String(ev.detail)); });
 
 async function gate() {
@@ -55,6 +57,8 @@ async function gate() {
   }
   const cl = params.get('claim');
   if (cl && /^0x[0-9a-f]{64}$/i.test(cl)) { pendingClaim = cl; params.delete('claim'); history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params.toString() : '') + location.hash); }
+  const tcl = params.get('tclaim');
+  if (tcl && /^0x[0-9a-f]{64}$/i.test(tcl)) { pendingTokenClaim = tcl; params.delete('tclaim'); history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params.toString() : '') + location.hash); }
   const le = params.get('login_error');
   if (le) { toast({ title: 'Sign in did not finish', body: le === 'identity_taken' ? 'That X account is already linked to another DOVI account.' : le === 'x_not_configured' ? 'Sign in with X is not switched on yet.' : le === 'invite_required' ? 'DOVI is invite only right now. Enter an invite code and try again.' : 'Please try again.', tone: 'bad', icon: '!' }); history.replaceState(null, '', location.pathname + location.hash); }
   if (params.get('linked') === 'x') { toast({ title: 'X linked', body: 'People can now pay your @handle.', ms: 4000 }); history.replaceState(null, '', location.pathname + location.hash); }
@@ -92,11 +96,13 @@ async function boot() {
     el.querySelector('#fzu').addEventListener('click', async () => { try { await api('/api/account/unfreeze', { method: 'POST', body: {} }); frozenBanner(false); document.dispatchEvent(new CustomEvent('dovi:freeze', { detail: false })); toast({ title: 'Account unfrozen', ms: 3000 }); } catch (e) { toast({ title: 'Could not unfreeze', body: errorText(e), tone: 'bad', icon: '!' }); } });
   };
   frozenBanner(!!me.user.frozen);
+  if (me.user.held) { const hb = document.createElement('div'); hb.className = 'freezebar'; hb.setAttribute('role', 'status'); hb.innerHTML = '<span>Your account is on hold, so sending is paused. Contact support from the Help page.</span>'; const tb0 = document.querySelector('.topbar'); if (tb0) tb0.insertAdjacentElement('afterend', hb); }
   document.addEventListener('dovi:freeze', (ev) => frozenBanner(!!ev.detail));
   const meBtn = $('#me'); meBtn.hidden = false; meBtn.addEventListener('click', () => openAccountSheet(session, { go }));
   loadAccount().then(setTopAvatar).catch(() => { meBtn.textContent = '•'; });
   api('/api/public/cdp-config').then((c) => { const n = $('#net'); if (c && c.testnet && n) { n.lastChild.textContent = 'Test network, no real money'; n.classList.add('test'); } }).catch(() => {});
   show();
+  if (pendingTokenClaim) { const tc = pendingTokenClaim; pendingTokenClaim = null; setTimeout(() => openTokenClaim(tc, session), 500); }
   if (pendingClaim) { const pc = pendingClaim; pendingClaim = null; setTimeout(() => openDetail(pc), 400); }
 }
 

@@ -1,5 +1,6 @@
 'use strict';
 const abi = require('./abi/DoviClaim.json');
+const abi4 = require('./abi/DoviClaimV4.json');
 
 const ERC20_ABI = [
   { type: 'function', name: 'approve', stateMutability: 'nonpayable', inputs: [{ name: 'spender', type: 'address' }, { name: 'amount', type: 'uint256' }], outputs: [{ type: 'bool' }] },
@@ -22,6 +23,15 @@ function makeChainClient(cfg, client = null) {
       const [feeBps, minFee, minAmount, perClaimCap] = await Promise.all([rd('feeBps'), rd('minFee'), rd('minAmount'), rd('perClaimCap')]);
       return { feeBps: BigInt(feeBps), minFee: BigInt(minFee), minAmount: BigInt(minAmount), perClaimCap: BigInt(perClaimCap) };
     },
+    async readTokenClaim(id) {
+      const r = await pc.readContract({ address, abi: abi4, functionName: 'tokenClaims', args: [id] });
+      return { sender: r[0], token: r[1], amount: BigInt(r[2]), expiry: Number(r[3]), status: Number(r[4]), recipientHash: r[5] };
+    },
+    async readTokenConfig(token) {
+      const r = await pc.readContract({ address, abi: abi4, functionName: 'tokens', args: [token] });
+      return { enabled: !!r[0], minAmount: BigInt(r[1]), perClaimCap: BigInt(r[2]), globalCap: BigInt(r[3]), locked: BigInt(r[4]) };
+    },
+    async tokenBalance(token, owner) { return BigInt(await pc.readContract({ address: token, abi: ERC20_ABI, functionName: 'balanceOf', args: [owner] })); },
     async readLock(id) { try { return Number(await pc.readContract({ address, abi, functionName: 'reclaimAfter', args: [id] })); } catch { return 0; } },
     async usdcBalance(owner) { return pc.readContract({ address: cfg.base.usdc, abi: ERC20_ABI, functionName: 'balanceOf', args: [owner] }); },
     async readAutoPay(payer) { const r = await pc.readContract({ address, abi, functionName: 'autoPay', args: [payer] }); return { perPayment: BigInt(r[0]), perDay: BigInt(r[1]) }; },

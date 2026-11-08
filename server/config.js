@@ -10,6 +10,18 @@ function int(env, name, def) {
   return BigInt(v);
 }
 
+/* Extra tokens the claim contract can escrow. Only switched on for the test network. Amounts are in the token's own units. */
+function extraTokens(env, testnet) {
+  const out = [];
+  const addr = String(env.DOVI_TOKEN_VIBES || '').trim();
+  if (testnet && /^0x[0-9a-fA-F]{40}$/.test(addr)) {
+    const dec = Number(env.DOVI_TOKEN_VIBES_DECIMALS || 18);
+    const unit = 10n ** BigInt(dec);
+    out.push({ symbol: 'VIBES', name: 'Vibes', address: addr, decimals: dec, minUnits: BigInt(env.DOVI_TOKEN_VIBES_MIN || 1) * unit, perClaimUnits: BigInt(env.DOVI_TOKEN_VIBES_CAP || 1000) * unit, test: true });
+  }
+  return out;
+}
+
 function loadConfig(env = process.env) {
   const root = path.join(__dirname, '..');
   const cfg = {
@@ -46,6 +58,7 @@ function loadConfig(env = process.env) {
       globalCapMicro: int(env, 'DOVI_CAP_GLOBAL_MICRO', 500000000),
       expirySeconds: Number(int(env, 'DOVI_CLAIM_EXPIRY_SECONDS', 604800)),
     },
+    tokens: extraTokens(env, env.DOVI_NETWORK === 'sepolia'),
     attester: { mode: env.DOVI_ATTESTER_MODE || 'local', keyEnv: 'DOVI_ATTESTER_KEY' },
     admins: String(env.DOVI_ADMINS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
     payBaseUrl: (env.DOVI_PAY_URL || env.DOVI_URL || 'http://localhost:3225').replace(/\/+$/, ''),

@@ -1,5 +1,6 @@
 import { openAddMoney } from './addmoney.js?v=dev';
 import { nairaOptions, openNairaSell } from './naira.js?v=dev';
+import { mountTokens } from './tokens.js?v=dev';
 import { api } from './api.js?v=dev';
 import * as wallet from './wallet.js?v=dev';
 import { esc, usd, timeAgo, safeHref } from './format.js?v=dev';
@@ -17,6 +18,7 @@ export async function renderHome(root, session, { go }) {
     '<form class="agent-card" id="ag"><span class="ag-ic" aria-hidden="true">◎</span><span class="kick">DOVI agent</span><h1>Money should understand you.</h1><p>Send, request or check in plain English. DOVI shows a preview and waits for your approval.</p><div class="ag-in"><label class="sr" for="agq">Ask DOVI</label><input id="agq" class="ag-field" maxlength="200" autocomplete="off" placeholder="Try &quot;send $20 to @ada&quot;"><button type="submit" aria-label="Ask">↑</button></div></form>',
     '</section>',
     '<div id="inc"></div>',
+    '<div id="tok"></div>',
     '<h2 class="sec">Everything your dollars can do</h2>',
     '<div class="tiles">',
     '<button class="tile t-mint" data-a="send" type="button"><span class="ti2" aria-hidden="true">↗</span><b>Send to a handle</b><small>X handle or email. They claim with one login.</small></button>',
@@ -63,6 +65,7 @@ export async function renderHome(root, session, { go }) {
   }).catch(() => { const rc = root.querySelector('#rc'); if (rc && !rc.dataset.ok) rc.innerHTML = ''; });
   }
   loadRecent();
+  mountTokens(root, session);
   const stopLive = () => {
     if (notifHandler) document.removeEventListener('dovi:notification', notifHandler);
     if (visHandler) document.removeEventListener('visibilitychange', visHandler);

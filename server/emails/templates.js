@@ -71,6 +71,14 @@ const T = {
       text: fromName + ' sent you ' + amt + ' on DOVI.\n\nClaim it by signing in with this email address. There is no wallet to install and no seed phrase.\nIt expires ' + exp + '. After that the sender can take it back.\n\n' + link + '\n\n' + SAFETY + '\n',
     };
   },
+  tokenInvite({ fromName, amountText, link, expiry, now = Date.now() }) {
+    const exp = when(expiry, now);
+    return {
+      subject: 'Someone sent you ' + amountText + ' on DOVI',
+      html: layout({ preheader: 'Open it and claim it with one login.', title: esc(fromName) + ' sent you ' + esc(amountText), bodyHtml: p('Claim it by signing in with this email address. There is no wallet to install and no seed phrase.') + p('This payment expires ' + esc(exp) + '. After that the sender can take it back.'), cta: 'Claim ' + esc(amountText), ctaHref: link, small: 'If the button does not work, copy this link into your browser:<br>' + esc(link) }),
+      text: fromName + ' sent you ' + amountText + ' on DOVI.\n\nClaim it by signing in with this email address. There is no wallet to install and no seed phrase.\nIt expires ' + exp + '. After that the sender can take it back.\n\n' + link + '\n\n' + SAFETY + '\n',
+    };
+  },
   claimReminder({ fromName, amountMicro, link, expiry, now = Date.now() }) {
     const amt = formatUsd(amountMicro); const exp = when(expiry, now);
     return {
@@ -112,7 +120,7 @@ const T = {
   },
 };
 
-const OPTIONAL_KINDS = new Set(['claimInvite', 'claimReminder', 'claimCompleted', 'claimReturned', 'paymentReceived', 'waitlistNote']);
+const OPTIONAL_KINDS = new Set(['claimInvite', 'tokenInvite', 'claimReminder', 'claimCompleted', 'claimReturned', 'paymentReceived', 'waitlistNote']);
 const WAITLIST_KINDS = new Set(['waitlistNote']);
 
 function footerOf({ unsubUrl, business, reason = 'a payment on DOVI involves this address' }) {
