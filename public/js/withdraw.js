@@ -1,6 +1,7 @@
 import { api } from './api.js?v=dev';
 import { esc, usd, fmtDateTime, validAmount } from './format.js?v=dev';
 import { busy, copy, errorText, toast, sheet } from './ui.js?v=dev';
+import { nairaOptions, openNairaSell } from './naira.js?v=dev';
 import { backBar, linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=dev';
 
 const short = (a) => a.slice(0, 6) + '…' + a.slice(-4);
@@ -19,11 +20,12 @@ async function pollPrivate(id, step) {
 export async function renderWithdraw(root, session, { go }) {
   root.innerHTML = backBar('Withdraw', 'Move your USDC to a Base wallet you control.', 'withdraw') + '<div class="skeleton" style="height:260px"></div>';
   const opts = await api('/api/withdraw/options').catch(() => null);
+  const nopt = await nairaOptions();
   if (!opts) { root.innerHTML = backBar('Withdraw') + '<p class="err">Withdrawals are not available right now.</p>'; return; }
   let route = 'public';
   root.innerHTML = backBar('Withdraw', 'Move your USDC to a Base wallet you control.', 'withdraw') +
     '<div class="hero-card wd-bal"><div class="lbl"><span>Available</span></div><div class="bal" id="wb"><span class="skeleton" style="display:inline-block;width:140px;height:44px"></span></div></div>' +
-    '<div class="card" id="wsw"><b>Swap to naira or other fiat</b> <span class="status draft">Coming soon</span><p class="note" style="margin:6px 0 0">Cash out to your bank, peer to peer or through a licensed partner. Availability depends on your country.</p></div>' +
+    (nopt ? '<div class="card" id="wsw"><b>Cash out to naira</b>' + (nopt.simulated ? ' <span class="status draft">Test</span>' : '') + '<p class="note" style="margin:6px 0 10px">Send USDC from your DOVI account and receive naira in your own Nigerian bank account.</p><button class="btn block mint" id="wng" type="button">Cash out to naira</button></div>' : '<div class="card" id="wsw"><b>Swap to naira or other fiat</b> <span class="status draft">Coming soon</span><p class="note" style="margin:6px 0 0">Cash out to your bank, peer to peer or through a licensed partner. Availability depends on your country.</p></div>') +
     '<form class="card" id="wf" novalidate><label class="field" for="wa" style="margin-top:0">Wallet address on Base</label><input class="input mono" id="wa" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="0x…">' +
     '<label class="field" for="wm">Amount</label><div class="amount-wrap"><span class="cur" aria-hidden="true">$</span><input class="input" id="wm" inputmode="decimal" placeholder="0.00" autocomplete="off"></div><button class="linkbtn" id="wx" type="button">Withdraw everything</button>' +
     '<fieldset class="routes" id="wr"><legend class="field">Route</legend>' +
@@ -32,6 +34,8 @@ export async function renderWithdraw(root, session, { go }) {
     '<label class="route off"><input type="radio" name="rt" value="fiat" disabled><span><b>To naira or other cash</b><small>' + esc(opts.fiat.reason) + '</small></span></label></fieldset>' +
     '<p class="err" id="wmsg" role="alert" hidden></p><button class="btn block mint lg" id="wgo" type="submit">Review withdrawal</button></form>' +
     '<h2 class="sec">Recent withdrawals</h2><div class="list" id="wh"><div class="skeleton" style="height:56px"></div></div>';
+  const wng = root.querySelector('#wng');
+  if (wng) wng.addEventListener('click', () => openNairaSell(session, nopt, { onDone: () => { loadHist(); api('/api/wallet/balance?address=' + encodeURIComponent(session.address)).then((b) => { session.balanceMicro = b.micro; root.querySelector('#wb').textContent = usd(b.micro); }).catch(() => {}); } }));
   const bal = root.querySelector('#wb'); const f = root.querySelector('#wf'); const msg = root.querySelector('#wmsg');
   api('/api/wallet/balance?address=' + encodeURIComponent(session.address)).then((b) => { session.balanceMicro = b.micro; bal.textContent = usd(b.micro); }).catch(() => { bal.textContent = 'Unavailable'; });
   f.querySelector('#wx').addEventListener('click', () => { if (session.balanceMicro) f.querySelector('#wm').value = (Number(session.balanceMicro) / 1e6).toFixed(6).replace(/0+$/, '').replace(/\.$/, ''); });

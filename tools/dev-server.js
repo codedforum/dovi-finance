@@ -34,6 +34,14 @@ ctx.fetch = async (url) => { const h = String(url).split('/').pop().toLowerCase(
 ctx.chain.usdcBalance = async () => 7000000n;
 ctx.executor = { async createClaimFor({ payer, id, recipientHash, amountMicro, expiry }) { ctx.chain.onchainCreate(id, { sender: payer, amount: BigInt(amountMicro), fee: feeFor(BigInt(amountMicro), ctx.cfg.claim), expiry, recipientHash }); return { txHash: '0x' + crypto.randomBytes(32).toString('hex') }; } };
 ctx.chain.readAutoPay = async (payer) => ctx.chain.autoPays.get(String(payer).toLowerCase()) || { perPayment: 0n, perDay: 0n };
+if (process.env.DOVI_DEV_NAIRA === '1') {
+  ctx.env = { ...(ctx.env || {}), DOVI_NAIRA: '1' }; ctx.cfg.base.testnet = true;
+  ctx.executor.address = async () => '0x00000000000000000000000000000000000e0ec1';
+  ctx.executor.sendUsdc = async () => ({ txHash: '0x' + crypto.randomBytes(32).toString('hex') });
+  const plainFetch = ctx.fetch;
+  ctx.fetch = async (url, o) => (String(url).includes('er-api') ? { ok: true, status: 200, json: async () => ({ rates: { NGN: 1500 }, time_last_update_unix: Math.floor(Date.now() / 1000) }) } : plainFetch(url, o));
+  setInterval(() => require('../server/naira').tick(ctx).catch(() => {}), 5000).unref();
+}
 const { handler } = createApp(ctx);
 
 async function readBody(req) { const c = []; for await (const x of req) c.push(x); return c.length ? JSON.parse(Buffer.concat(c).toString()) : {}; }

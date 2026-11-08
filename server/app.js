@@ -19,6 +19,7 @@ const send = require('./send');
 const requests = require('./requests');
 const batch = require('./batch');
 const withdraw = require('./withdraw');
+const naira = require('./naira');
 const xpay = require('./xpay');
 const agentkeys = require('./agentkeys');
 const legal = require('./legal');
@@ -442,6 +443,13 @@ function createApp(ctx) {
   authed('POST', '/api/withdraw/:id/confirm', async ({ user, params, body }) => withdraw.confirm(ctx, { userId: user.id, id: params.id, txHash: body.txHash }), { rl: ['money', 90] });
   authed('GET', '/api/withdraw/:id', async ({ user, params }) => withdraw.get(ctx, { userId: user.id, id: params.id }), { rl: ['money', 90] });
   authed('GET', '/api/withdraw', async ({ user }) => ({ withdrawals: withdraw.list(ctx, user.id) }));
+  authed('GET', '/api/naira/options', async () => naira.options(ctx), { rl: ['bal', 120] });
+  authed('POST', '/api/naira/buy', async ({ user, body }) => assertActive(user) || naira.buyStart(ctx, { userId: user.id, amountNgn: body.amountNgn }), { rl: ['money', 20] });
+  authed('POST', '/api/naira/buy/:id/test-paid', async ({ user, params }) => naira.buyTestPaid(ctx, { userId: user.id, id: params.id }), { rl: ['money', 20] });
+  authed('POST', '/api/naira/sell/prepare', async ({ user, body }) => assertActive(user) || naira.sellPrepare(ctx, { userId: user.id, amountMicro: parseUsd(body.amount), bank: body.bank || {} }), { rl: ['money', 20] });
+  authed('POST', '/api/naira/sell/:id/confirm', async ({ user, params, body }) => naira.sellConfirm(ctx, { userId: user.id, id: params.id, txHash: body.txHash }), { rl: ['money', 90] });
+  authed('GET', '/api/naira/orders/:id', async ({ user, params }) => naira.get(ctx, { userId: user.id, id: params.id }), { rl: ['money', 120] });
+  authed('GET', '/api/naira/orders', async ({ user }) => ({ orders: naira.list(ctx, user.id) }));
   authed('GET', '/api/autopay', async ({ user }) => xpay.getSettings(ctx, user.id));
   authed('POST', '/api/autopay/prepare', async ({ user, body }) => xpay.prepareEnable(ctx, { userId: user.id, perPaymentMicro: parseUsd(body.perPayment), perDayMicro: parseUsd(body.perDay) }), { rl: ['money', 40] });
   authed('POST', '/api/autopay/confirm', async ({ user, body }) => xpay.confirmEnable(ctx, { userId: user.id, perPaymentMicro: parseUsd(body.perPayment), perDayMicro: parseUsd(body.perDay) }), { rl: ['money', 90] });
@@ -593,7 +601,7 @@ function createApp(ctx) {
     res.setHeader('x-request-id', rid);
     if (ctx.reqlog) res.on('finish', () => ctx.reqlog({ ts: new Date(t0).toISOString(), rid, m: req.method, p: require('./reqlog').redact(pathname), s: res.statusCode, ms: Date.now() - t0, u: req.__uid || null }));
     const fail = (e) => {
-      const known = e instanceof HttpError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof xpay.XPayError || e instanceof agentkeys.AgentKeyError || e instanceof datareq.DataRequestError || e instanceof waitlist.WaitlistError || e instanceof paylinks.PaylinkError || e instanceof receipts.ReceiptError || e instanceof giveaway.GiveawayError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
+      const known = e instanceof HttpError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof naira.NairaError || e instanceof xpay.XPayError || e instanceof agentkeys.AgentKeyError || e instanceof datareq.DataRequestError || e instanceof waitlist.WaitlistError || e instanceof paylinks.PaylinkError || e instanceof receipts.ReceiptError || e instanceof giveaway.GiveawayError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
       const status = e instanceof ChainNotLive ? 503 : (e.status || (known ? 400 : 500));
       if (!known) console.error('[dovi] unhandled', e && e.stack || e);
       const code = e instanceof ChainNotLive ? 'chain_not_live' : (e.code || 'server_error');

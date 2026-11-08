@@ -1,6 +1,7 @@
 import { api } from './api.js?v=dev';
 import { esc, usd, validAmount } from './format.js?v=dev';
 import { sheet, busy, errorText, toast } from './ui.js?v=dev';
+import { nairaOptions, openNairaBuy } from './naira.js?v=dev';
 
 const PRESETS = ['10', '25', '50'];
 const SUPPORT = { coinbase: 'https://help.coinbase.com/', transak: 'https://support.transak.com/', faucet: 'https://faucet.circle.com/' };
@@ -18,6 +19,7 @@ export async function openAddMoney(session, { needMicro = null, onDone = null } 
   let ids = [];
   if (!testnet) { const p = await api('/api/onramp/providers').catch(() => ({ providers: [] })); ids = (p.providers || []).map((x) => (typeof x === 'string' ? x : x.id)); }
   const provider = testnet ? 'faucet' : (region() === 'NG' && ids.includes('transak') ? 'transak' : 'coinbase');
+  const nopt = await nairaOptions();
   const before = await balanceOf(session).catch(() => 0n);
   const missing = needMicro != null && BigInt(needMicro) > before ? BigInt(needMicro) - before : null;
   const first = missing ? roundUpCents(missing) : null;
@@ -33,8 +35,10 @@ export async function openAddMoney(session, { needMicro = null, onDone = null } 
       ? 'This is a test network, so this gives test USDC and no real money moves. The faucet adds 10 test USDC at a time.'
       : (provider === 'transak' ? 'Pay in naira with a Nigerian bank or card through Transak. Availability and limits depend on your country.' : 'Pay by card or Apple Pay through Coinbase. Availability and limits depend on your country.');
     const summary = testnet ? 'You get 10 test USDC from the faucet.' : 'You pay about $' + esc(amount) + ' and get about ' + esc(amount) + ' USDC. ' + esc(provName) + ' shows the exact fee before you pay.';
-    s.set('<div class="rv am"><h2>' + esc(title) + '</h2><p class="hint">' + esc(lead) + '</p>' + (missing ? '<div class="am-need"><span>Your balance</span><b>' + esc(usd(before.toString())) + '</b><span>You need</span><b>' + esc(usd(String(BigInt(needMicro)))) + '</b></div>' : '') + (testnet ? '' : '<div class="am-chips" id="ac">' + chips() + '</div><div class="amount-wrap"><span class="cur" aria-hidden="true">$</span><input class="input" id="aa" inputmode="decimal" autocomplete="off" value="' + esc(amount) + '" aria-label="Amount in USD"></div>') + '<p class="note" id="as">' + summary + '</p><div id="am-err" class="err" role="alert" hidden></div><button class="btn block mint" id="ago" type="button" style="margin-top:12px">' + (missing ? 'Add $' + esc(first) + (onDone ? ' and continue' : '') : (testnet ? 'Get 10 test USDC' : 'Continue to ' + esc(provName))) + '</button><button class="btn block ghost" id="acl" type="button" style="margin-top:8px">Cancel</button></div>');
+    s.set('<div class="rv am"><h2>' + esc(title) + '</h2><p class="hint">' + esc(lead) + '</p>' + (missing ? '<div class="am-need"><span>Your balance</span><b>' + esc(usd(before.toString())) + '</b><span>You need</span><b>' + esc(usd(String(BigInt(needMicro)))) + '</b></div>' : '') + (testnet ? '' : '<div class="am-chips" id="ac">' + chips() + '</div><div class="amount-wrap"><span class="cur" aria-hidden="true">$</span><input class="input" id="aa" inputmode="decimal" autocomplete="off" value="' + esc(amount) + '" aria-label="Amount in USD"></div>') + '<p class="note" id="as">' + summary + '</p><div id="am-err" class="err" role="alert" hidden></div><button class="btn block mint" id="ago" type="button" style="margin-top:12px">' + (missing ? 'Add $' + esc(first) + (onDone ? ' and continue' : '') : (testnet ? 'Get 10 test USDC' : 'Continue to ' + esc(provName))) + '</button>' + (nopt ? '<button class="btn block" id="ang" type="button" style="margin-top:8px">Pay with naira' + (nopt.simulated ? ' (test)' : '') + '</button>' : '') + '<button class="btn block ghost" id="acl" type="button" style="margin-top:8px">Cancel</button></div>');
     s.el.querySelector('#acl').addEventListener('click', s.close);
+    const ng = s.el.querySelector('#ang');
+    if (ng) ng.addEventListener('click', () => { s.close(); openNairaBuy(session, nopt, { onDone }); });
     const aa = s.el.querySelector('#aa');
     if (aa) {
       const sync = () => { amount = aa.value.trim(); s.el.querySelectorAll('.pc').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === amount))); const as = s.el.querySelector('#as'); if (as && validAmount(amount)) as.textContent = 'You pay about $' + amount + ' and get about ' + amount + ' USDC. ' + provName + ' shows the exact fee before you pay.'; };

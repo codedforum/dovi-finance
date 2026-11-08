@@ -29,6 +29,7 @@ function buildCtx(env = process.env) {
     attester: null,
     near: require('./nearintents').makeNearIntents(env),
     circleFaucet: require('../lib/circle-faucet').makeCircleFaucet(env),
+    kora: require('../lib/kora').makeKora(env),
     executor: null, mentions: null, xposter: null, postChecker: require('./autorelease').makePostChecker(env), reqlog: require('./reqlog').makeReqLog(env),
   };
   ctx.notify = makeNotifier(db, hub, ctx.now);
@@ -44,6 +45,7 @@ function buildCtx(env = process.env) {
   return ctx;
 }
 
+const env0 = (ctx) => ctx.env && ctx.env.DOVI_NAIRA;
 const once = (fn) => { let busy = false; return () => { if (busy) return; busy = true; Promise.resolve().then(fn).catch(() => {}).finally(() => { busy = false; }); }; };
 
 function start() {
@@ -58,6 +60,7 @@ function start() {
   if (ctx.chain) timers.push(setInterval(once(() => syncEvents(ctx, { startBlock: Number(ctx.env.DOVI_CLAIM_DEPLOY_BLOCK || 0) }).catch((e) => console.error('[dovi] index', e.message))), 60 * 1000));
   if (ctx.env.DOVI_AUTORELEASE !== '0') timers.push(setInterval(once(() => require('./autorelease').releaseDue(ctx).catch((e) => console.error('[dovi] auto release', e.message))), 60 * 1000));
   if (ctx.engagement && ctx.cfg.giveaway) timers.push(setInterval(once(() => require('./giveaway').drawDue(ctx).catch((e) => console.error('[dovi] giveaway draw', e.message))), 60 * 1000));
+  if (ctx.executor && env0(ctx) === '1') timers.push(setInterval(once(() => require('./naira').tick(ctx).catch((e) => console.error('[dovi] naira', e.message))), 20 * 1000));
   if (ctx.mentions && ctx.executor) timers.push(setInterval(once(() => require('./xpay').pollMentions(ctx).catch((e) => console.error('[dovi] x mentions', e.message))), Math.max(1, Number(ctx.env.DOVI_XPAY_POLL_MIN || 5)) * 60 * 1000));
   if (ctx.xposter) timers.push(setInterval(once(() => require('./xposter').flushOutbox(ctx).then(() => require('./xposter').flushDms(ctx)).catch((e) => console.error('[dovi] x outbox', e.message))), 20 * 1000));
   timers.forEach((t) => t.unref && t.unref());
