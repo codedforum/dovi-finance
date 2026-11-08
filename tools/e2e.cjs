@@ -1,6 +1,6 @@
 'use strict';
 // Browser walkthrough against the dev server (tools/dev-server.js). Run: DOVI_ENV=dev node tools/dev-server.js, then node tools/e2e.cjs
-const puppeteer = require(process.env.PUPPETEER || '~/sd-check/node_modules/puppeteer-core');
+const puppeteer = require(process.env.PUPPETEER || 'puppeteer-core');
 const fs = require('node:fs');
 const BASE = process.env.BASE || 'http://localhost:3399';
 const SHOTS = process.env.SHOTS || '/tmp/dovi-shots';

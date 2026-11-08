@@ -1,6 +1,6 @@
 'use strict';
 // Load-time measurement. node tools/perf.cjs [baseUrl]. Cold load then warm reload per page, on a throttled mobile profile and on desktop.
-const puppeteer = require(process.env.PUPPETEER || '~/sd-check/node_modules/puppeteer-core');
+const puppeteer = require(process.env.PUPPETEER || 'puppeteer-core');
 const BASE = (process.argv[2] || 'https://dovi.corvoedge.xyz').replace(/\/$/, '');
 const PAGES = ['/', '/app', '/help', '/c/zzzzzzzz'];
 const PROFILES = {

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Ships a git COMMIT (not the working tree) to the host, runs the gates first, reloads, smoke tests.
 # Usage: deploy/deploy.sh <ssh-command-prefix> <remote-dir> [commit]
-#   example: deploy/deploy.sh "$HOME/<ssh-helper>" /srv/dovi
+#   example: deploy/deploy.sh "<ssh-helper>" /srv/dovi
 # Needs: git, node 25, tar. Never copies .env or data/.
 set -euo pipefail
 SSH="$1"; REMOTE="$2"; COMMIT="${3:-HEAD}"

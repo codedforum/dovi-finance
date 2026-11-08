@@ -1,9 +1,9 @@
 'use strict';
 // Records a mobile walkthrough against the dev server (DOVI_ENV=dev node tools/dev-server.js). Output: OUT/seg-*.mp4
-const puppeteer = require(process.env.PUPPETEER || '~/sd-check/node_modules/puppeteer-core');
+const puppeteer = require(process.env.PUPPETEER || 'puppeteer-core');
 const fs = require('node:fs');
 const BASE = process.env.BASE || 'http://localhost:3399';
-const OUT = process.env.OUT || '~/dovi-demo';
+const OUT = process.env.OUT || './demo-out';
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const M = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
