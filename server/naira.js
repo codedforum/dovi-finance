@@ -102,7 +102,7 @@ function view(o) {
     ngnKobo: o.ngn_kobo, usdcMicro: o.usdc_micro, rateMilli: o.rate_milli, feeBps: o.fee_bps,
     pay: pay ? { bankName: pay.bankName, accountNumber: pay.accountNumber, accountName: pay.accountName, amountExpectedKobo: pay.amountExpectedKobo, expiresAt: pay.expiresAt, simulated: !!pay.simulated } : null,
     bank: bank ? { bankName: bank.bankName, last4: bank.accountNumber.slice(-4), accountName: bank.accountName } : null,
-    txHash: o.tx_hash || null, expiresAt: o.expires_at || null, createdAt: o.created_at, updatedAt: o.updated_at,
+    txHash: o.tx_hash || null, refundTx: o.refund_tx || null, expiresAt: o.expires_at || null, createdAt: o.created_at, updatedAt: o.updated_at,
   };
 }
 
@@ -244,7 +244,7 @@ async function sellConfirm(ctx, { userId, id, txHash }) {
   if (cur.rail === 'kora') {
     const b = JSON.parse(cur.bank_json);
     try { await ctx.kora.disburse({ reference: cur.provider_ref, amountKobo: BigInt(cur.ngn_kobo), bank: b.bankCode, account: b.accountNumber, name: b.accountName, email: (ctx.env && ctx.env.DOVI_NAIRA_EMAIL) || 'naira@dovi.finance' }); }
-    catch (e) { if (e && e.unknown) setStatus(ctx, id, 'processing', 'payout_unconfirmed'); else needsAttention(ctx, cur, 'payout_rejected'); }
+    catch (e) { if (e && e.unknown) setStatus(ctx, id, 'processing', 'payout_unconfirmed'); else await refundSell(ctx, cur, 'payout_rejected'); }
   }
   return view(load(ctx, id));
 }
@@ -257,6 +257,29 @@ function finishSell(ctx, o) {
   audit(ctx.db, { actor: 'system', action: 'naira.sell_completed', subject: o.id, data: {} });
 }
 
+/* a payout the partner could not make sends the USDC back to the user, once */
+async function refundSell(ctx, o, reason) {
+  const to = userAddress(ctx.db, o.user_id, 'base');
+  const won = ctx.db.prepare("UPDATE naira_orders SET status = 'refunding', detail = ?, updated_at = ? WHERE id = ? AND status IN ('processing','needs_attention')").run(reason, nowMs(ctx), o.id);
+  if (!Number(won.changes)) return;
+  try {
+    const t = await ctx.executor.sendUsdc({ to, amountMicro: o.usdc_micro });
+    setStatus(ctx, o.id, 'refunded', reason, { refund_tx: t.txHash });
+    ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(o.user_id, 'topup', t.txHash, 'Naira cash out returned', o.usdc_micro, 'done', nowMs(ctx));
+    if (ctx.notify) ctx.notify(o.user_id, { type: 'send_confirmed', title: 'Cash out returned ' + formatUsd(BigInt(o.usdc_micro)), privateTitle: 'Your cash out was returned', body: 'The naira payout could not be made, so your USDC is back in your DOVI account.', amountMicro: o.usdc_micro, action: { label: 'View', href: '/app#activity' } });
+    audit(ctx.db, { actor: 'system', action: 'naira.sell_refunded', subject: o.id, data: { reason, txHash: t.txHash } });
+  } catch (e) { needsAttention(ctx, o, e && e.broadcast ? 'refund_unconfirmed' : 'refund_failed'); }
+}
+
+/* returns the USDC of an order whose payout failed or was rejected and was left for a person */
+async function refundFailedPayout(ctx, { id }) {
+  const o = load(ctx, id);
+  if (!o || o.side !== 'sell') throw new NairaError('not_found', 'That order was not found.', 404);
+  if (o.status !== 'needs_attention' || !['payout_failed', 'payout_rejected'].includes(o.detail)) throw new NairaError('not_refundable', 'That order cannot be refunded this way.', 409);
+  await refundSell(ctx, o, o.detail);
+  return view(load(ctx, id));
+}
+
 async function refreshSell(ctx, o) {
   if (o.status !== 'processing') return;
   if (o.rail === 'sim') { if (nowMs(ctx) >= o.payout_at) finishSell(ctx, o); return; }
@@ -264,7 +287,7 @@ async function refreshSell(ctx, o) {
   try { p = await ctx.kora.getPayout(o.provider_ref); }
   catch (e) { if (!e.unknown && o.detail === 'payout_unconfirmed' && nowMs(ctx) - o.updated_at > 10 * 60 * 1000) needsAttention(ctx, o, 'payout_unknown'); return; }
   if (p.status === 'success') return finishSell(ctx, o);
-  if (p.status === 'failed') needsAttention(ctx, o, 'payout_failed');
+  if (p.status === 'failed') await refundSell(ctx, o, 'payout_failed');
 }
 
 async function refresh(ctx, o) {
@@ -290,4 +313,4 @@ async function tick(ctx) {
   for (const o of rows) { try { await refresh(ctx, o); } catch (e) { console.error('[dovi] naira tick', o.id, e.message); } }
 }
 
-module.exports = { NairaError, FEE_BPS, BANKS, options, resolveAccount, buyStart, buyTestPaid, sellPrepare, sellConfirm, get, list, tick, quoteFor, parseNgn, ngnText, rail };
+module.exports = { refundFailedPayout, NairaError, FEE_BPS, BANKS, options, resolveAccount, buyStart, buyTestPaid, sellPrepare, sellConfirm, get, list, tick, quoteFor, parseNgn, ngnText, rail };

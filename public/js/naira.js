@@ -12,7 +12,7 @@ export async function nairaOptions() {
   try { const o = await api('/api/naira/options'); return o && o.available ? o : null; } catch { return null; }
 }
 
-const DONE = ['completed', 'failed', 'expired', 'needs_attention'];
+const DONE = ['completed', 'failed', 'expired', 'needs_attention', 'refunded'];
 function poll(id, onTick, isClosed, ms = 4000) {
   let stop = false;
   (async () => {
@@ -176,6 +176,7 @@ export async function openNairaSell(session, opts, { onDone = null } = {}) {
         stopPoll = poll(p.orderId, (x) => {
           if (closed) return;
           if (x.status === 'completed') { stopPoll(); step('pay', 'done'); step('done', 'done'); finish(x); }
+          else if (x.status === 'refunded') { stopPoll(); s.set('<div class="rv"><h2>The payout could not be made</h2><p class="hint">' + esc(usd(x.usdcMicro)) + ' is back in your DOVI account. Nothing was lost.</p><button class="btn block" id="slc" type="button">Close</button></div>'); s.el.querySelector('#slc').addEventListener('click', s.close); if (onDone) onDone(); }
           else if (x.status === 'needs_attention') { stopPoll(); s.set('<div class="rv"><h2>We are checking your payout</h2>' + attention + '<p class="note mono">Reference ' + esc(x.id) + '</p><button class="btn block" id="slc" type="button">Close</button></div>'); s.el.querySelector('#slc').addEventListener('click', s.close); }
         }, () => closed, 3000);
         if (o && o.status === 'completed') finish(o);

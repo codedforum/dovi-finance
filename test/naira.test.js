@@ -217,13 +217,20 @@ test('sell through Kora: the payout is sent once with the bank code, tracked, an
   kora.payout = { status: 'success' };
   assert.equal((await naira.get(ctx, { userId: u.id, id: a.id })).status, 'completed');
   kora.failDisburse = new KoraError('rejected', 'no funds');
+  const sentBefore = ctx.sent.length;
   const b = await go();
-  assert.equal(b.status, 'needs_attention'); assert.equal(row(ctx, b.id).detail, 'payout_rejected');
+  assert.equal(b.status, 'refunded'); assert.equal(row(ctx, b.id).detail, 'payout_rejected');
+  assert.deepEqual(ctx.sent[sentBefore], { to: ADDR.alice, amountMicro: '5000000' }, 'a rejected payout returns the USDC to the user');
+  assert.equal(b.refundTx, row(ctx, b.id).refund_tx);
   kora.failDisburse = new KoraError('server', 'x', { unknown: true });
   const c = await go();
   assert.equal(c.status, 'processing'); assert.equal(row(ctx, c.id).detail, 'payout_unconfirmed');
   kora.payout = { status: 'failed' };
-  assert.equal((await naira.get(ctx, { userId: u.id, id: c.id })).status, 'needs_attention');
+  assert.equal((await naira.get(ctx, { userId: u.id, id: c.id })).status, 'refunded');
+  const refunds = ctx.sent.length;
+  await naira.get(ctx, { userId: u.id, id: c.id }); await naira.tick(ctx);
+  assert.equal(ctx.sent.length, refunds, 'a refund is never paid twice');
+  assert.ok(ctx.events.some((e) => /Cash out returned/.test(e.title || '')));
 });
 
 test('the background tick settles orders nobody is watching', async () => {
@@ -310,4 +317,20 @@ test('a node that fails while confirming a cash out is retried, not shown as a s
   ctx.chain.getTransfer = async () => { throw new Error('rpc down'); };
   await assert.rejects(naira.sellConfirm(ctx, { userId: u.id, id: r.orderId, txHash: TX }), { code: 'not_confirmed', status: 409 });
   assert.equal(row(ctx, r.orderId).status, 'prepared', 'nothing moves until the transfer is seen');
+});
+
+test('if the refund itself cannot be sent the order is flagged, and a flagged failed payout can be refunded once by a person', async () => {
+  const kora = fakeKora({ failDisburse: new KoraError('rejected', 'no funds') });
+  const { ctx, u } = world({ kora });
+  ctx.sendFail = new Error('treasury offline');
+  const r = await naira.sellPrepare(ctx, { userId: u.id, amountMicro: '5000000', bank: BANK });
+  ctx.chain.found = { txHash: '0x' + 'cd'.repeat(32) };
+  const c = await naira.sellConfirm(ctx, { userId: u.id, id: r.orderId });
+  assert.equal(c.status, 'needs_attention'); assert.equal(row(ctx, r.orderId).detail, 'refund_failed');
+  await assert.rejects(naira.refundFailedPayout(ctx, { id: r.orderId }), { code: 'not_refundable' }, 'a refund failure is not retried blindly');
+  row(ctx, r.orderId); ctx.db.prepare("UPDATE naira_orders SET detail = 'payout_failed' WHERE id = ?").run(r.orderId);
+  ctx.sendFail = null;
+  const done = await naira.refundFailedPayout(ctx, { id: r.orderId });
+  assert.equal(done.status, 'refunded'); assert.equal(ctx.sent.length, 1);
+  await assert.rejects(naira.refundFailedPayout(ctx, { id: r.orderId }), { code: 'not_refundable' });
 });
