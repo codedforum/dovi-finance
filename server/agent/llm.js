@@ -42,7 +42,7 @@ const SYSTEM = [
 
 const URL_RE = /https?:\/\/\S+|\bwww\.\S+/gi;
 function cleanReply(text) {
-  let t = String(text == null ? '' : text).replace(URL_RE, '').replace(/[*_`#>]/g, '').replace(/[—–]/g, ',').replace(/·/g, '.').replace(/\s+/g, ' ').trim();
+  let t = String(text == null ? '' : text).replace(URL_RE, '').replace(/[*_`#>]/g, '').replace(/[\u2014\u2013]/g, ',').replace(/\u00b7/g, '.').replace(/\s+/g, ' ').trim();
   if (t.length > 320) t = t.slice(0, 317).replace(/\s+\S*$/, '') + '...';
   return t;
 }
