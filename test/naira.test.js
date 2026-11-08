@@ -243,7 +243,7 @@ test('the Kora client sends the secret key, maps statuses, and treats outages as
   assert.equal(c.amountExpectedKobo, '505000'); assert.equal(c.account.accountNumber, '801');
   assert.equal(seen[0].init.headers.Authorization, 'Bearer sk_test_abcdefghij');
   assert.match(seen[0].url, /\/charges\/bank-transfer$/);
-  const sent = JSON.parse(seen[0].init.body); assert.equal(sent.amount, 5000); assert.equal(sent.auto_complete, true); assert.equal(sent.currency, 'NGN');
+  const sent = JSON.parse(seen[0].init.body); assert.equal(sent.amount, 5000); assert.equal(sent.auto_complete, true); assert.equal(sent.currency, 'NGN'); assert.equal(sent.account_name, 'DOVI', 'the payment account shows DOVI, not the Kora merchant name');
   const q = makeKora({ KORA_SECRET_KEY: 'sk_test_abcdefghij' }, reply(200, { status: true, data: { status: 'success', amount_paid: 5050 } }));
   assert.deepEqual(await q.getCharge('n_abc'), { status: 'success', amountPaidKobo: '505000' });
   const down = makeKora({ KORA_SECRET_KEY: 'sk_test_abcdefghij' }, reply(503, {}));
