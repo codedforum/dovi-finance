@@ -104,7 +104,7 @@ async function boot() {
   document.addEventListener('dovi:freeze', (ev) => frozenBanner(!!ev.detail));
   const meBtn = $('#me'); meBtn.hidden = false; meBtn.addEventListener('click', () => openAccountSheet(session, { go }));
   loadAccount().then(setTopAvatar).catch(() => { meBtn.textContent = '•'; });
-  api('/api/public/cdp-config').then((c) => { const n = $('#net'); if (c && c.testnet && n) { n.lastChild.textContent = 'Test network, no real money'; n.classList.add('test'); } }).catch(() => {});
+  api('/api/public/cdp-config').then((c) => { const n = $('#net'); if (c && c.testnet && n) { n.lastChild.textContent = 'Test network'; n.title = 'Test network, no real money'; n.setAttribute('aria-label', 'Test network, no real money'); n.classList.add('test'); } }).catch(() => {});
   show();
   if (pendingTokenClaim) { const tc = pendingTokenClaim; pendingTokenClaim = null; setTimeout(() => openTokenClaim(tc, session), 500); }
   if (pendingClaim) { const pc = pendingClaim; pendingClaim = null; setTimeout(() => openDetail(pc), 400); }

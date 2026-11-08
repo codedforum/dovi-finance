@@ -186,6 +186,7 @@
     @media(max-width:400px){
       h1.title{font-size:40px}
       .frame{width:230px;height:min(452px,52svh);min-height:420px}
+      .bal .amt{font-size:27px}
     }
     @media(prefers-reduced-motion:reduce){
       .aurora,.phone,.chip-float{animation:none}
@@ -283,7 +284,9 @@
   .mobile-bar{display:flex;position:fixed;left:12px;right:12px;bottom:12px;z-index:56;align-items:center;justify-content:space-between;gap:12px;background:rgba(7,19,15,.92);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);border:1px solid var(--line-2);border-radius:22px;padding:9px 9px 9px 18px;box-shadow:0 22px 55px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.09)}
   .mobile-bar .mb-brand{display:flex;align-items:center;gap:9px;color:var(--paper);font-weight:800;font-size:12px;letter-spacing:.14em}
   .mobile-bar .mb-brand svg{width:24px;height:24px;border-radius:7px}
-  .mobile-bar .btn{padding:12px 22px}
+  .mobile-bar .btn{padding:10px 20px}
+  .mobile-bar{padding:6px 6px 6px 14px;border-radius:18px;transform:translateY(140%);opacity:0;pointer-events:none;transition:transform .25s ease,opacity .25s ease}
+  body.past-hero .mobile-bar{transform:none;opacity:1;pointer-events:auto}
 }
 </style>
 <link rel="stylesheet" href="/depth.css?v=dev">
@@ -704,6 +707,7 @@
     <span class="mb-brand"><svg viewBox="0 0 128 128" aria-hidden="true"><rect width="128" height="128" rx="36" fill="#0c1c16"/><path d="M35 27h28c24 0 40 14 40 37s-16 37-40 37H35V27Zm27 55c13 0 20-6 20-18s-7-18-20-18h-6v36h6Z" fill="#24e47d"/></svg>DOVI</span>
     <a class="btn btn-mint" href="/app">Open DOVI</a>
   </div>
+<script>(function(){var t=function(){document.body.classList.toggle('past-hero',window.scrollY>window.innerHeight*0.85)};addEventListener('scroll',t,{passive:true});t()})()</script>
 <script type="module" src="/js/consent.js?v=dev"></script>
 </body>
 </html>
