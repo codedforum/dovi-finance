@@ -227,12 +227,12 @@ async function sellConfirm(ctx, { userId, id, txHash }) {
   const target = o.deposit_address.toLowerCase();
   if (txHash) {
     if (!/^0x[0-9a-fA-F]{64}$/.test(String(txHash))) throw new NairaError('bad_tx', 'That transaction id is not valid.');
-    const t = await ctx.chain.getTransfer(txHash);
+    const t = await ctx.chain.getTransfer(txHash).catch(() => null);
     if (!t || t.status !== 'success') throw new NairaError('not_confirmed', 'The transfer is not confirmed on Base yet.', 409);
     const hit = (t.transfers || []).find((x) => x.token.toLowerCase() === ctx.cfg.base.usdc.toLowerCase() && x.to.toLowerCase() === target && BigInt(x.value) === BigInt(o.usdc_micro) && x.from.toLowerCase() === String(from).toLowerCase());
     if (!hit) throw new NairaError('mismatch', 'That transaction does not match this order.', 409);
   } else {
-    const found = await ctx.chain.findTransfer({ from, to: o.deposit_address, value: BigInt(o.usdc_micro) });
+    const found = await ctx.chain.findTransfer({ from, to: o.deposit_address, value: BigInt(o.usdc_micro) }).catch(() => null);
     if (!found) throw new NairaError('not_confirmed', 'The transfer is not confirmed on Base yet.', 409);
     txHash = found.txHash;
   }

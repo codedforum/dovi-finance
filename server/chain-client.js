@@ -7,10 +7,10 @@ const ERC20_ABI = [
   { type: 'function', name: 'balanceOf', stateMutability: 'view', inputs: [{ name: 'a', type: 'address' }], outputs: [{ type: 'uint256' }] },
 ];
 
-function makeChainClient(cfg) {
+function makeChainClient(cfg, client = null) {
   const { createPublicClient, http, parseAbiItem } = require('viem');
   const { base, baseSepolia } = require('viem/chains');
-  const pc = createPublicClient({ chain: cfg.base.chainId === 84532 ? baseSepolia : base, transport: http(cfg.base.rpc) });
+  const pc = client || createPublicClient({ chain: cfg.base.chainId === 84532 ? baseSepolia : base, transport: http(cfg.base.rpc) });
   const address = cfg.claim.contract;
   return {
     async readClaim(id) {
@@ -46,12 +46,21 @@ function makeChainClient(cfg) {
       }
       return { status: r.status, transfers };
     },
-    async findTransfer({ from, to, value, lookback = 400n }) {
-      const { parseAbiItem } = require('viem');
+    /* the public nodes refuse log queries over about 200 blocks, so the search walks back in chunks, newest first */
+    async findTransfer({ from, to, value, lookback = 1200n, step = 190n }) {
       const head = await pc.getBlockNumber();
-      const logs = await pc.getLogs({ address: cfg.base.usdc, event: parseAbiItem('event Transfer(address indexed from,address indexed to,uint256 value)'), args: { from, to }, fromBlock: head > lookback ? head - lookback : 0n, toBlock: head });
-      const hit = logs.filter((l) => l.args.value === BigInt(value)).pop();
-      return hit ? { txHash: hit.transactionHash } : null;
+      const floor = head > lookback ? head - lookback : 0n;
+      const event = parseAbiItem('event Transfer(address indexed from,address indexed to,uint256 value)');
+      let hi = head;
+      while (hi >= floor) {
+        const lo = hi - step + 1n > floor ? hi - step + 1n : floor;
+        const logs = await pc.getLogs({ address: cfg.base.usdc, event, args: { from, to }, fromBlock: lo, toBlock: hi });
+        const hit = logs.filter((l) => l.args.value === BigInt(value)).pop();
+        if (hit) return { txHash: hit.transactionHash };
+        if (lo <= floor) break;
+        hi = lo - 1n;
+      }
+      return null;
     },
     async blockTime(n) { const b = await pc.getBlock({ blockNumber: BigInt(n) }); return Number(b.timestamp); },
   };

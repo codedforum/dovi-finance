@@ -301,3 +301,13 @@ test('cash out uses the bank name from the lookup, falls back to the typed name 
   liveK.resolve = async () => { throw new KoraError('server', 'x', { unknown: true }); };
   await assert.rejects(naira.sellPrepare(live.ctx, { userId: live.u.id, amountMicro: '5000000', bank: { bankCode: '058', accountNumber: '0123456789', accountName: 'Ada Obi' } }), { code: 'account_not_found', status: 502 });
 });
+
+test('a node that fails while confirming a cash out is retried, not shown as a server error', async () => {
+  const { ctx, u } = world();
+  const r = await naira.sellPrepare(ctx, { userId: u.id, amountMicro: '5000000', bank: BANK });
+  ctx.chain.findTransfer = async () => { throw new Error('eth_getLogs is limited to a 200 range'); };
+  await assert.rejects(naira.sellConfirm(ctx, { userId: u.id, id: r.orderId }), { code: 'not_confirmed', status: 409 });
+  ctx.chain.getTransfer = async () => { throw new Error('rpc down'); };
+  await assert.rejects(naira.sellConfirm(ctx, { userId: u.id, id: r.orderId, txHash: TX }), { code: 'not_confirmed', status: 409 });
+  assert.equal(row(ctx, r.orderId).status, 'prepared', 'nothing moves until the transfer is seen');
+});

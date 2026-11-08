@@ -79,12 +79,12 @@ async function confirm(ctx, { userId, id, txHash }) {
   const from = (userAddress(ctx.db, userId, 'base') || '').toLowerCase();
   if (txHash) {
     if (!/^0x[0-9a-fA-F]{64}$/.test(String(txHash))) throw new WithdrawError('bad_tx', 'That transaction id is not valid.');
-    const t = await ctx.chain.getTransfer(txHash);
+    const t = await ctx.chain.getTransfer(txHash).catch(() => null);
     if (!t || t.status !== 'success') throw new WithdrawError('not_confirmed', 'The transfer is not confirmed on Base yet.', 409);
     const hit = (t.transfers || []).find((x) => x.token.toLowerCase() === ctx.cfg.base.usdc.toLowerCase() && x.to.toLowerCase() === target && BigInt(x.value) === BigInt(w.amount_micro) && x.from.toLowerCase() === from);
     if (!hit) throw new WithdrawError('mismatch', 'That transaction does not match this withdrawal.', 409);
   } else {
-    const found = await ctx.chain.findTransfer({ from: userAddress(ctx.db, userId, 'base'), to: w.route === 'private' ? w.deposit_address : w.to_address, value: BigInt(w.amount_micro) });
+    const found = await ctx.chain.findTransfer({ from: userAddress(ctx.db, userId, 'base'), to: w.route === 'private' ? w.deposit_address : w.to_address, value: BigInt(w.amount_micro) }).catch(() => null);
     if (!found) throw new WithdrawError('not_confirmed', 'The transfer is not confirmed on Base yet.', 409);
     txHash = found.txHash;
   }
