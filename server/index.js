@@ -30,6 +30,7 @@ function buildCtx(env = process.env) {
     near: require('./nearintents').makeNearIntents(env),
     circleFaucet: require('../lib/circle-faucet').makeCircleFaucet(env),
     kora: require('../lib/kora').makeKora(env),
+    agentLLM: require('./agent/llm').makeAgentLLM(env),
     executor: null, mentions: null, xposter: null, postChecker: require('./autorelease').makePostChecker(env), reqlog: require('./reqlog').makeReqLog(env),
   };
   ctx.notify = makeNotifier(db, hub, ctx.now);

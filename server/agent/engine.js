@@ -6,18 +6,31 @@ const { resolveRecipient } = require('../auth/resolve');
 const { audit } = require('../audit');
 const { listActivity } = require('../activity');
 
-const CAPABILITIES = 'I can check your balance, show your history, send money to an X handle or email, and request money. I never move money without your approval.';
+const CAPABILITIES = 'I can check your balance, show your history, send money to an X handle or email, request money, and open Add money, Withdraw or cash out to naira for you. I never move money without your approval.';
+const NAV_MESSAGE = { cashout: 'I can open cash out for you. You pick your bank and enter your account number.', add: 'I can open Add money for you.', withdraw: 'I can open Withdraw for you, to move USDC to a Base wallet you control.', giveaways: 'I can open Giveaways for you, to pick winners from your X post.' };
+const LLM_NAV = { cash_out: 'cashout', add_money: 'add', withdraw: 'withdraw', giveaway: 'giveaways' };
 
 function newIntentId() { return crypto.randomBytes(12).toString('hex'); }
 const replacer = (_, v) => (typeof v === 'bigint' ? v.toString() : v);
 
 async function handle(ctx, userId, text, { source = 'web' } = {}) {
-  const typed = parse(text);
+  let typed = parse(text);
   const now = ctx.now ? ctx.now() : Date.now();
+  if (typed.error === 'unknown' && ctx.agentLLM) {
+    try {
+      const idn = ctx.db.prepare("SELECT label FROM identities WHERE user_id = ? AND kind = 'x'").get(userId);
+      const r = await ctx.agentLLM.ask({ text, userId, handle: idn && idn.label ? String(idn.label).replace(/^@/, '') : null, now });
+      if (r.action === 'send' || r.action === 'request') { const p = parse(r.command); typed = p.error ? { error: 'unknown', message: r.reply || typed.message } : p; }
+      else if (['balance', 'history', 'help'].includes(r.action)) typed = { kind: r.action };
+      else if (LLM_NAV[r.action]) typed = { kind: 'navigate', target: LLM_NAV[r.action], message: r.reply || NAV_MESSAGE[LLM_NAV[r.action]] };
+      else if (r.reply) return { ok: true, intent: 'chat', message: r.reply };
+    } catch { /* the model is optional: without an answer the plain reply below is used */ }
+  }
   if (typed.error) {
     audit(ctx.db, { actor: 'user:' + userId, action: 'agent.rejected', data: { code: typed.error, source } });
     return { ok: false, code: typed.error, message: typed.message, capabilities: CAPABILITIES };
   }
+  if (typed.kind === 'navigate') return { ok: true, intent: 'navigate', target: typed.target, message: typed.message || NAV_MESSAGE[typed.target] };
   if (typed.kind === 'help') return { ok: true, intent: 'help', message: CAPABILITIES };
   if (typed.kind === 'balance') return { ok: true, intent: 'balance', needs: 'client_balance', message: 'Checking your balance on Base.' };
   if (typed.kind === 'history') return { ok: true, intent: 'history', activity: listActivity(ctx.db, userId, { limit: 10 }) };

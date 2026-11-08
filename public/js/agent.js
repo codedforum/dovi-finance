@@ -2,6 +2,8 @@ import { api } from './api.js?v=dev';
 import { esc, usd, timeAgo } from './format.js?v=dev';
 import { approve as approveSend, review, previewHtml, successHtml, microToDecimal } from './send.js?v=dev';
 import { busy, copy, errorText, toast } from './ui.js?v=dev';
+import { openAddMoney } from './addmoney.js?v=dev';
+import { nairaOptions, openNairaSell } from './naira.js?v=dev';
 
 const I = {
   wallet: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3"/><path d="M4 7.5V17a2 2 0 0 0 2 2h12.5a1.5 1.5 0 0 0 1.5-1.5v-8A1.5 1.5 0 0 0 18.5 8H6.5A2.5 2.5 0 0 1 4 5.5"/><circle cx="16" cy="13.5" r="1.1"/></svg>',
@@ -23,7 +25,7 @@ function meterHtml(u) {
 }
 
 function welcomeHtml() {
-  const t = [['wallet', 'Balance', 'See what you have on Base'], ['clock', 'History', 'Your latest payments'], ['out', 'Send', 'To an X handle or an email'], ['inn', 'Request', 'Ask someone to pay you']];
+  const t = [['wallet', 'Balance', 'See what you have on Base'], ['clock', 'History', 'Your latest payments'], ['out', 'Send', 'To an X handle or an email'], ['inn', 'Request', 'Ask someone to pay you'], ['send', 'Cash out', 'USDC to naira in your bank'], ['spark', 'Add money', 'Test USDC or pay naira']];
   return '<div class="ask-welcome"><div class="aw-top"><span class="aw-ic">' + I.spark + '</span><div><b>What would you like to do?</b><p>Type it in plain words. I show you exactly what will happen, and nothing moves until you approve.</p></div></div><div class="aw-grid">' + t.map((x) => '<div class="aw-tile"><span>' + I[x[0]] + '</span><b>' + x[1] + '</b><small>' + x[2] + '</small></div>').join('') + '</div><div class="aw-safe">' + I.shield + 'I can never move money without your approval.</div></div>';
 }
 
@@ -76,6 +78,17 @@ export function renderAgent(root, session) {
       }
       if (r.intent === 'history') { thinking.innerHTML = historyHtml(r.activity); return; }
       if (r.intent === 'claim') { thinking.innerHTML = noteHtml(r.message); return; }
+      if (r.intent === 'chat') { thinking.innerHTML = '<div class="ask-note">' + esc(r.message) + '</div>'; return; }
+      if (r.intent === 'navigate') {
+        const label = { cashout: 'Open cash out', add: 'Add money', withdraw: 'Open Withdraw', giveaways: 'Open Giveaways' }[r.target] || 'Open';
+        thinking.innerHTML = '<div class="ask-note">' + esc(r.message) + '</div><button class="btn sm" id="nv" type="button" style="margin-top:8px">' + esc(label) + '</button>';
+        thinking.querySelector('#nv').addEventListener('click', async () => {
+          if (r.target === 'cashout') { const o = await nairaOptions(); if (o) return openNairaSell(session, o, {}); toast({ title: 'Cash out to naira is not available right now', ms: 3000 }); return; }
+          if (r.target === 'add') return openAddMoney(session, {});
+          location.hash = '#' + r.target;
+        });
+        return;
+      }
       thinking.classList.add('wide');
       thinking.innerHTML = '<div class="ask-lead">Here is what I would do. Check it, then approve.</div>' + previewHtml({ mode: 'claim', draft: { to: r.preview.lines[0].value, preview: { lines: r.preview.lines.slice(1), note: r.preview.note || '' } } }) + (r.preview.warning ? '<div class="warn">' + esc(r.preview.warning) + '</div>' : '') + '<div class="ask-actions"><button class="btn sm mint" data-ap type="button">Approve</button><button class="btn sm ghost" data-no type="button">Cancel</button></div>';
       thinking.querySelector('[data-no]').addEventListener('click', () => { thinking.classList.remove('wide'); thinking.innerHTML = noteHtml('Okay, cancelled. Nothing was sent.', 'soft'); });

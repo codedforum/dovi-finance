@@ -21,11 +21,19 @@ const REFUSALS = [
   { re: /0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44}/, message: 'I cannot send to a raw wallet address from chat. Use an X handle or an email, or use the Send screen.' },
 ];
 
+const NAV = [
+  { target: 'cashout', re: /\b(?:naira|ngn|cash\s?out|cashout|bank account|opay|palmpay|kuda|moniepoint)\b/i, message: 'I can open cash out for you. You pick your bank and enter your account number.' },
+  { target: 'add', re: /\b(?:add money|top\s?up|deposit|faucet|get (?:more )?(?:test )?usdc|need (?:more )?(?:test )?usdc)\b/i, message: 'I can open Add money for you.' },
+  { target: 'withdraw', re: /\bwithdraw(?:al)?\b/i, message: 'I can open Withdraw for you, to move USDC to a Base wallet you control.' },
+  { target: 'giveaways', re: /\bgiveaways?\b/i, message: 'I can open Giveaways for you, to pick winners from your X post.' },
+];
+
 const WORDS = {
   help: ['hello', 'hi', 'hey', 'hiya', 'yo', 'sup', 'hola', 'help', 'start', 'menu', 'commands', 'options', 'howdy', 'gm'],
   balance: ['balance', 'balances', 'holdings', 'holding', 'hodl', 'hodling', 'hodlings', 'funds', 'wallet', 'usdc', 'cash', 'savings', 'money', 'dollars'],
   history: ['history', 'activity', 'transactions', 'transaction', 'payments', 'recent', 'statement'],
 };
+const WEAK_BALANCE = ['money', 'dollars', 'cash', 'savings', 'usdc', 'wallet', 'funds'];
 const ACTION = new Set(['send', 'pay', 'request', 'transfer', 'withdraw', 'ask', 'claim', 'swap', 'buy', 'sell']);
 
 function dist(a, b) {
@@ -51,7 +59,9 @@ function looseIntent(raw) {
   if (/\bwhat can you do\b|\bhow (?:does|do) (?:this|you) work\b|\bwho are you\b|\bwhat is dovi\b/i.test(raw)) return 'help';
   const has = (k) => toks.some((t) => near(t, WORDS[k]));
   if (has('history')) return 'history';
-  if (has('balance')) return 'balance';
+  const weak = toks.some((t) => near(t, WEAK_BALANCE));
+  if (weak && (toks.length <= 3 || /\bhow much\b|\bdo i have\b|\bhave i got\b/i.test(raw))) return 'balance';
+  if (toks.some((t) => near(t, WORDS.balance.filter((w) => !WEAK_BALANCE.includes(w))))) return 'balance';
   if (has('help')) return 'help';
   return null;
 }
@@ -60,6 +70,7 @@ function parse(text) {
   const raw = String(text == null ? '' : text).trim();
   if (!raw) return { error: 'empty', message: 'Type what you would like to do, for example "send 5 to @amara".' };
   if (raw.length > 280) return { error: 'too_long', message: 'That is too long. Try something short like "send 5 to @amara".' };
+  if (!/[@\d$]/.test(raw)) for (const nv of NAV) if (nv.re.test(raw)) return { kind: 'navigate', target: nv.target, message: nv.message };
   for (const rf of REFUSALS) if (rf.re.test(raw)) return { error: 'refused', message: rf.message };
   for (const rule of RULES) {
     const m = rule.re.exec(raw);
