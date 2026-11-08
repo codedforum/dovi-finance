@@ -18,7 +18,7 @@ export function openSwap(session, opts, onDone) {
       '<label class="field" for="swf" style="margin-top:0">You pay</label>' + sel('swf', from) +
       '<label class="field" for="swa">Amount</label><input class="input" id="swa" inputmode="decimal" autocomplete="off" placeholder="0">' +
       '<label class="field" for="swt">You get</label>' + sel('swt', to) +
-      '<div id="swq" class="hint" aria-live="polite" style="min-height:48px"></div>' + (err ? '<p class="err" role="alert">' + esc(err) + '</p>' : '') +
+      '<div id="swq" aria-live="polite" style="min-height:48px"></div>' + (err ? '<p class="err" role="alert">' + esc(err) + '</p>' : '') +
       '<button class="btn block mint" id="swg" type="button" disabled>Review swap</button></div>');
     const f = s.el.querySelector('#swf'); const t = s.el.querySelector('#swt'); const a = s.el.querySelector('#swa'); const g = s.el.querySelector('#swg'); const q = s.el.querySelector('#swq');
     const other = (v) => symbols.find((x) => x !== v);
@@ -29,7 +29,7 @@ export function openSwap(session, opts, onDone) {
     async function refresh() {
       const my = ++seq; const v = a.value.trim();
       if (!v || !/^\d+(\.\d{1,6})?$/.test(v) || Number(v) === 0) { q.textContent = ''; g.disabled = true; return; }
-      try { const r = await api('/api/swap/quote', { method: 'POST', body: { from, to, amount: v } }); if (my !== seq) return; q.innerHTML = 'You get about <b>' + esc(r.out) + '</b>. At least ' + esc(r.minOut) + ' or the swap is cancelled. Price impact ' + esc(r.impactPct) + ' percent.'; g.disabled = false; }
+      try { const r = await api('/api/swap/quote', { method: 'POST', body: { from, to, amount: v } }); if (my !== seq) return; const imp = Number(r.impactPct); const cls = imp >= 5 ? 'bad' : imp >= 1 ? 'warn' : 'ok'; q.innerHTML = '<div class="swq"><div class="swq-main"><small>You get about</small><b>' + esc(r.out) + '</b></div><div class="swq-rows"><div><span>At least</span><b>' + esc(r.minOut) + '</b></div><div><span>Price impact</span><b class="imp ' + cls + '">' + esc(r.impactPct) + '%</b></div><div><span>Fee</span><b>0.3%</b></div></div><p class="swq-note">If the price moves below the minimum, the swap is cancelled.</p></div>'; g.disabled = false; }
       catch (e) { if (my !== seq) return; q.innerHTML = '<span class="err">' + esc(errorText(e)) + '</span>'; g.disabled = true; }
     }
   }
