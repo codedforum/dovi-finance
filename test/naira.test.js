@@ -32,6 +32,9 @@ test('the quote maths: a naira amount buys USDC and a USDC amount sells for nair
   const s = await naira.quoteFor(ctx, 'sell', 100000000n);
   assert.equal(s.ngnKobo, 14850000n);
   assert.equal(naira.ngnText(14850000n), '₦148,500.00');
+  const odd = await naira.quoteFor(ctx, 'buy', 5000000n);
+  assert.equal(odd.usdcMicro, 32990000n, 'USDC credited is rounded down to whole cents, never six odd decimals');
+  assert.equal(odd.usdcMicro % 10000n, 0n);
   assert.equal(naira.parseNgn('1,500.5'), 150050n);
   for (const bad of ['', 'abc', '-5', '1.234', '10000000000']) assert.throws(() => naira.parseNgn(bad), /amount in naira/);
 });
