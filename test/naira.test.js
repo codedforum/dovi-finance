@@ -256,3 +256,48 @@ test('the Kora client sends the secret key, maps statuses, and treats outages as
   const net = makeKora({ KORA_SECRET_KEY: 'sk_test_abcdefghij' }, async () => { throw new Error('socket sk_test_abcdefghij'); });
   await assert.rejects(net.resolve({ bank: '058', account: '1' }), (e) => e.unknown === true && !/sk_test/.test(e.message));
 });
+
+test('the bank list is the full partner list, with OPay and the popular banks first and every code unique', () => {
+  const { BANKS, bankName } = require('../server/banks');
+  assert.ok(BANKS.length > 200);
+  assert.equal(new Set(BANKS.map((b) => b.code)).size, BANKS.length);
+  assert.deepEqual(BANKS.slice(0, 3).map((b) => b.name), ['GTBank', 'Access Bank', 'UBA']);
+  assert.equal(bankName('305'), 'OPay'); assert.match(BANKS.find((b) => b.code === '305').words, /paycom/);
+  assert.equal(bankName('100033'), 'PalmPay'); assert.equal(bankName('50211'), 'Kuda'); assert.equal(bankName('nope'), null);
+  assert.ok(BANKS.every((b) => b.name === b.name.trim() && b.name.length > 1));
+});
+
+test('looking up an account name: found, not found, partner down, and test mode without a partner', async () => {
+  const kora = fakeKora();
+  const { ctx } = world({ kora });
+  const r = await naira.resolveAccount(ctx, { bankCode: '305', accountNumber: '8012345678' });
+  assert.deepEqual(r, { found: true, accountName: 'ADA OBI', lookupDown: false, simulated: true });
+  kora.resolve = async () => { throw new KoraError('rejected', 'no account'); };
+  assert.deepEqual(await naira.resolveAccount(ctx, { bankCode: '058', accountNumber: '0123456789' }), { found: false, accountName: null, lookupDown: false, simulated: true });
+  kora.resolve = async () => { throw new KoraError('server', 'x', { unknown: true }); };
+  assert.equal((await naira.resolveAccount(ctx, { bankCode: '058', accountNumber: '0123456789' })).lookupDown, true);
+  await assert.rejects(naira.resolveAccount(ctx, { bankCode: 'zzz', accountNumber: '0123456789' }), { code: 'bad_bank' });
+  await assert.rejects(naira.resolveAccount(ctx, { bankCode: '058', accountNumber: '123' }), { code: 'bad_account' });
+  const sim = world();
+  assert.deepEqual(await naira.resolveAccount(sim.ctx, { bankCode: '058', accountNumber: '0123456789' }), { found: false, accountName: null, lookupDown: false, simulated: true });
+  const off = world({ env: { DOVI_NAIRA: '0' } });
+  await assert.rejects(naira.resolveAccount(off.ctx, { bankCode: '058', accountNumber: '0123456789' }), { code: 'unavailable' });
+});
+
+test('cash out uses the bank name from the lookup, falls back to the typed name in test mode, and is strict with a live key', async () => {
+  const kora = fakeKora();
+  const { ctx, u } = world({ kora });
+  const typed = await naira.sellPrepare(ctx, { userId: u.id, amountMicro: '5000000', bank: { bankCode: '305', accountNumber: '8012345678', accountName: '' } });
+  assert.ok(typed.preview.lines.some((l) => l.label === 'Account name' && l.value === 'ADA OBI'), 'the looked up name wins and the typed name can be empty');
+  assert.ok(typed.preview.lines.some((l) => l.label === 'Bank' && /OPay ending 5678/.test(l.value)));
+  kora.resolve = async () => { throw new KoraError('rejected', 'no account'); };
+  await assert.rejects(naira.sellPrepare(ctx, { userId: u.id, amountMicro: '5000000', bank: { bankCode: '058', accountNumber: '0123456789', accountName: '' } }), { code: 'bad_name' });
+  const ok = await naira.sellPrepare(ctx, { userId: u.id, amountMicro: '5000000', bank: { bankCode: '058', accountNumber: '0123456789', accountName: 'Ada Obi' } });
+  assert.ok(ok.preview.lines.some((l) => l.label === 'Account name' && l.value === 'Ada Obi'));
+  const liveK = fakeKora({ test: false });
+  const live = world({ kora: liveK, env: { DOVI_NAIRA_LIVE: '1' } });
+  liveK.resolve = async () => { throw new KoraError('rejected', 'no account'); };
+  await assert.rejects(naira.sellPrepare(live.ctx, { userId: live.u.id, amountMicro: '5000000', bank: { bankCode: '058', accountNumber: '0123456789', accountName: 'Ada Obi' } }), { code: 'account_not_found', status: 400 });
+  liveK.resolve = async () => { throw new KoraError('server', 'x', { unknown: true }); };
+  await assert.rejects(naira.sellPrepare(live.ctx, { userId: live.u.id, amountMicro: '5000000', bank: { bankCode: '058', accountNumber: '0123456789', accountName: 'Ada Obi' } }), { code: 'account_not_found', status: 502 });
+});

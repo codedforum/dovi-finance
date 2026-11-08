@@ -29,9 +29,7 @@ const newId = () => 'n_' + randomBytes(7).toString('hex');
 const kobo = (n) => BigInt(n);
 const ngnText = (k) => { const v = BigInt(k); return '₦' + (v / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '.' + String(v % 100n).padStart(2, '0'); };
 
-/* Nigerian banks by CBN code. A live payout checks the account name with Kora before any money moves. */
-const BANKS = [['044', 'Access Bank'], ['023', 'Citibank Nigeria'], ['050', 'Ecobank'], ['070', 'Fidelity Bank'], ['011', 'First Bank'], ['214', 'FCMB'], ['058', 'GTBank'], ['030', 'Heritage Bank'], ['301', 'Jaiz Bank'], ['082', 'Keystone Bank'], ['076', 'Polaris Bank'], ['101', 'Providus Bank'], ['221', 'Stanbic IBTC'], ['068', 'Standard Chartered'], ['232', 'Sterling Bank'], ['032', 'Union Bank'], ['033', 'UBA'], ['215', 'Unity Bank'], ['035', 'Wema Bank'], ['057', 'Zenith Bank']];
-const bankName = (code) => { const b = BANKS.find((x) => x[0] === code); return b ? b[1] : null; };
+const { BANKS, bankName } = require('./banks');
 
 function rail(ctx) {
   const env = ctx.env || {};
@@ -62,9 +60,30 @@ async function quoteFor(ctx, side, amount) {
 
 async function options(ctx) {
   const r = rail(ctx);
-  const out = { available: !!r, simulated: r ? r.simulated : false, rail: r ? r.id : null, feeBps: FEE_BPS, minNgnKobo: MIN_KOBO.toString(), maxNgnKobo: MAX_KOBO.toString(), minUsdcMicro: MIN_USDC_MICRO.toString(), banks: BANKS.map(([code, name]) => ({ code, name })) };
+  const out = { available: !!r, simulated: r ? r.simulated : false, rail: r ? r.id : null, feeBps: FEE_BPS, minNgnKobo: MIN_KOBO.toString(), maxNgnKobo: MAX_KOBO.toString(), minUsdcMicro: MIN_USDC_MICRO.toString(), banks: BANKS.map((b) => ({ code: b.code, name: b.name, words: b.words })) };
   if (r) { const fx = await ngnQuote(ctx); out.rate = fx.available ? fx.rate : null; }
   return out;
+}
+
+/* looks up the account holder name. Test mode only knows a few sandbox accounts, so a miss there is not an error. */
+async function lookupName(ctx, code, acct) {
+  if (!ctx.kora) return { found: false, simulated: true };
+  try {
+    const r = await ctx.kora.resolve({ bank: code, account: acct });
+    return r && r.accountName ? { found: true, accountName: r.accountName, simulated: ctx.kora.test } : { found: false, simulated: ctx.kora.test };
+  } catch (e) {
+    if (e && e.unknown) return { found: false, down: true, simulated: ctx.kora.test };
+    return { found: false, simulated: ctx.kora.test };
+  }
+}
+
+async function resolveAccount(ctx, { bankCode, accountNumber }) {
+  if (!rail(ctx)) throw new NairaError('unavailable', 'Naira is not switched on yet.', 409);
+  const code = String(bankCode || ''); const acct = String(accountNumber || '').replace(/\s/g, '');
+  if (!bankName(code)) throw new NairaError('bad_bank', 'Choose your bank.');
+  if (!/^\d{10}$/.test(acct)) throw new NairaError('bad_account', 'Enter your 10 digit account number.');
+  const r = await lookupName(ctx, code, acct);
+  return { found: r.found, accountName: r.found ? r.accountName : null, lookupDown: !!r.down, simulated: !!r.simulated };
 }
 
 function guardLimits(ctx, userId) {
@@ -173,7 +192,6 @@ async function sellPrepare(ctx, { userId, amountMicro, bank }) {
   const holder = String(bank && bank.accountName || '').trim().replace(/\s+/g, ' ');
   if (!name) throw new NairaError('bad_bank', 'Choose your bank.');
   if (!/^\d{10}$/.test(acct)) throw new NairaError('bad_account', 'Enter your 10 digit account number.');
-  if (!/^[\p{L} .'-]{2,80}$/u.test(holder)) throw new NairaError('bad_name', 'Enter the account name exactly as the bank shows it.');
   const from = userAddress(ctx.db, userId, 'base');
   if (!from) throw new NairaError('no_wallet', 'Your wallet is still being created. Try again in a moment.', 409);
   guardLimits(ctx, userId);
@@ -181,12 +199,12 @@ async function sellPrepare(ctx, { userId, amountMicro, bank }) {
   if (q.ngnKobo < MIN_KOBO || q.ngnKobo > MAX_KOBO) throw new NairaError('amount_range', 'That converts to ' + ngnText(q.ngnKobo) + '. Cash out between ' + ngnText(MIN_KOBO).replace('.00', '') + ' and ' + ngnText(MAX_KOBO).replace('.00', '') + ' per order.');
   const bal = await (ctx.chain || ctx.reader).usdcBalance(from);
   if (BigInt(bal) < amount) throw new NairaError('insufficient', 'You have ' + formatUsd(bal) + ' available.', 409);
+  const live = r.id === 'kora' && !ctx.kora.test;
+  const looked = await lookupName(ctx, code, acct);
   let resolvedName = holder;
-  if (r.id === 'kora' && !ctx.kora.test) {
-    let rs; try { rs = await ctx.kora.resolve({ bank: code, account: acct }); } catch { throw new NairaError('account_not_found', 'We could not verify that bank account. Check the bank and number.'); }
-    if (!rs.accountName) throw new NairaError('account_not_found', 'We could not verify that bank account. Check the bank and number.');
-    resolvedName = rs.accountName;
-  }
+  if (looked.found) resolvedName = looked.accountName;
+  else if (!live && !/^[\p{L} .'-]{2,80}$/u.test(holder)) throw new NairaError('bad_name', 'Enter the account name exactly as the bank shows it.');
+  else if (live) throw new NairaError('account_not_found', looked.down ? 'We could not check that bank account right now. Try again in a moment.' : 'We could not verify that bank account. Check the bank and number.', looked.down ? 502 : 400);
   const deposit = getAddress(await ctx.executor.address());
   const id = newId(); const t = nowMs(ctx);
   const bankJson = JSON.stringify({ bankCode: code, bankName: name, accountNumber: acct, accountName: resolvedName, simulated: r.simulated });
@@ -272,4 +290,4 @@ async function tick(ctx) {
   for (const o of rows) { try { await refresh(ctx, o); } catch (e) { console.error('[dovi] naira tick', o.id, e.message); } }
 }
 
-module.exports = { NairaError, FEE_BPS, BANKS, options, buyStart, buyTestPaid, sellPrepare, sellConfirm, get, list, tick, quoteFor, parseNgn, ngnText, rail };
+module.exports = { NairaError, FEE_BPS, BANKS, options, resolveAccount, buyStart, buyTestPaid, sellPrepare, sellConfirm, get, list, tick, quoteFor, parseNgn, ngnText, rail };

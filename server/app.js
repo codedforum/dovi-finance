@@ -448,6 +448,7 @@ function createApp(ctx) {
   authed('POST', '/api/naira/buy/:id/test-paid', async ({ user, params }) => naira.buyTestPaid(ctx, { userId: user.id, id: params.id }), { rl: ['money', 20] });
   authed('POST', '/api/naira/sell/prepare', async ({ user, body }) => assertActive(user) || naira.sellPrepare(ctx, { userId: user.id, amountMicro: parseUsd(body.amount), bank: body.bank || {} }), { rl: ['money', 20] });
   authed('POST', '/api/naira/sell/:id/confirm', async ({ user, params, body }) => naira.sellConfirm(ctx, { userId: user.id, id: params.id, txHash: body.txHash }), { rl: ['money', 90] });
+  authed('POST', '/api/naira/resolve', async ({ body }) => naira.resolveAccount(ctx, { bankCode: body.bankCode, accountNumber: body.accountNumber }), { rl: ['money', 40] });
   authed('GET', '/api/naira/orders/:id', async ({ user, params }) => naira.get(ctx, { userId: user.id, id: params.id }), { rl: ['money', 120] });
   authed('GET', '/api/naira/orders', async ({ user }) => ({ orders: naira.list(ctx, user.id) }));
   authed('GET', '/api/autopay', async ({ user }) => xpay.getSettings(ctx, user.id));

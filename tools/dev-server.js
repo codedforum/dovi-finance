@@ -40,6 +40,14 @@ if (process.env.DOVI_DEV_NAIRA === '1') {
   ctx.executor.sendUsdc = async () => ({ txHash: '0x' + crypto.randomBytes(32).toString('hex') });
   const plainFetch = ctx.fetch;
   ctx.fetch = async (url, o) => (String(url).includes('er-api') ? { ok: true, status: 200, json: async () => ({ rates: { NGN: 1500 }, time_last_update_unix: Math.floor(Date.now() / 1000) }) } : plainFetch(url, o));
+  if (process.env.DOVI_DEV_KORA === '1') {
+    const { KoraError } = require('../lib/kora');
+    ctx.kora = { test: true,
+      async resolve({ account }) { if (String(account).startsWith('000')) return { accountName: 'ADA OBI' }; throw new KoraError('rejected', 'no account'); },
+      async initCharge({ amountKobo }) { return { amountExpectedKobo: String(BigInt(amountKobo) + 5000n), account: { bankName: 'Wema Bank', accountNumber: '8012345678', accountName: 'DOVI', expiresAt: Date.now() + 1800000 } }; },
+      async getCharge() { return { status: 'success', amountPaidKobo: '99999999999' }; },
+      async disburse() { return { status: 'pending' }; }, async getPayout() { return { status: 'success' }; } };
+  }
   setInterval(() => require('../server/naira').tick(ctx).catch(() => {}), 5000).unref();
 }
 const { handler } = createApp(ctx);

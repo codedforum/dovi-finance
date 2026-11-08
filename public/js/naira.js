@@ -98,22 +98,64 @@ export async function openNairaSell(session, opts, { onDone = null } = {}) {
   const short = (b) => b.bankName + ' ending ' + b.last4;
 
   function form(err = '', keep = {}) {
+    let bankCode = keep.bank || ''; let bankLabel = keep.bankName || ''; let looked = keep.looked || null; let seq = 0;
     s.set('<div class="rv"><h2>Cash out to naira</h2>' + (opts.simulated ? testBanner : '') +
       '<p class="hint">Send USDC from your DOVI account and receive naira in your own bank account.</p>' +
       '<label class="field" for="sla">Amount in USDC</label><div class="amount-wrap"><span class="cur" aria-hidden="true">$</span><input class="input" id="sla" inputmode="decimal" autocomplete="off" placeholder="10.00" value="' + esc(keep.amount || '') + '"></div>' +
       '<p class="note" id="slp" aria-live="polite">Rate ' + (opts.rate ? NGN + money(opts.rate) + ' per $1' : 'not available') + ', fee ' + (opts.feeBps / 100).toFixed(1) + '%.</p>' +
-      '<label class="field" for="slb">Bank</label><select class="input" id="slb">' + ['<option value="">Choose your bank</option>'].concat(opts.banks.map((b) => '<option value="' + esc(b.code) + '"' + (keep.bank === b.code ? ' selected' : '') + '>' + esc(b.name) + '</option>')).join('') + '</select>' +
+      '<label class="field" for="slq">Bank</label><input class="input" id="slq" type="search" role="combobox" aria-expanded="false" aria-controls="slr" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Search your bank, for example OPay" value="' + esc(bankLabel) + '">' +
+      '<ul class="list" id="slr" role="listbox" aria-label="Banks" hidden style="max-height:220px;overflow:auto;margin:6px 0 0;padding:0;list-style:none"></ul>' +
       '<label class="field" for="sln">Account number</label><input class="input mono" id="sln" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="10 digits" value="' + esc(keep.account || '') + '">' +
-      '<label class="field" for="slm">Account name</label><input class="input" id="slm" autocomplete="off" placeholder="As your bank shows it" value="' + esc(keep.name || '') + '">' +
+      '<div id="slnm" aria-live="polite"></div>' +
       '<p class="err" id="sle" role="alert"' + (err ? '' : ' hidden') + '>' + esc(err) + '</p>' +
       '<div class="rv-actions"><button class="btn block mint lg" id="slg" type="button">Review</button><button class="btn block ghost" id="slc" type="button">Cancel</button></div></div>');
-    const a = s.el.querySelector('#sla'); const p = s.el.querySelector('#slp');
+    const $ = (id) => s.el.querySelector(id);
+    const a = $('#sla'); const p = $('#slp'); const q = $('#slq'); const list = $('#slr'); const acct = $('#sln'); const nm = $('#slnm');
     const upd = () => { const n = Number(a.value); p.textContent = n > 0 && opts.rate ? 'You get about ' + NGN + money(n * opts.rate * feeF) + ' after the ' + (opts.feeBps / 100).toFixed(1) + '% fee.' : 'Rate ' + (opts.rate ? NGN + money(opts.rate) + ' per $1' : 'not available') + '.'; };
     a.addEventListener('input', upd); upd();
-    s.el.querySelector('#slc').addEventListener('click', s.close);
-    s.el.querySelector('#slg').addEventListener('click', async (ev) => {
-      const e = s.el.querySelector('#sle'); e.hidden = true;
-      const input = { amount: a.value.trim(), bank: s.el.querySelector('#slb').value, account: s.el.querySelector('#sln').value.trim(), name: s.el.querySelector('#slm').value.trim() };
+
+    const matches = (text) => { const t = text.toLowerCase().split(/\s+/).filter(Boolean); return opts.banks.filter((b) => t.every((w) => (b.name + ' ' + b.words).toLowerCase().includes(w))).slice(0, 8); };
+    const drawList = () => {
+      const m = matches(q.value.trim() === bankLabel ? '' : q.value);
+      list.innerHTML = m.length ? m.map((b) => '<li role="option"><button type="button" class="item" data-c="' + esc(b.code) + '" style="width:100%;text-align:left;padding:10px 12px">' + esc(b.name) + '</button></li>').join('') : '<li class="note" style="padding:10px 12px">No bank matches. Try another spelling.</li>';
+      list.hidden = false; q.setAttribute('aria-expanded', 'true');
+    };
+    const closeList = () => { list.hidden = true; q.setAttribute('aria-expanded', 'false'); };
+    q.addEventListener('focus', () => { q.select(); drawList(); });
+    q.addEventListener('input', () => { bankCode = ''; bankLabel = ''; looked = null; showName(); drawList(); });
+    list.addEventListener('mousedown', (ev) => ev.preventDefault());
+    list.addEventListener('click', (ev) => {
+      const b = ev.target.closest('button[data-c]'); if (!b) return;
+      bankCode = b.dataset.c; bankLabel = (opts.banks.find((x) => x.code === bankCode) || {}).name || ''; q.value = bankLabel; closeList(); lookup(); acct.focus();
+    });
+    q.addEventListener('blur', () => setTimeout(closeList, 120));
+
+    function showName() {
+      if (!looked) { nm.innerHTML = ''; return; }
+      if (looked.state === 'wait') nm.innerHTML = '<p class="note">Looking up the account name…</p>';
+      else if (looked.state === 'found') nm.innerHTML = '<div class="card" style="margin-top:10px"><div class="note" style="margin:0">Account name</div><b>' + esc(looked.name) + '</b> <span class="status" style="margin-left:6px">Verified</span></div>';
+      else nm.innerHTML = '<label class="field" for="slm">Account name</label><input class="input" id="slm" autocomplete="off" placeholder="As your bank shows it" value="' + esc(looked.typed || '') + '"><p class="note">' + (looked.down ? 'The name lookup is not available right now. Enter the name exactly as your bank shows it.' : (opts.simulated ? 'Test mode can only look up a few sandbox accounts. Enter the name as your bank shows it.' : 'We could not find that account. Check the bank and number, or enter the name as your bank shows it.')) + '</p>';
+    }
+    async function lookup() {
+      const num = acct.value.trim();
+      if (!bankCode || !/^\d{10}$/.test(num)) { looked = null; showName(); return; }
+      const my = ++seq; looked = { state: 'wait' }; showName();
+      try {
+        const r = await api('/api/naira/resolve', { method: 'POST', body: { bankCode, accountNumber: num } });
+        if (my !== seq || closed) return;
+        looked = r.found ? { state: 'found', name: r.accountName } : { state: 'manual', down: r.lookupDown };
+      } catch (e) { if (my !== seq || closed) return; looked = { state: 'manual', down: true }; }
+      showName();
+    }
+    acct.addEventListener('input', () => { acct.value = acct.value.replace(/\D/g, '').slice(0, 10); looked = null; seq++; showName(); if (acct.value.length === 10) lookup(); });
+    if (bankCode && /^\d{10}$/.test(acct.value)) lookup();
+
+    $('#slc').addEventListener('click', s.close);
+    $('#slg').addEventListener('click', async (ev) => {
+      const e = $('#sle'); e.hidden = true;
+      const manual = s.el.querySelector('#slm');
+      const input = { amount: a.value.trim(), bank: bankCode, bankName: bankLabel, account: acct.value.trim(), name: looked && looked.state === 'found' ? looked.name : (manual ? manual.value.trim() : ''), looked: looked && looked.state === 'found' ? looked : (manual ? { state: 'manual', typed: manual.value.trim(), down: looked && looked.down } : null) };
+      if (!bankCode) { e.hidden = false; e.textContent = 'Choose your bank from the list.'; return; }
       try { const r = await busy(ev.currentTarget, () => api('/api/naira/sell/prepare', { method: 'POST', body: { amount: input.amount, bank: { bankCode: input.bank, accountNumber: input.account, accountName: input.name } } })); review(r, input); }
       catch (x) { e.hidden = false; e.textContent = errorText(x); }
     });
@@ -121,7 +163,7 @@ export async function openNairaSell(session, opts, { onDone = null } = {}) {
 
   function review(p, input) {
     s.set('<div class="rv"><h2>Review cash out</h2>' + (p.simulated ? testBanner : '') + linesHtml(p.preview.lines) + '<p class="note">' + esc(p.preview.note) + '</p><div class="rv-actions"><button class="btn block mint lg" id="slo" type="button">Cash out ' + esc(usd(p.usdcMicro)) + '</button><button class="btn block ghost" id="slx" type="button">Back</button></div></div>');
-    s.el.querySelector('#slx').addEventListener('click', () => form('', { amount: input.amount, bank: input.bank, account: input.account, name: input.name }));
+    s.el.querySelector('#slx').addEventListener('click', () => form('', { amount: input.amount, bank: input.bank, bankName: input.bankName, account: input.account, looked: input.looked }));
     s.el.querySelector('#slo').addEventListener('click', run);
     async function run() {
       s.set('<div class="rv"><h2>Cashing out</h2>' + stepsHtml([['send', 'Approving and sending'], ['confirm', 'Confirming on', true], ['pay', 'Sending naira to your bank'], ['done', 'Naira sent']], 'Base') + '<div class="rv-foot" id="rf">Keep this window open.</div></div>');
