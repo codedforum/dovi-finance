@@ -22,7 +22,7 @@ function options(ctx) {
   return {
     public: { available: true },
     private: { available: priv, reason: priv ? null : (ctx.cfg.base.testnet ? 'The private route runs on Base mainnet. It is switched on at launch.' : 'The private route is not switched on yet.') },
-    fiat: { available: false, reason: 'Cash out to naira and other currencies through an exchange partner is coming soon.' },
+    fiat: { available: false, reason: require('./naira').rail(ctx) ? 'Use Cash out to naira above.' : 'Cash out to naira and other currencies through an exchange partner is coming soon.' },
     minMicro: MIN_MICRO.toString(),
   };
 }

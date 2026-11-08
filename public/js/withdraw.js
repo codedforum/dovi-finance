@@ -31,7 +31,7 @@ export async function renderWithdraw(root, session, { go }) {
     '<fieldset class="routes" id="wr"><legend class="field">Route</legend>' +
     '<label class="route on"><input type="radio" name="rt" value="public" checked><span><b>Public</b><small>Straight to your wallet. Fastest. Anyone can see it came from your DOVI account.</small></span></label>' +
     '<label class="route' + (opts.private.available ? '' : ' off') + '"><input type="radio" name="rt" value="private"' + (opts.private.available ? '' : ' disabled') + '><span><b>Private</b><small>' + (opts.private.available ? 'Hides the link between your DOVI account and this wallet. Amount and timing stay visible, and DOVI can still see it.' : esc(opts.private.reason)) + '</small></span></label>' +
-    '<label class="route off"><input type="radio" name="rt" value="fiat" disabled><span><b>To naira or other cash</b><small>' + esc(opts.fiat.reason) + '</small></span></label></fieldset>' +
+    (nopt ? '' : '<label class="route off"><input type="radio" name="rt" value="fiat" disabled><span><b>To naira or other cash</b><small>' + esc(opts.fiat.reason) + '</small></span></label>') + '</fieldset>' +
     '<p class="err" id="wmsg" role="alert" hidden></p><button class="btn block mint lg" id="wgo" type="submit">Review withdrawal</button></form>' +
     '<h2 class="sec">Recent withdrawals</h2><div class="list" id="wh"><div class="skeleton" style="height:56px"></div></div>';
   const wng = root.querySelector('#wng');

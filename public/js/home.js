@@ -1,4 +1,5 @@
 import { openAddMoney } from './addmoney.js?v=dev';
+import { nairaOptions, openNairaSell } from './naira.js?v=dev';
 import { api } from './api.js?v=dev';
 import * as wallet from './wallet.js?v=dev';
 import { esc, usd, timeAgo, safeHref } from './format.js?v=dev';
@@ -22,10 +23,10 @@ export async function renderHome(root, session, { go }) {
     '<button class="tile t-gold" data-a="request" type="button"><span class="ti2" aria-hidden="true">↙</span><b>Request money</b><small>Ask anyone, they see it in DOVI.</small></button>',
     '<button class="tile t-mint" data-a="batch" type="button"><span class="ti2" aria-hidden="true">⇶</span><b>Pay many people</b><small>Giveaways and payouts, one list.</small></button>',
     '<button class="tile t-gold" data-a="autopay" type="button"><span class="ti2" aria-hidden="true">@</span><b>Pay from X</b><small>Tweet a payment, DOVI sends it from your account.</small></button>',
-    '<button class="tile t-lilac" data-a="withdraw" type="button"><span class="ti2" aria-hidden="true">⇥</span><b>Withdraw</b><small>To your Base wallet or, soon, cash.</small></button>',
-    '<button class="tile t-gold" data-a="swap" type="button"><span class="ti2" aria-hidden="true">⇄</span><b>Swap to naira or fiat <span class="status draft">Coming soon</span></b><small>Cash out your USDC to your bank, with partners.</small></button>',
+    '<button class="tile t-lilac" data-a="withdraw" type="button"><span class="ti2" aria-hidden="true">⇥</span><b>Withdraw</b><small>To your Base wallet or your bank in naira.</small></button>',
+    '<button class="tile t-gold" data-a="swap" type="button"><span class="ti2" aria-hidden="true">⇄</span><b>Swap to naira <span class="status draft" id="swst">Coming soon</span></b><small id="swsm">Cash out your USDC to your bank, with partners.</small></button>',
     '<button class="tile t-mint" data-a="links" type="button"><span class="ti2" aria-hidden="true">&#8734;</span><b>Payment links</b><small>Your pay-me link and reusable links.</small></button>',
-    '<button class="tile t-gold" data-a="giveaways" type="button"><span class="ti2" aria-hidden="true">&#10022;</span><b>Giveaways</b><small>Coming soon. Pick winners from your X post.</small></button>',
+    '<button class="tile t-gold" data-a="giveaways" type="button"><span class="ti2" aria-hidden="true">&#10022;</span><b>Giveaways</b><small>Pick winners from your X post.</small></button>',
     '<button class="tile t-lilac" data-a="invite" type="button"><span class="ti2" aria-hidden="true">&#9733;</span><b>Invite friends</b><small>Your permanent invite code.</small></button>',
     '<button class="tile t-blue" data-a="receive" type="button"><span class="ti2" aria-hidden="true">↓</span><b>Receive</b><small>Your handle and address.</small></button>',
     '<button class="tile t-lilac" data-a="activity" type="button"><span class="ti2" aria-hidden="true">≡</span><b>Activity</b><small>Receipts, claims and returns.</small></button>',
@@ -53,6 +54,7 @@ export async function renderHome(root, session, { go }) {
     catch (e) { if (my !== balSeq || bal.dataset.done) return; bal.classList.add('err'); bal.innerHTML = 'Balance unavailable <button class="linkbtn" type="button" id="rb">Retry</button>'; bal.title = errorText(e); const rb = bal.querySelector('#rb'); if (rb) rb.addEventListener('click', () => { bal.classList.remove('err'); bal.textContent = '...'; refreshBalance(); }); }
   }
   refreshBalance();
+  nairaOptions().then((o) => { if (!o || !root.isConnected) return; const st = root.querySelector('#swst'); const sm = root.querySelector('#swsm'); if (st) st.textContent = o.simulated ? 'Test' : 'Live'; if (sm) sm.textContent = 'Cash out your USDC to your Nigerian bank account.'; });
   function loadRecent() {
   api('/api/activity?limit=8').then((a0) => {
     const a = { activity: a0.activity.filter((x) => !['claim_sent', 'claim_expired'].includes(x.kind)).slice(0, 3) };
@@ -86,14 +88,16 @@ export async function renderHome(root, session, { go }) {
     if (k === 'withdraw') return go('withdraw');
     if (k === 'activity') return go('activity');
     if (k === 'agent') return go('agent');
-    if (k === 'swap') return swapSheet();
+    if (k === 'swap') return swapSheet(session, refreshBalance);
     if (k === 'request') return requestSheet();
     if (k === 'receive') return receiveSheet(session);
     if (k === 'add') return openAddMoney(session, { onDone: () => setTimeout(refreshBalance, 500) });
   });
 }
 
-function swapSheet() {
+async function swapSheet(session, refresh) {
+  const nopt = await nairaOptions();
+  if (nopt) return openNairaSell(session, nopt, { onDone: () => setTimeout(refresh, 500) });
   const s = sheet('<h2>Swap to naira or other fiat</h2><p class="hint"><span class="status draft">Coming soon</span></p><div class="card" style="margin-top:12px"><p style="margin-top:0">Soon you will be able to swap your USDC to naira or another local currency and send it to your bank account, peer to peer or through a licensed partner.</p><p class="note">You will see the rate before you confirm. Availability depends on your country. Nothing here moves money yet.</p></div><button class="btn block" id="sw-ok" type="button" style="margin-top:12px">Got it</button>', { label: 'Swap to naira or other fiat' });
   s.el.querySelector('#sw-ok').addEventListener('click', s.close);
 }
