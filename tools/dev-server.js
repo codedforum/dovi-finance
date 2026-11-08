@@ -48,6 +48,7 @@ if (process.env.DOVI_DEV_NAIRA === '1') {
       async getCharge() { return { status: 'success', amountPaidKobo: '99999999999' }; },
       async disburse() { return { status: 'pending' }; }, async getPayout() { return { status: 'success' }; } };
   }
+  if (process.env.DOVI_DEV_AGENT === '1') ctx.agentLLM = { async ask({ handle }) { return { action: 'chat', reply: 'Yes, you are signed in as @' + (handle || 'you') + '. I only know your DOVI account, nothing else about you. I can check your balance, send or request money, or help you cash out to naira.' }; } };
   setInterval(() => require('../server/naira').tick(ctx).catch(() => {}), 5000).unref();
 }
 const { handler } = createApp(ctx);

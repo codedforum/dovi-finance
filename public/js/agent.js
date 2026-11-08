@@ -15,8 +15,9 @@ const I = {
   shield: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 5 6v5.5c0 4.2 2.8 7.2 7 9 4.2-1.8 7-4.8 7-9V6z"/><path d="m9 12 2.2 2.2L15 10.4"/></svg>',
 };
 
-const KIND = { claim_funded: 'Sent to', claim_sent: 'Claimed by', claim_returned: 'Taken back from', claim_expired: 'Expired, sent to', claim_received: 'Received from', send: 'Sent to', receive: 'Received from', withdraw: 'Withdrew to' };
-const INCOMING = new Set(['claim_received', 'receive', 'claim_returned']);
+const KIND = { claim_funded: 'Sent to', claim_sent: 'Claimed by', claim_returned: 'Taken back from', claim_expired: 'Expired, sent to', claim_received: 'Received from', send: 'Sent to', receive: 'Received from', withdraw: 'Withdrew to', topup: 'Added from' };
+const shortWho = (c) => (/^0x[0-9a-fA-F]{40}$/.test(String(c || '')) ? String(c).slice(0, 6) + '\u2026' + String(c).slice(-4) : String(c || ''));
+const INCOMING = new Set(['claim_received', 'receive', 'claim_returned', 'topup']);
 
 function meterHtml(u) {
   if (!u) return '';
@@ -37,7 +38,7 @@ function historyHtml(list) {
   if (!list.length) return '<div class="ask-empty"><span>' + I.clock + '</span><b>No activity yet</b><p>Your payments will show up here.</p></div>';
   return '<div class="ask-lead">Your latest activity</div><div class="ask-hist">' + list.slice(0, 5).map((a) => {
     const inn = INCOMING.has(a.kind);
-    return '<div class="ah-row"><span class="ah-ic ' + (inn ? 'in' : 'out') + '">' + (inn ? I.inn : I.out) + '</span><div class="ah-mid"><b>' + esc(KIND[a.kind] || String(a.kind).replace(/_/g, ' ')) + (a.counterparty ? ' ' + esc(a.counterparty) : '') + '</b><small>' + esc(a.createdAt ? timeAgo(a.createdAt) : '') + '</small></div><span class="ah-amt' + (inn ? ' pos' : '') + '">' + (inn ? '+' : '') + esc(usd(a.amountMicro)) + '</span></div>';
+    return '<div class="ah-row"><span class="ah-ic ' + (inn ? 'in' : 'out') + '">' + (inn ? I.inn : I.out) + '</span><div class="ah-mid"><b>' + esc(KIND[a.kind] || String(a.kind).replace(/_/g, ' ')) + (a.counterparty ? ' ' + esc(shortWho(a.counterparty)) : '') + '</b><small>' + esc(a.createdAt ? timeAgo(a.createdAt) : '') + '</small></div><span class="ah-amt' + (inn ? ' pos' : '') + '">' + (inn ? '+' : '') + esc(usd(a.amountMicro)) + '</span></div>';
   }).join('') + '</div>';
 }
 
@@ -76,7 +77,7 @@ export function renderAgent(root, session) {
         const b = await api('/api/wallet/balance?address=' + encodeURIComponent(address));
         thinking.innerHTML = balanceHtml(b.micro); return;
       }
-      if (r.intent === 'history') { thinking.innerHTML = historyHtml(r.activity); return; }
+      if (r.intent === 'history') { thinking.classList.add('wide'); thinking.innerHTML = historyHtml(r.activity); return; }
       if (r.intent === 'claim') { thinking.innerHTML = noteHtml(r.message); return; }
       if (r.intent === 'chat') { thinking.innerHTML = '<div class="ask-note">' + esc(r.message) + '</div>'; return; }
       if (r.intent === 'navigate') {

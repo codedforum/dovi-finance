@@ -747,3 +747,9 @@ h2.sec{margin:18px 2px 8px}
   .agent-card{padding:16px}
   .agent-card h1{font-size:26px}
 }
+
+/* Ask DOVI history rows stay inside the card, and the input clears the tab bar */
+.ask-hist{min-width:0;width:100%}
+.ask-hist>.ah-row{min-width:0}
+.ah-amt{flex:none;white-space:nowrap}
+.ask-dock{bottom:92px}

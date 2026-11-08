@@ -252,7 +252,7 @@ async function sellConfirm(ctx, { userId, id, txHash }) {
 function finishSell(ctx, o) {
   setStatus(ctx, o.id, 'completed');
   const b = JSON.parse(o.bank_json);
-  ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(o.user_id, 'withdraw', o.tx_hash || o.id, 'Naira to ' + b.bankName + ' ' + b.accountNumber.slice(-4), o.usdc_micro, 'done', nowMs(ctx));
+  ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(o.user_id, 'withdraw', o.tx_hash || o.id, 'naira at ' + b.bankName + ' ' + b.accountNumber.slice(-4), o.usdc_micro, 'done', nowMs(ctx));
   if (ctx.notify) ctx.notify(o.user_id, { type: 'send_confirmed', title: 'Cashed out ' + ngnText(o.ngn_kobo), privateTitle: 'Your naira payout was sent', body: 'Naira is on its way to ' + b.bankName + ' ending ' + b.accountNumber.slice(-4) + '.', amountMicro: o.usdc_micro, action: { label: 'View', href: '/app#activity' } });
   audit(ctx.db, { actor: 'system', action: 'naira.sell_completed', subject: o.id, data: {} });
 }
@@ -265,7 +265,7 @@ async function refundSell(ctx, o, reason) {
   try {
     const t = await ctx.executor.sendUsdc({ to, amountMicro: o.usdc_micro });
     setStatus(ctx, o.id, 'refunded', reason, { refund_tx: t.txHash });
-    ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(o.user_id, 'topup', t.txHash, 'Naira cash out returned', o.usdc_micro, 'done', nowMs(ctx));
+    ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(o.user_id, 'topup', t.txHash, 'a returned cash out', o.usdc_micro, 'done', nowMs(ctx));
     if (ctx.notify) ctx.notify(o.user_id, { type: 'send_confirmed', title: 'Cash out returned ' + formatUsd(BigInt(o.usdc_micro)), privateTitle: 'Your cash out was returned', body: 'The naira payout could not be made, so your USDC is back in your DOVI account.', amountMicro: o.usdc_micro, action: { label: 'View', href: '/app#activity' } });
     audit(ctx.db, { actor: 'system', action: 'naira.sell_refunded', subject: o.id, data: { reason, txHash: t.txHash } });
   } catch (e) { needsAttention(ctx, o, e && e.broadcast ? 'refund_unconfirmed' : 'refund_failed'); }
