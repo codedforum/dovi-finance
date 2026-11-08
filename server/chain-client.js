@@ -42,6 +42,21 @@ function makeChainClient(cfg, client = null) {
       const [a, b] = await Promise.all(['reserveA', 'reserveB'].map((functionName) => pc.readContract({ address: pool, abi: POOL_ABI, functionName })));
       return { a: BigInt(a), b: BigInt(b) };
     },
+    async poolFindSwap({ pool, trader, tokenIn, amountIn, lookback = 1200n, step = 190n }) {
+      const head = await pc.getBlockNumber();
+      const floor = head > lookback ? head - lookback : 0n;
+      const event = parseAbiItem('event Swap(address indexed trader,address indexed tokenIn,uint256 amountIn,uint256 amountOut)');
+      let hi = head;
+      while (hi >= floor) {
+        const lo = hi - step + 1n > floor ? hi - step + 1n : floor;
+        const logs = await pc.getLogs({ address: pool, event, args: { trader, tokenIn }, fromBlock: lo, toBlock: hi });
+        const hit = logs.filter((l) => l.args.amountIn === BigInt(amountIn)).pop();
+        if (hit) return { txHash: hit.transactionHash, amountOut: BigInt(hit.args.amountOut) };
+        if (lo <= floor) break;
+        hi = lo - 1n;
+      }
+      return null;
+    },
     async poolQuote(pool, tokenIn, amountIn) { return BigInt(await pc.readContract({ address: pool, abi: POOL_ABI, functionName: 'quote', args: [tokenIn, amountIn] })); },
     async readLock(id) { try { return Number(await pc.readContract({ address, abi, functionName: 'reclaimAfter', args: [id] })); } catch { return 0; } },
     async usdcBalance(owner) { return pc.readContract({ address: cfg.base.usdc, abi: ERC20_ABI, functionName: 'balanceOf', args: [owner] }); },

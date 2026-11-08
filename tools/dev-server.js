@@ -87,6 +87,7 @@ http.createServer(async (req, res) => {
         const d = decodeFunctionData({ abi: require('../server/chain-client').POOL_ABI, data: c.data });
         const usdcIn = String(d.args[0]).toLowerCase() === ctx.cfg.base.usdc.toLowerCase();
         const out = await ctx.chain.poolQuote(c.to, d.args[0], d.args[1]);
+        ctx.chain.swaps.push({ trader: from, tokenIn: d.args[0], amountIn: d.args[1], amountOut: out, txHash: '0x' + crypto.randomBytes(32).toString('hex') });
         if (usdcIn) { ctx.chain.pool.a += d.args[1]; ctx.chain.pool.b -= out; } else { ctx.chain.pool.b += d.args[1]; ctx.chain.pool.a -= out; }
       } else if (c.to.toLowerCase() === ctx.cfg.claim.contract.toLowerCase()) {
         let d; try { d = decodeFunctionData({ abi, data: c.data }); } catch { d = decodeFunctionData({ abi: require('../server/abi/DoviClaimV4.json'), data: c.data }); }

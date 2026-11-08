@@ -1,8 +1,8 @@
 'use strict';
 
-const TYPES = ['payment_received', 'claim_created', 'claim_opened', 'claim_completed', 'claim_expiring', 'claim_returned', 'request_received', 'send_confirmed', 'send_failed', 'cap_reached', 'security_login', 'system'];
+const TYPES = ['payment_received', 'claim_created', 'claim_opened', 'claim_completed', 'claim_expiring', 'claim_returned', 'request_received', 'send_confirmed', 'send_failed', 'swap_completed', 'cap_reached', 'security_login', 'system'];
 const GROUPS = {
-  money: ['payment_received', 'send_confirmed', 'send_failed', 'request_received'],
+  money: ['payment_received', 'send_confirmed', 'send_failed', 'request_received', 'swap_completed'],
   claims: ['claim_created', 'claim_opened', 'claim_completed', 'claim_expiring', 'claim_returned'],
   security: ['security_login', 'cap_reached', 'system'],
 };

@@ -428,6 +428,7 @@ function createApp(ctx) {
   authed('GET', '/api/swap/options', async () => swap.options(ctx), { rl: ['bal', 120] });
   authed('POST', '/api/swap/quote', async ({ body }) => { const q = await swap.quote(ctx, { from: body.from, to: body.to, amount: body.amount, slippageBps: body.slippageBps }); return q.view; }, { rl: ['bal', 120] });
   authed('POST', '/api/swap/prepare', async ({ user, body }) => { assertActive(user); return swap.prepare(ctx, { userId: user.id, from: body.from, to: body.to, amount: body.amount, address: body.address, slippageBps: body.slippageBps }); }, { rl: ['money', 30] });
+  authed('POST', '/api/swap/confirmed', async ({ user, body }) => swap.confirm(ctx, { userId: user.id, from: body.from, to: body.to, amount: body.amount, address: body.address }), { rl: ['money', 60] });
   /* account recovery */
   authed('POST', '/api/recovery/request', async ({ user, body }) => recovery.request(ctx, { requesterUserId: user.id, lost: body.lost, note: body.note }), { rl: ['auth', 5] });
   authed('GET', '/api/recovery/mine', async ({ user }) => ({ enabled: !!ctx.cfg.recovery.enabled, mine: recovery.mine(ctx, user.id), incoming: recovery.incomingFor(ctx, user.id) }), { rl: ['bal', 60] });

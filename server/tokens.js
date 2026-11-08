@@ -6,6 +6,7 @@ const abi4 = require('./abi/DoviClaimV4.json');
 const { ERC20_ABI } = require('./chain-client');
 const { newClaimId, recipientHash, normalizeProviderId, parseAddress, IdError } = require('./ids');
 const { audit } = require('./audit');
+const { recordActivity } = require('./activity');
 const { findUserByIdentity, userHasIdentity } = require('./identity');
 const emails = require('./emails/templates');
 
@@ -106,6 +107,7 @@ async function confirmFunded(ctx, { claimId, userId, txHash }) {
   if (!Number(won.changes)) return view(ctx, load(ctx, claimId));
   audit(ctx.db, { actor: 'user:' + userId, action: 'token.funded', subject: claimId, data: { txHash } });
   const fresh = load(ctx, claimId); const v = view(ctx, fresh);
+  recordActivity(ctx.db, { userId, kind: 'token_sent', ref: claimId, counterparty: row.recipient_label, amountText: v.amountText, now: nowMs(ctx) });
   const sender = ctx.db.prepare('SELECT display_name FROM users WHERE id = ?').get(userId);
   notify(ctx, userId, { ref: claimId, type: 'claim_created', title: v.amountText + ' ready to claim', privateTitle: 'Payment ready to claim', body: 'Waiting for ' + row.recipient_label + '. Share the link if they have not seen it.' });
   if (row.recipient_kind === 'email' && ctx.mailer) {
@@ -159,6 +161,7 @@ async function confirmClaimed(ctx, { claimId, userId, txHash }) {
   if (!Number(won.changes)) return view(ctx, load(ctx, claimId));
   audit(ctx.db, { actor: 'user:' + userId, action: 'token.claimed', subject: claimId, data: { txHash } });
   const v = view(ctx, load(ctx, claimId));
+  recordActivity(ctx.db, { userId, kind: 'token_received', ref: claimId, counterparty: null, amountText: v.amountText, now: nowMs(ctx) });
   notify(ctx, row.sender_user_id, { ref: claimId, type: 'claim_completed', title: row.recipient_label + ' claimed ' + v.amountText, privateTitle: 'Your payment was claimed', body: 'It arrived. Thanks for using DOVI.' });
   notify(ctx, userId, { ref: claimId, type: 'payment_received', title: 'You received ' + v.amountText, privateTitle: 'You received a payment', body: 'It is in your DOVI account.' });
   return v;
@@ -183,6 +186,7 @@ async function confirmReclaimed(ctx, { claimId, userId, txHash }) {
   if (!Number(won.changes)) return view(ctx, load(ctx, claimId));
   audit(ctx.db, { actor: 'user:' + userId, action: 'token.reclaimed', subject: claimId, data: { txHash } });
   const v = view(ctx, load(ctx, claimId));
+  recordActivity(ctx.db, { userId, kind: 'token_returned', ref: claimId, counterparty: row.recipient_label, amountText: v.amountText, now: nowMs(ctx) });
   notify(ctx, userId, { ref: claimId, type: 'claim_returned', title: v.amountText + ' returned to you', privateTitle: 'A payment was returned to you', body: 'You got back the full amount.' });
   return v;
 }

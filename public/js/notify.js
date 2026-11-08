@@ -2,7 +2,7 @@ import { api } from './api.js?v=dev';
 import { esc, safeHref, timeAgo } from './format.js?v=dev';
 import { toast, sheet } from './ui.js?v=dev';
 
-const ICON = { payment_received: '↙', claim_created: '✉', claim_opened: '👀', claim_completed: '✓', claim_expiring: '⏳', claim_returned: '↩', request_received: '✋', send_confirmed: '✓', send_failed: '!', cap_reached: '!', security_login: '🔒', system: 'i' };
+const ICON = { payment_received: '↙', claim_created: '✉', claim_opened: '👀', claim_completed: '✓', claim_expiring: '⏳', claim_returned: '↩', request_received: '✋', send_confirmed: '✓', send_failed: '!', swap_completed: '⇄', cap_reached: '!', security_login: '🔒', system: 'i' };
 const TONE = { send_failed: 'bad', cap_reached: 'warn-t', claim_expiring: 'warn-t', security_login: 'warn-t' };
 
 let unread = 0; let es = null; let poll = null; let bellEl = null;

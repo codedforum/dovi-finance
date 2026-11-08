@@ -9,6 +9,7 @@ import { particles } from './fx.js?v=dev';
 const STATUS = { funded: 'Waiting to be claimed', expired: 'Expired', claimed: 'Claimed', returned: 'Taken back', draft: 'Not sent' };
 const KIND = {
   claim_funded: ['↗', 'Sent to', false], claim_sent: ['✓', 'Claimed by', false], claim_expired: ['⏱', 'Expired, sent to', false],
+  swap: ['⇄', 'Swapped', false], token_sent: ['↗', 'Sent to', false], token_received: ['↙', 'Received', true], token_returned: ['↩', 'Taken back from', true],
   claim_returned: ['↩', 'Taken back from', true], claim_received: ['↙', 'Received', true], send: ['↗', 'Sent to', false], receive: ['↙', 'Received', true], topup: ['↧', 'Added via', true], withdraw: ['⇥', 'Withdrew to', false],
 };
 
@@ -37,10 +38,10 @@ function claimRow(c) {
 function histRow(x) {
   const k = KIND[x.kind] || ['•', x.kind, false];
   const inb = k[2];
-  const neutral = ['claim_sent', 'claim_expired'].includes(x.kind);
+  const neutral = ['claim_sent', 'claim_expired', 'swap'].includes(x.kind);
   const who = x.counterparty ? ' ' + esc(x.counterparty) : '';
   const tail = x.kind === 'claim_returned' ? ', you got it back in full' : '';
-  return '<div class="item tap" role="button" tabindex="0" data-act="' + esc(x.id) + '" data-ref="' + esc(x.ref || '') + '" data-kind="' + esc(x.kind) + '"><div class="ico' + (inb ? ' in' : '') + '" aria-hidden="true">' + esc(k[0]) + '</div><div class="mid"><div class="t">' + esc(k[1]) + who + '</div><div class="d">' + esc(fmtDateTime(x.createdAt)) + ', ' + esc(timeAgo(x.createdAt)) + esc(tail) + '</div></div><div class="amt' + (inb ? ' pos' : '') + '">' + (neutral ? '' : inb ? '+' : '-') + esc(usd(x.amountMicro).replace('-', '')) + '</div></div>';
+  return '<div class="item tap" role="button" tabindex="0" data-act="' + esc(x.id) + '" data-ref="' + esc(x.ref || '') + '" data-kind="' + esc(x.kind) + '"><div class="ico' + (inb ? ' in' : '') + '" aria-hidden="true">' + esc(k[0]) + '</div><div class="mid"><div class="t">' + esc(k[1]) + who + '</div><div class="d">' + esc(fmtDateTime(x.createdAt)) + ', ' + esc(timeAgo(x.createdAt)) + esc(tail) + '</div></div><div class="amt' + (inb ? ' pos' : '') + '">' + (x.amountText ? esc(x.amountText) : (neutral ? '' : inb ? '+' : '-') + esc(usd(x.amountMicro).replace('-', ''))) + '</div></div>';
 }
 
 const STEPS = [['prep', 'Refund prepared'], ['send', 'Sending your refund'], ['confirm', 'Confirming on the network'], ['done', 'Money back in your account']];
@@ -137,7 +138,7 @@ export async function openDetail(claimId, { reload = () => {} } = {}) {
   const tb = s.el.querySelector('#tb'); if (tb) tb.addEventListener('click', () => { s.close(); confirmTakeBack(d, { onDone: reload }); });
 }
 
-const GROUPS = [['', 'All'], ['sent', 'Sent'], ['received', 'Received'], ['returned', 'Returned'], ['added', 'Added'], ['withdrawn', 'Withdrawn']];
+const GROUPS = [['', 'All'], ['sent', 'Sent'], ['received', 'Received'], ['returned', 'Returned'], ['swaps', 'Swaps'], ['added', 'Added'], ['withdrawn', 'Withdrawn']];
 const RANGES = [['', 'All time'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days']];
 
 export async function renderActivity(root) {
@@ -186,7 +187,7 @@ export async function renderActivity(root) {
     const rc = ev.target.closest('[data-reclaim]');
     if (rc) { const c = claims.find((x) => x.claimId === rc.dataset.reclaim); if (c) confirmTakeBack(c, { onDone: load }); return; }
     const row = ev.target.closest('[data-claim],[data-act]'); if (!row) return;
-    const id = row.dataset.claim || (/^0x[0-9a-f]{64}$/.test(row.dataset.ref) && !['send', 'receive'].includes(row.dataset.kind) ? row.dataset.ref : null);
+    const id = row.dataset.claim || (/^0x[0-9a-f]{64}$/.test(row.dataset.ref) && !['send', 'receive', 'swap', 'token_sent', 'token_received', 'token_returned'].includes(row.dataset.kind) ? row.dataset.ref : null);
     if (id) openDetail(id, { reload: load });
   };
   root.addEventListener('click', act);

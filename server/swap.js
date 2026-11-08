@@ -5,6 +5,7 @@ const { encodeFunctionData, parseUnits, formatUnits } = require('viem');
 const { ERC20_ABI, POOL_ABI } = require('./chain-client');
 const { parseAddress } = require('./ids');
 const { audit } = require('./audit');
+const { recordActivity } = require('./activity');
 const { show } = require('./tokens');
 
 class SwapError extends Error { constructor(code, message, status = 400) { super(message || code); this.name = 'SwapError'; this.code = code; this.status = status; } }
@@ -64,7 +65,7 @@ async function prepare(ctx, { userId, from, to, amount, address, slippageBps }) 
   if (have !== null && have < q.amountIn) throw new SwapError('insufficient', 'You have ' + show(have, q.a.decimals) + ' ' + q.a.symbol + ' and this is ' + show(q.amountIn, q.a.decimals) + '. Lower the amount.', 409);
   audit(ctx.db, { actor: 'user:' + userId, action: 'swap.prepare', data: { from: q.from, to: q.to, amountIn: q.amountIn.toString(), minOut: q.minOut.toString() } });
   return {
-    ...q.view, amountInUnits: q.amountIn.toString(), minOutUnits: q.minOut.toString(),
+    ...q.view, fromSymbol: q.from, toSymbol: q.to, amountText: String(amount).trim(), amountInUnits: q.amountIn.toString(), minOutUnits: q.minOut.toString(),
     txs: [
       { to: q.a.address, value: '0', data: encodeFunctionData({ abi: ERC20_ABI, functionName: 'approve', args: [q.pool, q.amountIn] }), label: 'Approve' },
       { to: q.pool, value: '0', data: encodeFunctionData({ abi: POOL_ABI, functionName: 'swap', args: [q.a.address, q.amountIn, q.minOut, addr] }), label: 'Swap' },
@@ -72,4 +73,22 @@ async function prepare(ctx, { userId, from, to, amount, address, slippageBps }) 
   };
 }
 
-module.exports = { SwapError, options, quote, prepare };
+/* the swap itself is made by the person's own wallet; this finds it on chain, then records it once in Activity and Notifications */
+async function confirm(ctx, { userId, from, to, amount, address }) {
+  const l = legs(ctx); if (!l) throw new SwapError('off', 'Swaps are not switched on yet.', 503);
+  const a = pick(l, from); const b = pick(l, to);
+  if (a.symbol === b.symbol) throw new SwapError('same_token', 'Pick two different tokens.');
+  const amountIn = parseIn(amount, a);
+  const found = await ctx.chain.poolFindSwap({ pool: l.pool, trader: parseAddress(address), tokenIn: a.address, amountIn });
+  if (!found) throw new SwapError('not_found_yet', 'The swap is not confirmed on Base yet.', 409);
+  const dup = ctx.db.prepare("SELECT 1 FROM activity WHERE user_id = ? AND kind = 'swap' AND ref = ?").get(userId, found.txHash);
+  const text = show(amountIn, a.decimals) + ' ' + a.symbol + ' for ' + show(found.amountOut, b.decimals) + ' ' + b.symbol;
+  if (!dup) {
+    recordActivity(ctx.db, { userId, kind: 'swap', ref: found.txHash, counterparty: a.symbol + ' to ' + b.symbol, amountText: text, now: ctx.now ? ctx.now() : Date.now() });
+    audit(ctx.db, { actor: 'user:' + userId, action: 'swap.done', subject: found.txHash, data: { from: a.symbol, to: b.symbol } });
+    if (ctx.notify) ctx.notify(userId, { ref: found.txHash, type: 'swap_completed', title: 'Swapped ' + text, privateTitle: 'Swap completed', body: 'Done in the DOVI test pool.', action: { label: 'Open Activity', href: '/app#activity' } });
+  }
+  return { done: true, txHash: found.txHash, text, from: a.symbol, to: b.symbol };
+}
+
+module.exports = { SwapError, options, quote, prepare, confirm };

@@ -26,6 +26,8 @@ function fakeChain() {
     async usdcBalance() { return 7000000n; },
     pool: { a: 5000000000n, b: 50000n * 10n ** 18n },
     async poolReserves() { return this.pool; },
+    swaps: [],
+    async poolFindSwap({ trader, tokenIn, amountIn }) { return this.swaps.find((x) => x.trader.toLowerCase() === String(trader).toLowerCase() && x.tokenIn.toLowerCase() === String(tokenIn).toLowerCase() && x.amountIn === amountIn) || null; },
     async poolQuote(_p, tokenIn, amountIn) { const usdcIn = String(tokenIn).toLowerCase() === String(this.usdcAddr || '').toLowerCase(); const [rIn, rOut] = usdcIn ? [this.pool.a, this.pool.b] : [this.pool.b, this.pool.a]; const f = amountIn * 9970n; return (f * rOut) / (rIn * 10000n + f); },
     tokenClaims: new Map(),
     async readTokenClaim(id) { return this.tokenClaims.get(id) || { sender: '0x0000000000000000000000000000000000000000', token: '0x0000000000000000000000000000000000000000', amount: 0n, expiry: 0, status: 0, recipientHash: '0x' + '00'.repeat(32) }; },

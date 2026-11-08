@@ -34,6 +34,7 @@ export async function sendAndConfirm({ txs, confirm, onStep }) {
 export function okSheet(s, { title, body, extra = '', doneLabel = 'Done' }) {
   s.set('<div class="rv ok"><div class="burst" id="bu" aria-hidden="true"></div><div class="okmark" aria-hidden="true"><svg viewBox="0 0 52 52" width="64" height="64"><circle cx="26" cy="26" r="24" fill="none" stroke="currentColor" stroke-width="3" class="oc"/><path d="M15 27l8 8 14-16" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" class="ok"/></svg></div><h2>' + esc(title) + '</h2><p class="hint" style="text-align:center">' + body + '</p>' + extra + '<div class="rv-actions"><button class="btn block mint" id="dn" type="button">' + esc(doneLabel) + '</button></div></div>');
   particles(s.el.querySelector('#bu'), 22);
+  const dn = s.el.querySelector('#dn'); if (dn) dn.addEventListener('click', () => s.close());
 }
 
 export function failFoot(el, e, retry, closeFn) {

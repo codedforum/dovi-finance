@@ -68,7 +68,7 @@ test('funding is checked against the chain: wrong amount is a mismatch, correct 
   const v = await tokens.confirmFunded(w.ctx, { claimId: d.claimId, userId: w.alice.id, txHash: '0xaa' });
   assert.equal(v.status, 'funded');
   assert.equal(w.ctx.db.prepare('SELECT COUNT(*) n FROM claims').get().n, 0);
-  assert.equal(w.ctx.db.prepare('SELECT COUNT(*) n FROM activity').get().n, 0);
+  assert.equal(w.ctx.db.prepare("SELECT COUNT(*) n FROM activity WHERE kind NOT LIKE 'token_%'").get().n, 0);
   assert.equal(w.ctx.db.prepare('SELECT COUNT(*) n FROM limits_usage').get().n, 0);
 });
 
@@ -118,4 +118,23 @@ test('a send above the wallet balance is refused up front with the balance in th
   const w = world();
   await tokens.checkBalance(w.ctx, { symbol: 'VIBES', amount: '12', address: ADDR.alice });
   await assert.rejects(() => tokens.checkBalance(w.ctx, { symbol: 'VIBES', amount: '13', address: ADDR.alice }), (e) => e.code === 'insufficient' && /12\.5 VIBES/.test(e.message));
+});
+
+test('token payments appear in Activity as sent, received and returned without touching USDC numbers', async () => {
+  const w = world();
+  const act = require('../server/activity');
+  const d = draft(w, { amount: '12' }); fund(w, d);
+  await tokens.confirmFunded(w.ctx, { claimId: d.claimId, userId: w.alice.id });
+  w.ctx.chain.onchainTokenClaim(d.claimId);
+  await tokens.confirmClaimed(w.ctx, { claimId: d.claimId, userId: w.bob.id });
+  const a = act.listActivity(w.ctx.db, w.alice.id); const b = act.listActivity(w.ctx.db, w.bob.id);
+  assert.equal(a[0].kind, 'token_sent'); assert.equal(a[0].amountText, '12 VIBES'); assert.equal(a[0].amountMicro, null);
+  assert.equal(b[0].kind, 'token_received'); assert.equal(act.listActivity(w.ctx.db, w.bob.id, { group: 'received' }).length, 1);
+  const d2 = draft(w); fund(w, d2);
+  await tokens.confirmFunded(w.ctx, { claimId: d2.claimId, userId: w.alice.id });
+  w.ctx.chain.onchainTokenReclaim(d2.claimId);
+  await tokens.confirmReclaimed(w.ctx, { claimId: d2.claimId, userId: w.alice.id });
+  assert.equal(act.listActivity(w.ctx.db, w.alice.id, { group: 'returned' })[0].kind, 'token_returned');
+  assert.match(act.exportCsv(w.ctx.db, w.alice.id), /12 VIBES/);
+  assert.equal(require('../server/me').summary(w.ctx, w.ctx.db.prepare('SELECT * FROM users WHERE id = ?').get(w.alice.id)).stats.sent.n, 0);
 });

@@ -55,3 +55,23 @@ test('prepare builds an approve and a swap that pays the person, and refuses mor
   ctx.chain.tokenBalance = async () => 1000000n;
   assert.equal(await code(() => swap.prepare(ctx, { userId: 1, from: 'USDC', to: 'VIBES', amount: '10', address: ADDR.alice })), 'insufficient');
 });
+
+test('a confirmed swap is recorded once in Activity with a notification, and an unseen swap is not recorded', async () => {
+  const ctx = world();
+  const { user } = require('./helpers');
+  const u = user(ctx, 'email:swapper@mail.com', [['email', 'swapper@mail.com', 'swapper@mail.com']]);
+  ctx.notified = []; ctx.notify = (id, evt) => ctx.notified.push([id, evt]);
+  const args = { userId: u.id, from: 'USDC', to: 'VIBES', amount: '10', address: ADDR.alice };
+  assert.equal(await code(() => swap.confirm(ctx, args)), 'not_found_yet');
+  assert.equal(ctx.db.prepare("SELECT COUNT(*) n FROM activity WHERE kind = 'swap'").get().n, 0);
+  ctx.chain.swaps.push({ trader: ADDR.alice, tokenIn: ctx.cfg.base.usdc, amountIn: 10000000n, amountOut: 99501593821919093327n, txHash: '0x' + 'ab'.repeat(32) });
+  const r = await swap.confirm(ctx, args);
+  assert.equal(r.text, '10 USDC for 99.5015 VIBES');
+  await swap.confirm(ctx, args);
+  const rows = ctx.db.prepare("SELECT * FROM activity WHERE kind = 'swap'").all();
+  assert.equal(rows.length, 1); assert.equal(rows[0].amount_text, '10 USDC for 99.5015 VIBES'); assert.equal(rows[0].amount_micro, null);
+  assert.equal(ctx.notified.length, 1); assert.equal(ctx.notified[0][1].type, 'swap_completed');
+  const list = require('../server/activity').listActivity(ctx.db, u.id, { group: 'swaps' });
+  assert.equal(list.length, 1); assert.equal(list[0].amountText, '10 USDC for 99.5015 VIBES');
+  assert.equal(ctx.db.prepare("SELECT COUNT(*) n FROM limits_usage").get().n, 0);
+});

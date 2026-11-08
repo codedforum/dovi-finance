@@ -1,4 +1,4 @@
-import { api } from './api.js?v=dev';
+import { api, until } from './api.js?v=dev';
 import { esc } from './format.js?v=dev';
 import * as wallet from './wallet.js?v=dev';
 import { sheet, busy, errorText } from './ui.js?v=dev';
@@ -42,15 +42,17 @@ export function openSwap(session, opts, onDone) {
     } catch (e) { form(errorText(e)); }
   }
   async function run(p) {
-    s.set('<div class="rv"><h2>Swapping</h2>' + stepsHtml([['send', 'Approving and swapping'], ['done', 'Done']], NET) + '<div class="rv-foot" id="rf">Keep this window open.</div></div>');
-    const step = stepper(s.el); s.lock(true);
+    s.set('<div class="rv"><h2>Swapping</h2>' + stepsHtml([['send', 'Approving and swapping'], ['confirm', 'Confirming on', true], ['done', 'Done']], NET) + '<div class="rv-foot" id="rf">Keep this window open.</div></div>');
+    const step = stepper(s.el); s.lock(true); let last = 'send';
     try {
       step('send', 'active', 'Approve in your wallet. Network fees are covered.');
       await wallet.sendCalls(p.txs.map((x) => ({ to: x.to, data: x.data })));
-      step('send', 'done'); step('done', 'done'); s.lock(false);
+      step('send', 'done'); step('confirm', 'active', 'Waiting for the network'); last = 'confirm';
+      await until(() => api('/api/swap/confirmed', { method: 'POST', body: { from: p.fromSymbol, to: p.toSymbol, amount: p.amountText, address: session.address } }), { tries: 40, delay: 2000 });
+      step('confirm', 'done'); step('done', 'done'); s.lock(false);
       okSheet(s, { title: 'Swapped', body: esc(p.amountIn) + ' for about ' + esc(p.out) + '.' });
       if (onDone) onDone();
-    } catch (e) { s.lock(false); step('send', 'fail', ''); failFoot(s.el, friendly(e), () => run(p), s.close); }
+    } catch (e) { s.lock(false); step(last, 'fail', ''); failFoot(s.el, friendly(e), last === 'send' ? () => run(p) : null, s.close); }
   }
   form();
 }

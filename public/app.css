@@ -764,3 +764,4 @@ h2.sec{margin:18px 2px 8px}
 .swq-rows b{font-weight:700;color:#07130f;text-align:right}
 .swq-rows b.imp.ok{color:#1c7a47}.swq-rows b.imp.warn{color:#c2540a}.swq-rows b.imp.bad{color:#b42318}
 .swq-note{margin:10px 0 0;font-size:.78rem;color:#56625c}
+.sheet .x{position:relative;z-index:6}
