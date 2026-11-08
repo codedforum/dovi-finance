@@ -175,7 +175,7 @@ h2.sec{margin:34px 2px 14px}
 body:has(.shell[data-screen=welcome]) .tabbar{display:none}
 body:has(.shell[data-screen=welcome]) .shell{padding-bottom:40px}
 
-.lg{width:1.15em;height:1.15em;flex:none;vertical-align:-.2em;display:inline-block}
+svg.lg{width:1.15em;height:1.15em;flex:none;vertical-align:-.2em;display:inline-block}
 .chip .lg{width:15px;height:15px;vertical-align:middle}
 .chip.sm .lg{width:12px;height:12px}
 .hero-card .sub .lg{width:14px;height:14px;vertical-align:-3px}
@@ -841,3 +841,6 @@ h2.sec{margin:20px 2px 8px;font-size:13px}
 .chips{gap:6px;margin:4px 0 10px}
 .chips .chip{min-height:26px;padding:0 9px;font-size:12px}
 .ask-dock{padding-top:6px;gap:6px}
+
+/* review rows: long values such as a full wallet address wrap instead of overflowing */
+.rows .r{align-items:flex-start;gap:12px}.rows .r b{min-width:0;overflow-wrap:anywhere;text-align:right}

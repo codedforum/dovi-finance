@@ -32,7 +32,7 @@ export function inTime(sec, now = Date.now()) {
   return Math.floor(h / 24) + ' days left';
 }
 
-export function safeHref(h) { return typeof h === 'string' && h.startsWith('/') && !h.startsWith('//') ? h : '/app'; }
+export function safeHref(h) { return typeof h === 'string' && /^\/(?![\/\\])[^\\\s]*$/.test(h) ? h : '/app'; }
 
 export function fmtDateTime(ms) {
   if (!ms) return '';

@@ -185,6 +185,7 @@ export function renderSend(root, session, { onDone } = {}) {
   if (pre && pre.to && validAmount(pre.amount)) {
     toEl.value = pre.to; form.querySelector('#am').value = pre.amount; form.querySelector('#nt').value = pre.note || ''; paylink = pre.paylink || null;
     toEl.dispatchEvent(new Event('input'));
+    toast({ title: 'Opened from a link', body: 'Check who you are paying and the amount before you approve.', icon: '!', ms: 9000 });
     setTimeout(() => form.requestSubmit(), 50);
   }
 }

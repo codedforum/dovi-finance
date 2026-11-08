@@ -54,7 +54,7 @@ export function renderAgent(root, session) {
   const chat = root.querySelector('#chat'); const input = root.querySelector('#ci'); const am = root.querySelector('#am');
   const setUsage = (u) => { am.innerHTML = u && u.remaining <= Math.max(3, Math.round(u.limit * 0.1)) ? meterHtml(u) : ''; };
   api('/api/agent/usage').then(setUsage).catch(() => {});
-  setTimeout(() => { const pre = sessionStorage.getItem('dovi.ask'); if (pre) { sessionStorage.removeItem('dovi.ask'); input.value = pre; root.querySelector('#cf').requestSubmit(); } }, 0);
+  setTimeout(() => { let pre = null; try { pre = sessionStorage.getItem('dovi.ask'); if (pre) sessionStorage.removeItem('dovi.ask'); } catch { pre = null; } if (pre) { input.value = pre; root.querySelector('#cf').requestSubmit(); } }, 0);
   const add = (cls, html) => {
     const d = document.createElement('div'); d.className = 'msg ' + cls;
     d.innerHTML = (cls === 'bot' ? '<span class="av">D</span>' : '') + '<div class="bbl">' + html + '</div>';
@@ -95,6 +95,8 @@ export function renderAgent(root, session) {
       thinking.querySelector('[data-no]').addEventListener('click', () => { thinking.classList.remove('wide'); thinking.innerHTML = noteHtml('Okay, cancelled. Nothing was sent.', 'soft'); });
       thinking.querySelector('[data-ap]').addEventListener('click', async (e) => {
         const apBtn = e.currentTarget;
+        if (apBtn.disabled) return;
+        apBtn.disabled = true;
         try {
           const a = await api('/api/agent/' + r.intentId + '/approve', { method: 'POST', body: {} });
           if (!a.ok) { thinking.classList.remove('wide'); thinking.innerHTML = noteHtml(a.message, 'soft'); return; }

@@ -39,7 +39,7 @@ export async function renderHome(root, session, { go }) {
     '<h2 class="sec">Recent <a href="#activity">See all</a></h2><div class="list" id="rc"><div class="skeleton" style="height:60px"></div></div>'
   ].join('');
   particles(root.querySelector('.fxp'), 18);
-  root.querySelector('#ag').addEventListener('submit', (e) => { e.preventDefault(); const q = root.querySelector('#agq').value.trim(); if (q) sessionStorage.setItem('dovi.ask', q); go('agent'); });
+  root.querySelector('#ag').addEventListener('submit', (e) => { e.preventDefault(); const q = root.querySelector('#agq').value.trim(); if (q) { try { sessionStorage.setItem('dovi.ask', q); } catch { /* storage blocked, the question is not carried over */ } } go('agent'); });
   function loadIncoming() {
     api('/api/claims/incoming').then((r) => { const el = root.querySelector('#inc'); if (!el) return; const list = r.incoming || []; el.innerHTML = list.map((c) => '<a class="hero-card" style="display:block;margin:0 0 12px;text-decoration:none;min-height:0;padding:18px 22px" href="' + esc(safeHref(c.path)) + '"><div class="lbl"><span>Waiting for you</span></div><div class="bal" style="font-size:32px">' + esc(usd(c.amountMicro)) + '</div><div class="sub">From ' + esc(c.from) + '. Tap to claim.</div></a>').join(''); }).catch(() => {});
   }

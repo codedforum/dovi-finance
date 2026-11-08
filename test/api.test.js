@@ -897,3 +897,14 @@ test('an operator hold blocks sending, cannot be undone by the account, and the 
   const b = await (await s.call('GET', '/api/banner', {})).json();
   assert.equal(b.banner.text, 'Short pause tonight');
 });
+
+test('logout revokes the session on the server, so a copied cookie stops working', async () => {
+  const s = await boot();
+  const r = await fetch(s.base + '/api/auth/email/verify', { method: 'POST', headers: { 'content-type': 'application/json', origin: s.ctx.cfg.publicUrl }, body: JSON.stringify({ email: 'out@mail.com', code: '123456' }) });
+  const cookie = (r.headers.getSetCookie ? r.headers.getSetCookie() : []).map((c) => c.split(';')[0]).join('; ');
+  assert.equal((await fetch(s.base + '/api/me', { headers: { cookie } })).status, 200);
+  const out = await fetch(s.base + '/api/auth/logout', { method: 'POST', headers: { cookie, origin: s.ctx.cfg.publicUrl, 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(out.status, 200);
+  assert.equal((await fetch(s.base + '/api/me', { headers: { cookie } })).status, 401, 'the old cookie still works after logout');
+  await s.close();
+});

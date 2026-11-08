@@ -57,7 +57,7 @@ async function review(input, session, onDone) {
   try { p = await api('/api/withdraw/prepare', { method: 'POST', body: input }); }
   catch (e) { s.set('<div class="rv"><h2>We could not prepare that</h2><p class="err" role="alert">' + esc(errorText(e)) + '</p><button class="btn block" id="cl" type="button" style="margin-top:14px">Close</button></div>'); s.el.querySelector('#cl').addEventListener('click', s.close); return; }
   const net = await api('/api/public/cdp-config').then((c) => (c.testnet ? 'Base Sepolia' : 'Base')).catch(() => 'Base');
-  s.set('<div class="rv"><h2>Review withdrawal</h2>' + linesHtml(p.preview.lines.map((l) => (l.label === 'To' ? { label: 'To', value: short(l.value) } : l))) + '<p class="note">' + esc(p.preview.note) + '</p><div class="rv-actions"><button class="btn block mint lg" id="go" type="button">Withdraw ' + esc(usd(p.amountMicro)) + '</button><button class="btn block ghost" id="cancel" type="button">Cancel</button></div></div>');
+  s.set('<div class="rv"><h2>Review withdrawal</h2>' + linesHtml(p.preview.lines.map((l) => l)) + '<p class="note">' + esc(p.preview.note) + '</p><div class="rv-actions"><button class="btn block mint lg" id="go" type="button">Withdraw ' + esc(usd(p.amountMicro)) + '</button><button class="btn block ghost" id="cancel" type="button">Cancel</button></div></div>');
   s.el.querySelector('#cancel').addEventListener('click', s.close);
   s.el.querySelector('#go').addEventListener('click', run);
   async function run() {

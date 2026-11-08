@@ -176,7 +176,7 @@ async function refreshBuy(ctx, o) {
 async function buyTestPaid(ctx, { userId, id }) {
   const o = load(ctx, id);
   if (!o || o.user_id !== userId) throw new NairaError('not_found', 'That order was not found.', 404);
-  if (o.rail !== 'sim') throw new NairaError('not_simulated', 'This order is paid by bank transfer.', 409);
+  if (o.rail !== 'sim' || !ctx.cfg.base.testnet) throw new NairaError('not_simulated', 'This order is paid by bank transfer.', 409);
   if (o.status === 'awaiting_payment' && nowMs(ctx) > o.expires_at) { setStatus(ctx, o.id, 'expired'); return view(load(ctx, id)); }
   if (o.status === 'awaiting_payment') await creditBuy(ctx, o);
   return view(load(ctx, id));

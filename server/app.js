@@ -193,7 +193,11 @@ function createApp(ctx) {
     return { jwt: ctx.cdpAuth.mintFor(identity) };
   }, { rl: ['auth', 30] });
   pub('GET', '/api/auth/me', async ({ identity }) => ({ identity }));
-  pub('POST', '/api/auth/logout', async () => ({ ok: true, __cookie: clearCookie({ secure }) }));
+  pub('POST', '/api/auth/logout', async ({ req }) => {
+    const info = sessionInfo(ctx, req);
+    if (info && info.jti) ctx.db.prepare('UPDATE user_sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').run(ctx.now ? ctx.now() : Date.now(), info.jti);
+    return { ok: true, __cookie: clearCookie({ secure }) };
+  });
   pub('GET', '/.well-known/jwks.json', async () => ctx.cdpAuth.jwks());
 
   /* me */
@@ -637,7 +641,8 @@ function createApp(ctx) {
   }
 
   async function handler(req, res) {
-    const url = new URL(req.url, 'http://localhost');
+    let url;
+    try { url = new URL(req.url, 'http://localhost'); } catch { res.writeHead(400, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); return res.end('{"error":"bad_request","message":"Bad request."}'); }
     const pathname = url.pathname;
     if (ctx.cfg.base.testnet) res.setHeader('x-robots-tag', 'noindex, nofollow');
     const t0 = Date.now(); const rid = require('node:crypto').randomBytes(6).toString('hex');

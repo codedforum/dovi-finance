@@ -10,7 +10,7 @@ async function fetchRate(ctx) {
   if (!r.ok) throw new Error('fx_http_' + r.status);
   const j = await r.json();
   const rate = j && j.rates && Number(j.rates.NGN);
-  if (!(rate > 0) || !isFinite(rate)) throw new Error('fx_bad_rate');
+  if (!(rate > 0) || !isFinite(rate) || rate < 50 || rate > 20000) throw new Error('fx_bad_rate');
   return { rate, updatedAt: j.time_last_update_unix ? Number(j.time_last_update_unix) * 1000 : Date.now() };
 }
 

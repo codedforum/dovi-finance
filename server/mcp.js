@@ -37,7 +37,7 @@ async function plan(ctx, keyRow, args) {
   const c = ctx.cfg.claim;
   const user = ctx.db.prepare('SELECT * FROM users WHERE id = ?').get(keyRow.user_id);
   if (!user) throw new ToolError('no_account', 'The account for this key no longer exists.');
-  if (user.frozen_at) throw new ToolError('account_frozen', 'The account is frozen, so nothing can be sent. The owner can unfreeze it in the app.');
+  if (user.frozen_at || user.admin_frozen_at) throw new ToolError('account_frozen', 'The account is frozen, so nothing can be sent. The owner can unfreeze it in the app.');
   const amount = usdArg(args.amount_usd);
   const to = String(args.to || '').trim();
   if (!/^@?[A-Za-z0-9_]{1,15}$/.test(to) && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(to)) throw new ToolError('bad_recipient', 'to must be an X handle like @amara or an email address.');

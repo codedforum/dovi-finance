@@ -37,7 +37,8 @@ export function sheet(html, { onClose, label = 'Dialog', cls = '' } = {}) {
 }
 
 let toastRoot = null;
-export function toast({ title, body = '', icon = '✓', tone = '', action = null, ms = 6000 }) {
+export function toast(opts) {
+  const { title, body = '', icon = '✓', tone = '', action = null, ms = 6000 } = typeof opts === 'string' ? { title: opts } : (opts || {});
   if (!toastRoot) { toastRoot = document.createElement('div'); toastRoot.className = 'toasts'; toastRoot.setAttribute('role', 'status'); toastRoot.setAttribute('aria-live', 'polite'); document.body.appendChild(toastRoot); }
   const t = document.createElement('div');
   t.className = 'toast ' + tone;
@@ -58,7 +59,7 @@ export function toast({ title, body = '', icon = '✓', tone = '', action = null
 
 export async function busy(btn, fn) {
   if (!btn) return fn();
-  if (btn.classList.contains('busy')) return;
+  if (btn.classList.contains('busy')) return new Promise(() => {});
   const html = btn.innerHTML;
   btn.classList.add('busy');
   btn.setAttribute('aria-busy', 'true');

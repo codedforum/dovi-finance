@@ -28,7 +28,7 @@ async function releaseDue(ctx) {
   const rows = ctx.db.prepare("SELECT * FROM claims WHERE status = 'funded' AND needs_release = 1 AND released_at IS NULL AND release_rule IS NOT NULL AND expiry > ? AND ((release_rule = 'time' AND release_at <= ?) OR (release_rule = 'post' AND (release_checked_at IS NULL OR release_checked_at <= ?))) ORDER BY created_at LIMIT 60").all(tSec, tSec, t - CHECK_EVERY_MS);
   const out = [];
   for (const row of rows) {
-    const sender = ctx.db.prepare('SELECT frozen_at FROM users WHERE id = ?').get(row.sender_user_id);
+    const sender = ctx.db.prepare('SELECT frozen_at, admin_frozen_at FROM users WHERE id = ?').get(row.sender_user_id);
     if (sender && (sender.frozen_at || sender.admin_frozen_at)) { out.push({ id: row.id, status: 'held_frozen' }); continue; }
     let due = false;
     if (row.release_rule === 'time') due = row.release_at != null && row.release_at <= tSec;

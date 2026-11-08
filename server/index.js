@@ -50,6 +50,7 @@ const env0 = (ctx) => ctx.env && ctx.env.DOVI_NAIRA;
 const once = (fn) => { let busy = false; return () => { if (busy) return; busy = true; Promise.resolve().then(fn).catch(() => {}).finally(() => { busy = false; }); }; };
 
 function start() {
+  process.on('unhandledRejection', (e) => console.error('[dovi] unhandled rejection', e && e.stack || e));
   const ctx = buildCtx();
   ctx.registry.assertRegistryHonest();
   const { handler } = createApp(ctx);
