@@ -56,7 +56,7 @@ async function quoteFor(ctx, side, amount) {
   if (!fx.available) throw new NairaError('rate_unavailable', 'The naira rate is not available right now. Try again in a moment.', 503);
   const rateMilli = BigInt(Math.round(fx.rate * 1000));
   const fee = BigInt(FEE_BPS);
-  if (side === 'buy') return { rateMilli, usdcMicro: (amount * 10000000n / rateMilli) * (10000n - fee) / 10000n, ngnKobo: amount };
+  if (side === 'buy') { const raw = (amount * 10000000n / rateMilli) * (10000n - fee) / 10000n; return { rateMilli, usdcMicro: raw / 10000n * 10000n, ngnKobo: amount }; }
   return { rateMilli, ngnKobo: (amount * rateMilli / 10000000n) * (10000n - fee) / 10000n, usdcMicro: amount };
 }
 
