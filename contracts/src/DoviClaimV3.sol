@@ -20,7 +20,7 @@ contract DoviClaimV3 is DoviClaimV2 {
     error Locked();
     error BadLock();
 
-    function implementationVersion() external pure override returns (uint16) {
+    function implementationVersion() external pure virtual override returns (uint16) {
         return 3;
     }
 
