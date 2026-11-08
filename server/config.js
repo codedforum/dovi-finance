@@ -58,6 +58,7 @@ function loadConfig(env = process.env) {
       globalCapMicro: int(env, 'DOVI_CAP_GLOBAL_MICRO', 500000000),
       expirySeconds: Number(int(env, 'DOVI_CLAIM_EXPIRY_SECONDS', 604800)),
     },
+    recovery: { enabled: env.DOVI_RECOVERY === '1', delayMs: Number(env.DOVI_RECOVERY_DELAY_MS || (Math.max(1, Number(env.DOVI_RECOVERY_DELAY_HOURS || 72)) * 3600000)) },
     tokens: extraTokens(env, env.DOVI_NETWORK === 'sepolia'),
     attester: { mode: env.DOVI_ATTESTER_MODE || 'local', keyEnv: 'DOVI_ATTESTER_KEY' },
     admins: String(env.DOVI_ADMINS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),

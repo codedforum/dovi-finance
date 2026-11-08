@@ -65,6 +65,14 @@ async function balances(ctx, address) {
   return out;
 }
 
+async function checkBalance(ctx, { symbol, amount, address }) {
+  const t = tokenBySymbol(ctx, symbol);
+  const units = parseAmount(amount, t);
+  let have;
+  try { have = await ctx.chain.tokenBalance(t.address, parseAddress(address)); } catch { return; }
+  if (have < units) throw new TokenError('insufficient', 'You have ' + show(have, t.decimals) + ' ' + t.symbol + ' and this is ' + show(units, t.decimals) + '. Lower the amount' + (t.faucet ? ' or tap Get 100 test ' + t.symbol + '.' : '.'), 409);
+}
+
 function createDraft(ctx, { userId, senderAddress, symbol, amount, kind, providerId, label, idempotencyKey = null, note = null }) {
   ctx.registry.assertLive('base');
   if (!ctx.cfg.claim.contract) throw new TokenError('not_configured', 'Payments are not switched on yet.', 503);
@@ -187,4 +195,4 @@ function listFor(ctx, userId) {
   return { sent, incoming };
 }
 
-module.exports = { TokenError, options, balances, createDraft, confirmFunded, publicView, prepareClaim, confirmClaimed, prepareReclaim, confirmReclaimed, listFor, parseAmount, show };
+module.exports = { TokenError, checkBalance, options, balances, createDraft, confirmFunded, publicView, prepareClaim, confirmClaimed, prepareReclaim, confirmReclaimed, listFor, parseAmount, show };

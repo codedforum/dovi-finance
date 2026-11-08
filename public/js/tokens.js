@@ -5,6 +5,7 @@ import { sheet, busy, copy, errorText, toast } from './ui.js?v=dev';
 import { linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=dev';
 
 const NET = 'Base Sepolia';
+const friendly = (e) => /estimate gas|execution reverted|useroperation reverted/i.test(String(e && e.message)) ? new Error('The network could not prepare this payment. Check that you have enough ' + 'VIBES for the amount, then try again.') : e;
 const STATUS = { funded: 'Waiting', claimed: 'Claimed', returned: 'Returned', expired: 'Expired', pending: 'Pending' };
 
 async function tokenInfo() { try { const o = await api('/api/tokens'); return o && o.enabled ? o : null; } catch { return null; } }
@@ -64,7 +65,7 @@ export function openTokenSend(session, t, onDone) {
       okSheet(s, { title: 'Sent', body: esc(v.amountText) + ' is waiting for ' + esc(v.to) + '.', extra: '<button class="btn block" id="cp" type="button">Copy claim link</button>', doneLabel: 'Done' });
       const cp = s.el.querySelector('#cp'); if (cp) cp.addEventListener('click', () => copy(v.link));
       if (onDone) onDone();
-    } catch (e) { s.lock(false); step(last, 'fail', ''); failFoot(s.el, e, last === 'send' ? () => run(d) : null, s.close); }
+    } catch (e) { s.lock(false); step(last, 'fail', ''); failFoot(s.el, friendly(e), last === 'send' ? () => run(d) : null, s.close); }
   }
   form();
 }
@@ -83,7 +84,7 @@ export async function openTokenClaim(id, session, onDone) {
       const v = await sendAndConfirm({ txs: [p.tx], confirm: () => api('/api/tokens/' + encodeURIComponent(id) + '/claimed', { method: 'POST', body: {} }), onStep: (i, st, x) => { last = i; step(i, st, x); } });
       s.lock(false); okSheet(s, { title: 'Claimed', body: esc(v.amountText) + ' is in your account.' });
       if (onDone) onDone();
-    } catch (e) { s.lock(false); step(last, 'fail', ''); failFoot(s.el, e, null, s.close); }
+    } catch (e) { s.lock(false); step(last, 'fail', ''); failFoot(s.el, friendly(e), null, s.close); }
   });
 }
 
@@ -95,7 +96,7 @@ async function takeBack(id, onDone) {
     const v = await sendAndConfirm({ txs: [p.tx], confirm: () => api('/api/tokens/' + encodeURIComponent(id) + '/reclaimed', { method: 'POST', body: {} }), onStep: (i, st, x) => { last = i; step(i, st, x); } });
     s.lock(false); okSheet(s, { title: 'Returned', body: esc(v.amountText) + ' is back in your account.' });
     if (onDone) onDone();
-  } catch (e) { s.lock(false); step(last, 'fail', ''); failFoot(s.el, e, null, s.close); }
+  } catch (e) { s.lock(false); step(last, 'fail', ''); failFoot(s.el, friendly(e), null, s.close); }
 }
 
 void timeAgo; void toast;

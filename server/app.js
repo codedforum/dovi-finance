@@ -22,6 +22,7 @@ const withdraw = require('./withdraw');
 const naira = require('./naira');
 const controls = require('./controls');
 const tokens = require('./tokens');
+const recovery = require('./recovery');
 const xpay = require('./xpay');
 const agentkeys = require('./agentkeys');
 const legal = require('./legal');
@@ -422,6 +423,15 @@ function createApp(ctx) {
   authed('POST', '/api/claims/:id/claimed', async ({ user, params, body }) => claims.confirmClaimed(ctx, { claimId: params.id, userId: user.id, txHash: body.txHash }), { rl: ['money', 60] });
   authed('POST', '/api/claims/:id/prepare-reclaim', async ({ user, params }) => claims.prepareReclaimChecked(ctx, { claimId: params.id, userId: user.id }), { rl: ['money', 20] });
   authed('POST', '/api/claims/:id/reclaimed', async ({ user, params, body }) => claims.confirmReclaimed(ctx, { claimId: params.id, userId: user.id, txHash: body.txHash }), { rl: ['money', 60] });
+  /* account recovery */
+  authed('POST', '/api/recovery/request', async ({ user, body }) => recovery.request(ctx, { requesterUserId: user.id, lost: body.lost, note: body.note }), { rl: ['auth', 5] });
+  authed('GET', '/api/recovery/mine', async ({ user }) => ({ enabled: !!ctx.cfg.recovery.enabled, mine: recovery.mine(ctx, user.id), incoming: recovery.incomingFor(ctx, user.id) }), { rl: ['bal', 60] });
+  authed('POST', '/api/recovery/:id/complete', async ({ user, params }) => recovery.complete(ctx, { id: params.id, requesterUserId: user.id }), { rl: ['auth', 10] });
+  authed('POST', '/api/recovery/:id/cancel', async ({ user, params }) => recovery.cancelByOwner(ctx, { userId: user.id, id: params.id }), { rl: ['auth', 10] });
+  pub('POST', '/api/recovery/cancel', async ({ body }) => recovery.cancelByToken(ctx, { token: String(body.token || '').slice(0, 80) }), { rl: ['auth', 10] });
+  admin('GET', '/api/admin/recovery', async () => ({ requests: recovery.adminList(ctx) }));
+  admin('POST', '/api/admin/recovery/:id/approve', async ({ user, params, body }) => recovery.approve(ctx, { id: params.id, actor: 'admin:' + user.id, revokeLost: body.revokeLost !== false }));
+  admin('POST', '/api/admin/recovery/:id/reject', async ({ user, params, body }) => recovery.reject(ctx, { id: params.id, actor: 'admin:' + user.id, reason: body.reason }));
   /* extra tokens */
   authed('GET', '/api/tokens', async ({ user }) => {
     const o = tokens.options(ctx);
@@ -433,6 +443,7 @@ function createApp(ctx) {
   authed('POST', '/api/tokens/draft', async ({ user, body }) => {
     assertActive(user);
     const r = await resolveRecipient(ctx, body.to);
+    await tokens.checkBalance(ctx, { symbol: body.symbol, amount: body.amount, address: body.address });
     return tokens.createDraft(ctx, { userId: user.id, senderAddress: body.address, symbol: body.symbol, amount: body.amount, kind: r.kind, providerId: r.providerId, label: r.label, idempotencyKey: body.idempotencyKey ? String(body.idempotencyKey).slice(0, 80) : null, note: body.note });
   }, { rl: ['money', 30] });
   authed('POST', '/api/tokens/:id/funded', async ({ user, params, body }) => tokens.confirmFunded(ctx, { claimId: params.id, userId: user.id, txHash: body.txHash }), { rl: ['money', 60] });
@@ -627,7 +638,7 @@ function createApp(ctx) {
     res.setHeader('x-request-id', rid);
     if (ctx.reqlog) res.on('finish', () => ctx.reqlog({ ts: new Date(t0).toISOString(), rid, m: req.method, p: require('./reqlog').redact(pathname), s: res.statusCode, ms: Date.now() - t0, u: req.__uid || null }));
     const fail = (e) => {
-      const known = e instanceof HttpError || e instanceof controls.ControlError || e instanceof tokens.TokenError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof naira.NairaError || e instanceof xpay.XPayError || e instanceof agentkeys.AgentKeyError || e instanceof datareq.DataRequestError || e instanceof waitlist.WaitlistError || e instanceof paylinks.PaylinkError || e instanceof receipts.ReceiptError || e instanceof giveaway.GiveawayError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
+      const known = e instanceof HttpError || e instanceof controls.ControlError || e instanceof tokens.TokenError || e instanceof recovery.RecoveryError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof naira.NairaError || e instanceof xpay.XPayError || e instanceof agentkeys.AgentKeyError || e instanceof datareq.DataRequestError || e instanceof waitlist.WaitlistError || e instanceof paylinks.PaylinkError || e instanceof receipts.ReceiptError || e instanceof giveaway.GiveawayError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
       const status = e instanceof ChainNotLive ? 503 : (e.status || (known ? 400 : 500));
       if (!known) console.error('[dovi] unhandled', e && e.stack || e);
       const code = e instanceof ChainNotLive ? 'chain_not_live' : (e.code || 'server_error');

@@ -113,3 +113,9 @@ test('lists show sent and incoming payments with readable amounts', async () => 
   assert.equal(tokens.show(1234500000000000000000n, 18), '1,234.5');
   assert.equal((await tokens.balances(w.ctx, ADDR.alice)).VIBES.text, '12.5');
 });
+
+test('a send above the wallet balance is refused up front with the balance in the message', async () => {
+  const w = world();
+  await tokens.checkBalance(w.ctx, { symbol: 'VIBES', amount: '12', address: ADDR.alice });
+  await assert.rejects(() => tokens.checkBalance(w.ctx, { symbol: 'VIBES', amount: '13', address: ADDR.alice }), (e) => e.code === 'insufficient' && /12\.5 VIBES/.test(e.message));
+});

@@ -79,6 +79,13 @@ const T = {
       text: fromName + ' sent you ' + amountText + ' on DOVI.\n\nClaim it by signing in with this email address. There is no wallet to install and no seed phrase.\nIt expires ' + exp + '. After that the sender can take it back.\n\n' + link + '\n\n' + SAFETY + '\n',
     };
   },
+  recoveryNotice({ title, body, cancelLink }) {
+    return {
+      subject: title,
+      html: layout({ preheader: 'If this was not you, cancel it now.', title, bodyHtml: p(esc(body)) + p('If this was not you, cancel it. Nothing changes until the waiting time is over, and a cancel stops it.'), cta: 'Cancel this request', ctaHref: cancelLink, small: 'If the button does not work, copy this link into your browser:<br>' + esc(cancelLink) }),
+      text: title + '\n\n' + body + '\n\nIf this was not you, cancel it here:\n' + cancelLink + '\n\n' + SAFETY + '\n',
+    };
+  },
   claimReminder({ fromName, amountMicro, link, expiry, now = Date.now() }) {
     const amt = formatUsd(amountMicro); const exp = when(expiry, now);
     return {

@@ -3,6 +3,7 @@ import * as wallet from './wallet.js?v=dev';
 import { signInSheet } from './signin.js?v=dev';
 import { renderHome } from './home.js?v=dev';
 import { openTokenClaim } from './tokens.js?v=dev';
+import { cancelFromLink } from './recovery.js?v=dev';
 import { renderSend } from './send.js?v=dev';
 import { renderActivity, openDetail } from './activity.js?v=dev';
 import { renderAgent } from './agent.js?v=dev';
@@ -57,6 +58,8 @@ async function gate() {
   }
   const cl = params.get('claim');
   if (cl && /^0x[0-9a-f]{64}$/i.test(cl)) { pendingClaim = cl; params.delete('claim'); history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params.toString() : '') + location.hash); }
+  const rcancel = params.get('rcancel');
+  if (rcancel && /^[A-Za-z0-9_-]{20,60}$/.test(rcancel)) { params.delete('rcancel'); history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params.toString() : '') + location.hash); setTimeout(() => cancelFromLink(rcancel), 300); }
   const tcl = params.get('tclaim');
   if (tcl && /^0x[0-9a-f]{64}$/i.test(tcl)) { pendingTokenClaim = tcl; params.delete('tclaim'); history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params.toString() : '') + location.hash); }
   const le = params.get('login_error');
@@ -96,6 +99,7 @@ async function boot() {
     el.querySelector('#fzu').addEventListener('click', async () => { try { await api('/api/account/unfreeze', { method: 'POST', body: {} }); frozenBanner(false); document.dispatchEvent(new CustomEvent('dovi:freeze', { detail: false })); toast({ title: 'Account unfrozen', ms: 3000 }); } catch (e) { toast({ title: 'Could not unfreeze', body: errorText(e), tone: 'bad', icon: '!' }); } });
   };
   frozenBanner(!!me.user.frozen);
+  api('/api/recovery/mine').then((r) => { if (r && r.incoming && r.incoming.length) { const rb = document.createElement('div'); rb.className = 'freezebar'; rb.setAttribute('role', 'alert'); rb.innerHTML = '<span>Someone asked to move your account to a new login. If this was not you, cancel it in Account.</span><a class="btn sm" href="#account">Open</a>'; const tb1 = document.querySelector('.topbar'); if (tb1) tb1.insertAdjacentElement('afterend', rb); } }).catch(() => {});
   if (me.user.held) { const hb = document.createElement('div'); hb.className = 'freezebar'; hb.setAttribute('role', 'status'); hb.innerHTML = '<span>Your account is on hold, so sending is paused. Contact support from the Help page.</span>'; const tb0 = document.querySelector('.topbar'); if (tb0) tb0.insertAdjacentElement('afterend', hb); }
   document.addEventListener('dovi:freeze', (ev) => frozenBanner(!!ev.detail));
   const meBtn = $('#me'); meBtn.hidden = false; meBtn.addEventListener('click', () => openAccountSheet(session, { go }));
