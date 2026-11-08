@@ -46,7 +46,7 @@ function limitsFor(db, userId) {
   return { perClaim: r && r.per_claim_micro != null ? BigInt(r.per_claim_micro) : null, perDay: r && r.per_day_micro != null ? BigInt(r.per_day_micro) : null };
 }
 
-function cleanText(s, n) { return String(s == null ? '' : s).replace(/[—–·]/g, ',').replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n); }
+function cleanText(s, n) { return String(s == null ? '' : s).replace(/[\u2014\u2013\u00b7]/g, ',').replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n); }
 
 function setBanner(ctx, { text, tone = 'info', hours = null, actor }) {
   const now = ctx.now ? ctx.now() : Date.now();
