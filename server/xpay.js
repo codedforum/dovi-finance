@@ -31,6 +31,7 @@ function parseCommand(text, opts = {}) {
   const V = '(?:send|pay|give|tip)'; const H = '@([A-Za-z0-9_]{1,15})'; const N = '(?:\\$\\s*)?(\\d+(?:\\.\\d{1,6})?)(?!,\\d)'; const U = '(?:\\s*(?:usdc|usd|dollars?|bucks|\\$))';
   if (new RegExp('^' + V + '\\s+@[A-Za-z0-9_]{1,15}\\s+@[A-Za-z0-9_]{1,15}', 'i').test(tail)) return { error: 'multiple' };
   if (/^(?:send|pay|give|tip)\b[^\n]*\d,\d{3}/i.test(tail)) return { error: 'amount' };
+  if (/\d(?:\.\d+)?\s*(?:\$\s*(?!usdc?\b|usd\b)[a-z]{2,12}|(?:vibes|eth|weth|btc|wbtc|sol|usdt|dai|bnb|matic|avax|doge|pepe|degen|virtual|near|sui)\b)/i.test(tail)) return { error: 'token' };
   let to = null; let amountText = null; let m;
   if ((m = tail.match(new RegExp('^' + V + '\\s+' + H + '\\s+' + N + U + '?(?![\\w.])', 'i')))) { to = m[1]; amountText = m[2]; }
   else if ((m = tail.match(new RegExp('^' + V + '\\s+' + N + U + '?\\s+(?:to\\s+)?' + H, 'i')))) { amountText = m[1]; to = m[2]; }
@@ -140,6 +141,7 @@ async function processMention(ctx, m) {
   if (cmd.error && !findUserByIdentity(ctx.db, 'x', String(m.authorId))) return done('ignored', 'not_a_user');
   if (cmd.error === 'ambiguous') { say(who + ' which one should I pay? Write it like: send 1 usdc to @name'); return done('rejected', 'ambiguous_recipient'); }
   if (cmd.error === 'multiple') { say(who + ' one person at a time please. Try: send @name 5 usdc'); return done('rejected', 'multiple_recipients'); }
+  if (cmd.error === 'token') { say(who + ' I only pay USDC from X for now. For other tokens use the DOVI app: ' + appLink(ctx, 'home')); return done('rejected', 'unsupported_token'); }
   if (cmd.error) { say(who + ' I could not read that amount. Try: send @name 5 usdc'); return done('rejected', 'bad_amount'); }
 
   const user = findUserByIdentity(ctx.db, 'x', String(m.authorId));

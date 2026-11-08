@@ -21,13 +21,18 @@ export async function mountTokens(root, session) {
     (who.startsWith('From') || v.status === 'funded' ? '<button class="btn sm" data-tk="' + (who.startsWith('From') ? 'claim' : 'back') + '" data-id="' + esc(v.claimId) + '" type="button">' + (who.startsWith('From') ? 'Claim' : 'Take back') + '</button>' : '') + '</div>';
   const rows = mine.incoming.map((v) => row(v, 'From ' + (v.from || 'someone'))).concat(mine.sent.slice(0, 4).map((v) => row(v, 'To ' + v.to))).join('');
   slot.innerHTML = '<h2 class="sec">Test tokens</h2><div class="card tok-card"><div class="rows"><div class="r"><span>' + esc(t.name) + ' <small>(test token)</small></span><b>' + esc(bal ? bal.text : '0') + ' ' + esc(t.symbol) + '</b></div>' + rows + '</div>' +
-    '<button class="btn block" id="tks" type="button">Send ' + esc(t.symbol) + '</button></div>';
+    '<button class="btn block" id="tks" type="button">Send ' + esc(t.symbol) + '</button>' + (t.faucet ? '<button class="btn block ghost" id="tkf" type="button" style="margin-top:8px">Get 100 test ' + esc(t.symbol) + '</button>' : '') + '</div>';
   slot.querySelector('#tks').addEventListener('click', () => openTokenSend(session, t, () => mountTokens(root, session)));
-  slot.addEventListener('click', async (ev) => {
+  const fb = slot.querySelector('#tkf');
+  if (fb) fb.addEventListener('click', async () => {
+    try { await busy(fb, async () => { await wallet.sendCalls([{ to: t.address, data: '0xde5f72fd' }]); await new Promise((r) => setTimeout(r, 2500)); }); toast('Test ' + t.symbol + ' is on its way.'); mountTokens(root, session); }
+    catch (e) { toast(/TooSoon|too soon/i.test(String(e && e.message)) ? 'You can take more in an hour.' : errorText(e)); }
+  });
+  slot.onclick = (ev) => {
     const b = ev.target.closest('[data-tk]'); if (!b) return;
     if (b.dataset.tk === 'claim') openTokenClaim(b.dataset.id, session, () => mountTokens(root, session));
     else takeBack(b.dataset.id, () => mountTokens(root, session));
-  });
+  };
 }
 
 export function openTokenSend(session, t, onDone) {

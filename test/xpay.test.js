@@ -449,3 +449,9 @@ test('a payment asked for later is refused with one reply and nothing is paid', 
   const now = await xpay.processMention(w.ctx, mention('@DoviFinance send @bob 2 usdc'));
   assert.equal(now.status, 'sent'); assert.equal(w.ctx.executor.calls.length, 1);
 });
+
+test('a payment tweet that names another token is refused instead of being paid in USDC', () => {
+  const { parseCommand } = require('../server/xpay');
+  for (const t of ['@DoviFinance send @bob 5 vibes', '@DoviFinance send @bob 5 $VIBES', '@DoviFinance pay @bob 5 eth', '@DoviFinance send @bob 1 sol']) assert.equal(parseCommand(t, {}).error, 'token', t);
+  for (const t of ['@DoviFinance send @bob 5', '@DoviFinance send @bob $5', '@DoviFinance send @bob 5 usdc', '@DoviFinance send 5 to @bob', '@DoviFinance pay @bob 2.5 dollars']) assert.equal(parseCommand(t, {}).amountMicro, BigInt(t.includes('2.5') ? '2500000' : '5000000'), t);
+});

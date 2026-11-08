@@ -34,6 +34,7 @@ ctx.fetch = async (url) => { const h = String(url).split('/').pop().toLowerCase(
 ctx.chain.usdcBalance = async () => 7000000n;
 ctx.executor = { async createClaimFor({ payer, id, recipientHash, amountMicro, expiry }) { ctx.chain.onchainCreate(id, { sender: payer, amount: BigInt(amountMicro), fee: feeFor(BigInt(amountMicro), ctx.cfg.claim), expiry, recipientHash }); return { txHash: '0x' + crypto.randomBytes(32).toString('hex') }; } };
 ctx.chain.readAutoPay = async (payer) => ctx.chain.autoPays.get(String(payer).toLowerCase()) || { perPayment: 0n, perDay: 0n };
+if (process.env.DOVI_DEV_TOKENS === '1') ctx.cfg.tokens = [{ symbol: 'VIBES', name: 'Vibes', address: '0x2222222222222222222222222222222222222222', decimals: 18, minUnits: 10n ** 18n, perClaimUnits: 1000n * 10n ** 18n, test: true }];
 if (process.env.DOVI_DEV_NAIRA === '1') {
   ctx.env = { ...(ctx.env || {}), DOVI_NAIRA: '1' }; ctx.cfg.base.testnet = true;
   ctx.executor.address = async () => '0x00000000000000000000000000000000000e0ec1';
@@ -82,7 +83,10 @@ http.createServer(async (req, res) => {
     const { from, calls } = await readBody(req);
     for (const c of calls) {
       if (c.to.toLowerCase() === ctx.cfg.claim.contract.toLowerCase()) {
-        const d = decodeFunctionData({ abi, data: c.data });
+        let d; try { d = decodeFunctionData({ abi, data: c.data }); } catch { d = decodeFunctionData({ abi: require('../server/abi/DoviClaimV4.json'), data: c.data }); }
+        if (d.functionName === 'createTokenClaim') { const [token, id, hash, amount, expiry] = d.args; ctx.chain.onchainTokenCreate(id, { sender: from, token, amount, expiry, recipientHash: hash }); }
+        if (d.functionName === 'claimToken') ctx.chain.onchainTokenClaim(d.args[0]);
+        if (d.functionName === 'reclaimToken') ctx.chain.onchainTokenReclaim(d.args[0]);
         if (d.functionName === 'createClaim') { const [id, hash, amount, expiry] = d.args; ctx.chain.onchainCreate(id, { sender: from, amount, fee: feeFor(amount, ctx.cfg.claim), expiry, recipientHash: hash }); }
         if (d.functionName === 'createBatch') { const [ids, hashes, amounts, expiry] = d.args; ids.forEach((id, i) => ctx.chain.onchainCreate(id, { sender: from, amount: amounts[i], fee: feeFor(amounts[i], ctx.cfg.claim), expiry, recipientHash: hashes[i] })); }
         if (d.functionName === 'createClaimLocked') { const [id, hash, amount, expiry, lock] = d.args; ctx.chain.onchainCreate(id, { sender: from, amount, fee: feeFor(amount, ctx.cfg.claim), expiry, recipientHash: hash, lock }); }

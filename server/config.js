@@ -17,7 +17,7 @@ function extraTokens(env, testnet) {
   if (testnet && /^0x[0-9a-fA-F]{40}$/.test(addr)) {
     const dec = Number(env.DOVI_TOKEN_VIBES_DECIMALS || 18);
     const unit = 10n ** BigInt(dec);
-    out.push({ symbol: 'VIBES', name: 'Vibes', address: addr, decimals: dec, minUnits: BigInt(env.DOVI_TOKEN_VIBES_MIN || 1) * unit, perClaimUnits: BigInt(env.DOVI_TOKEN_VIBES_CAP || 1000) * unit, test: true });
+    out.push({ symbol: 'VIBES', name: 'Vibes', address: addr, decimals: dec, minUnits: BigInt(env.DOVI_TOKEN_VIBES_MIN || 1) * unit, perClaimUnits: BigInt(env.DOVI_TOKEN_VIBES_CAP || 1000) * unit, test: true, faucet: env.DOVI_TOKEN_VIBES_FAUCET === '1' });
   }
   return out;
 }

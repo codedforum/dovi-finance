@@ -54,7 +54,7 @@ function txsFor(ctx, row) {
 }
 
 function options(ctx) {
-  const list = (ctx.cfg.tokens || []).map((t) => ({ symbol: t.symbol, name: t.name, decimals: t.decimals, address: t.address, min: formatUnits(t.minUnits, t.decimals), max: formatUnits(t.perClaimUnits, t.decimals), test: !!t.test }));
+  const list = (ctx.cfg.tokens || []).map((t) => ({ symbol: t.symbol, name: t.name, decimals: t.decimals, address: t.address, min: formatUnits(t.minUnits, t.decimals), max: formatUnits(t.perClaimUnits, t.decimals), test: !!t.test, faucet: !!t.faucet }));
   return { enabled: list.length > 0 && !!ctx.cfg.claim.contract, tokens: list };
 }
 async function balances(ctx, address) {
