@@ -118,7 +118,7 @@ async function processMention(ctx, m) {
   let viaLLM = false;
   if (!cmd && ctx.intentLLM && /@dovifinance/i.test(String(m.text || '')) && PAYISH.test(String(m.text || ''))) {
     const u0 = findUserByIdentity(ctx.db, 'x', String(m.authorId));
-    const on0 = u0 && !u0.frozen_at && ctx.db.prepare('SELECT 1 FROM autopay WHERE user_id = ? AND enabled = 1').get(u0.id);
+    const on0 = u0 && !u0.frozen_at && !u0.admin_frozen_at && ctx.db.prepare('SELECT 1 FROM autopay WHERE user_id = ? AND enabled = 1').get(u0.id);
     if (on0 && !(ctx.env && ctx.env.DOVI_XPAY_DRY === '1')) {
       try {
         const r = await ctx.intentLLM.classify({ text: m.text, authorId: m.authorId, replyTo: m.isReplyTo, now: nowMs(ctx) });
@@ -144,6 +144,7 @@ async function processMention(ctx, m) {
 
   const user = findUserByIdentity(ctx.db, 'x', String(m.authorId));
   if (!user) { if (!(ctx.env && ctx.env.DOVI_XPAY_ONBOARD === '1')) return done('ignored', 'not_a_user'); if (recentSame(ctx, m.authorId, 'needs_account') || onboardingBurst(ctx)) return done('ignored', 'cooldown'); say(who + ' set up DOVI first, then turn on pay from X: ' + appLink(ctx, 'autopay')); return done('needs_account'); }
+  if (user.admin_frozen_at) { say(who + ' your DOVI account is on hold, so I did not send that. Contact support from the Help page.'); return done('rejected', 'account_on_hold'); }
   if (user.frozen_at) { say(who + ' your DOVI account is frozen, so I did not send that. Unfreeze it in the app: ' + appLink(ctx, 'account')); return done('rejected', 'account_frozen'); }
   const ap = ctx.db.prepare('SELECT * FROM autopay WHERE user_id = ? AND enabled = 1').get(user.id);
   const payer = userAddress(ctx.db, user.id, 'base');

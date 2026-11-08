@@ -753,3 +753,4 @@ h2.sec{margin:18px 2px 8px}
 .ask-hist>.ah-row{min-width:0}
 .ah-amt{flex:none;white-space:nowrap}
 .ask-dock{bottom:92px}
+.notice{margin:8px auto 0;max-width:640px;padding:9px 14px;border-radius:12px;font-size:.86rem;line-height:1.35;text-align:center}.notice.info{background:#fff3e8;color:#9a3d06;border:1px solid #fbd2ae}.notice.warn{background:#fdecec;color:#8a1c1c;border:1px solid #f4b8b8}

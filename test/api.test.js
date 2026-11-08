@@ -880,3 +880,20 @@ test('a follow requirement is enforced at the draw, and the public reply names i
   const said = []; await gw.fromMention(s.ctx, { id: '777', authorId: '555', text: 'x', replyToId: null }, gw.parseGiveaway('@DoviFinance giveaway 5 random winners, follow and reply, $5 each'), { queueReply: (c, id, t) => said.push(t), done: () => {} });
   assert.ok(said.some((t) => /pick 5 winners/.test(t) && /follow us and reply to this post/.test(t)), said.join(' | '));
 });
+
+test('an operator hold blocks sending, cannot be undone by the account, and the notice is public', async () => {
+  const s = await boot();
+  const ADMIN = 'email:admin@dovi.test'; const BOB = 'email:bob@x.co';
+  assert.equal((await s.call('GET', '/api/me', { identity: BOB })).status, 200);
+  const bobRow = s.ctx.db.prepare('SELECT id FROM users ORDER BY id DESC LIMIT 1').get();
+  const users = await (await s.call('GET', '/api/admin/users?q=', { identity: ADMIN })).json();
+  assert.ok(users.users.some((u) => u.id === bobRow.id));
+  assert.equal((await s.call('POST', '/api/admin/users/' + bobRow.id + '/hold', { identity: BOB, body: { on: true } })).status, 403);
+  assert.equal((await s.call('POST', '/api/admin/users/' + bobRow.id + '/hold', { identity: ADMIN, body: { on: true, reason: 'review' } })).status, 200);
+  const d = await s.call('POST', '/api/claims/draft', { identity: BOB, body: { to: 'a@b.co', amount: '5', address: ADDR.alice } });
+  assert.equal(d.status, 423); assert.equal((await d.json()).error, 'account_on_hold');
+  assert.equal((await s.call('POST', '/api/admin/users/' + bobRow.id + '/hold', { identity: ADMIN, body: { on: false } })).status, 200);
+  assert.equal((await s.call('POST', '/api/admin/banner', { identity: ADMIN, body: { text: 'Short pause tonight', tone: 'warn', hours: 2 } })).status, 200);
+  const b = await (await s.call('GET', '/api/banner', {})).json();
+  assert.equal(b.banner.text, 'Short pause tonight');
+});

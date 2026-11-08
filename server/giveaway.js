@@ -179,7 +179,7 @@ async function fromMention(ctx, m, parsed, { queueReply, done }) {
   if (parsed.error) { queueReply(ctx, m.id, parsed.message); return done('rejected', 'giveaway_' + parsed.error); }
   const user = findUserByIdentity(ctx.db, 'x', String(m.authorId));
   if (!user) { queueReply(ctx, m.id, 'Set up DOVI first with this X account, then tag me again: ' + ctx.cfg.publicUrl + '/app'); return done('needs_account'); }
-  if (user.frozen_at) { queueReply(ctx, m.id, 'Your DOVI account is frozen, so I did not start that giveaway.'); return done('rejected', 'account_frozen'); }
+  if (user.frozen_at || user.admin_frozen_at) { queueReply(ctx, m.id, 'Your DOVI account is paused, so I did not start that giveaway.'); return done('rejected', 'account_frozen'); }
   let target = String(m.id);
   if (m.replyToId) {
     let parent = null;

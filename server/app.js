@@ -20,6 +20,7 @@ const requests = require('./requests');
 const batch = require('./batch');
 const withdraw = require('./withdraw');
 const naira = require('./naira');
+const controls = require('./controls');
 const xpay = require('./xpay');
 const agentkeys = require('./agentkeys');
 const legal = require('./legal');
@@ -86,7 +87,7 @@ function createApp(ctx) {
     googleClientId: ctx.env.GOOGLE_CLIENT_ID || null, emailAuth: true, lockEnabled: !!ctx.cfg.claim.lockEnabled, inviteOnly: !!ctx.cfg.inviteOnly, xAuth: !!(ctx.cfg.x.clientId && ctx.cfg.x.redirectUri), mock: !!ctx.devMock,
   }));
 
-  const assertActive = (user) => { if (user && user.frozen_at) throw new HttpError(423, 'account_frozen', 'Your account is frozen, so sending is paused. Unfreeze it in Account to continue.'); };
+  const assertActive = (user) => { if (user && user.admin_frozen_at) throw new HttpError(423, 'account_on_hold', 'Your account is on hold, so sending is paused. Contact support from the Help page.'); if (user && user.frozen_at) throw new HttpError(423, 'account_frozen', 'Your account is frozen, so sending is paused. Unfreeze it in Account to continue.'); };
 
   /* auth */
   pub('POST', '/api/auth/email/start', async ({ body }) => {
@@ -194,7 +195,7 @@ function createApp(ctx) {
 
   /* me */
   authed('GET', '/api/me', async ({ user }) => ({
-    user: { id: user.id, frozen: !!user.frozen_at, name: user.display_name, identities: userIdentities(ctx.db, user.id).map((i) => ({ kind: i.kind, label: i.label || i.provider_id })), address: getAddress(ctx.db, user.id, 'base') },
+    user: { id: user.id, frozen: !!user.frozen_at, held: !!user.admin_frozen_at, name: user.display_name, identities: userIdentities(ctx.db, user.id).map((i) => ({ kind: i.kind, label: i.label || i.provider_id })), address: getAddress(ctx.db, user.id, 'base') },
     unread: notifications.unreadCount(ctx.db, user.id),
   }));
   authed('GET', '/api/me/summary', async ({ user }) => {
@@ -533,6 +534,11 @@ function createApp(ctx) {
   });
   admin('GET', '/api/admin/x-outbox', async () => ({ queued: ctx.db.prepare("SELECT id, reply_to, text, status, created_at FROM x_outbox ORDER BY id DESC LIMIT 50").all(), mentions: ctx.db.prepare('SELECT tweet_id, author_handle, status, detail, claim_id, created_at FROM x_mentions ORDER BY created_at DESC LIMIT 50').all() }));
   admin('POST', '/api/admin/x-outbox/:id/sent', async ({ params }) => { ctx.db.prepare("UPDATE x_outbox SET status = 'sent', sent_at = ? WHERE id = ?").run(ctx.now ? ctx.now() : Date.now(), Number(params.id)); return { ok: true }; });
+  admin('GET', '/api/admin/users', async ({ query }) => ({ users: controls.listUsers(ctx, { q: query ? query.get('q') || '' : '', limit: query ? query.get('limit') : null }) }));
+  admin('POST', '/api/admin/users/:id/hold', async ({ user, params, body }) => controls.setHold(ctx, { userId: params.id, on: !!body.on, reason: body.reason, actor: 'admin:' + user.id }));
+  admin('POST', '/api/admin/users/:id/limits', async ({ user, params, body }) => controls.setLimits(ctx, { userId: params.id, perClaimMicro: body.perClaimMicro, perDayMicro: body.perDayMicro, actor: 'admin:' + user.id }));
+  admin('POST', '/api/admin/banner', async ({ user, body }) => controls.setBanner(ctx, { text: body.text, tone: body.tone, hours: body.hours, actor: 'admin:' + user.id }));
+  pub('GET', '/api/banner', async () => ({ banner: controls.getBanner(ctx) }), { soft: true });
   admin('POST', '/api/admin/sweep', async () => claims.sweep(ctx));
 
   const waitlistOrigins = new Set(String((ctx.env && ctx.env.DOVI_WAITLIST_ORIGINS) || 'https://dovi.finance,https://www.dovi.finance').split(',').map((x) => x.trim()).filter(Boolean));
@@ -602,7 +608,7 @@ function createApp(ctx) {
     res.setHeader('x-request-id', rid);
     if (ctx.reqlog) res.on('finish', () => ctx.reqlog({ ts: new Date(t0).toISOString(), rid, m: req.method, p: require('./reqlog').redact(pathname), s: res.statusCode, ms: Date.now() - t0, u: req.__uid || null }));
     const fail = (e) => {
-      const known = e instanceof HttpError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof naira.NairaError || e instanceof xpay.XPayError || e instanceof agentkeys.AgentKeyError || e instanceof datareq.DataRequestError || e instanceof waitlist.WaitlistError || e instanceof paylinks.PaylinkError || e instanceof receipts.ReceiptError || e instanceof giveaway.GiveawayError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
+      const known = e instanceof HttpError || e instanceof controls.ControlError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof naira.NairaError || e instanceof xpay.XPayError || e instanceof agentkeys.AgentKeyError || e instanceof datareq.DataRequestError || e instanceof waitlist.WaitlistError || e instanceof paylinks.PaylinkError || e instanceof receipts.ReceiptError || e instanceof giveaway.GiveawayError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
       const status = e instanceof ChainNotLive ? 503 : (e.status || (known ? 400 : 500));
       if (!known) console.error('[dovi] unhandled', e && e.stack || e);
       const code = e instanceof ChainNotLive ? 'chain_not_live' : (e.code || 'server_error');

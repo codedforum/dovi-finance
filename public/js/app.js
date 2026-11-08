@@ -104,3 +104,17 @@ $('#bell').addEventListener('click', openPanel);
 $$('.tab').forEach((t) => t.addEventListener('click', () => go(t.dataset.t)));
 window.addEventListener('hashchange', () => { if (session.address) show(); });
 boot().catch((e) => { $('#view').innerHTML = '<p class="err">' + escHtml(errorText(e)) + '</p>'; });
+
+async function showNotice() {
+  try {
+    const r = await api('/api/banner');
+    const old = document.getElementById('notice'); if (old) old.remove();
+    if (!r || !r.banner) return;
+    const d = document.createElement('div');
+    d.id = 'notice'; d.className = 'notice ' + (r.banner.tone === 'warn' ? 'warn' : 'info'); d.setAttribute('role', 'status');
+    d.textContent = r.banner.text;
+    const main = document.getElementById('view'); main.parentNode.insertBefore(d, main);
+  } catch { /* the notice is optional */ }
+}
+showNotice();
+setInterval(showNotice, 300000);

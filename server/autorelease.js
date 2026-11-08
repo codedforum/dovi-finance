@@ -29,7 +29,7 @@ async function releaseDue(ctx) {
   const out = [];
   for (const row of rows) {
     const sender = ctx.db.prepare('SELECT frozen_at FROM users WHERE id = ?').get(row.sender_user_id);
-    if (sender && sender.frozen_at) { out.push({ id: row.id, status: 'held_frozen' }); continue; }
+    if (sender && (sender.frozen_at || sender.admin_frozen_at)) { out.push({ id: row.id, status: 'held_frozen' }); continue; }
     let due = false;
     if (row.release_rule === 'time') due = row.release_at != null && row.release_at <= tSec;
     else if (row.release_rule === 'post') {
