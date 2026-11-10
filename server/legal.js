@@ -78,7 +78,7 @@ function render(ctx, name) {
   const title = pg.title;
   const desc = pg.desc || '';
   const can = pg.canonical || (ctx.cfg.publicUrl + '/' + name);
-  const img = ctx.cfg.ogImage || 'https://dovi.finance/brand/dovi-claim-20261025.jpg';
+  const img = ctx.cfg.ogImage || 'https://dovi.finance/brand/og.jpg';
   const meta = '<meta name="description" content="' + esc(desc) + '">'
     + '<link rel="canonical" href="' + esc(can) + '">'
     + '<meta property="og:type" content="article">'
@@ -87,11 +87,15 @@ function render(ctx, name) {
     + '<meta property="og:title" content="' + esc(title) + '">'
     + '<meta property="og:description" content="' + esc(desc) + '">'
     + '<meta property="og:image" content="' + esc(img) + '">'
+    + '<meta property="og:image:width" content="1200">'
+    + '<meta property="og:image:height" content="630">'
+    + '<meta property="og:image:alt" content="' + esc(title) + '">'
     + '<meta name="twitter:card" content="summary_large_image">'
     + '<meta name="twitter:site" content="@DoviFinance">'
     + '<meta name="twitter:title" content="' + esc(title) + '">'
     + '<meta name="twitter:description" content="' + esc(desc) + '">'
-    + '<meta name="twitter:image" content="' + esc(img) + '">';
+    + '<meta name="twitter:image" content="' + esc(img) + '">'
+    + '<meta name="twitter:image:alt" content="' + esc(title) + '">';
   return appLinks(ctx, shell.replace('<!--TITLE-->', esc(title)).replace('<!--META-->', meta).replace('<!--LEGAL-->', () => pg.body(ctx.cfg.business || {})));
 }
 
@@ -162,7 +166,7 @@ function judges(ctx) {
   const fullTitle = 'DOVI for judges: overview and live demo';
   const jDesc = 'Judge evaluation guide for DOVI. Architecture, live escrow statistics on Base, naira settlement details, and quick test walkthrough.';
   const jCan = 'https://dovi.finance/judges';
-  const jImg = ctx.cfg.ogImage || 'https://dovi.finance/brand/dovi-claim-20261025.jpg';
+  const jImg = ctx.cfg.ogImage || 'https://dovi.finance/brand/og.jpg';
   const jMeta = '<meta name="description" content="' + esc(jDesc) + '">'
     + '<link rel="canonical" href="' + esc(jCan) + '">'
     + '<meta property="og:type" content="article">'
@@ -171,11 +175,15 @@ function judges(ctx) {
     + '<meta property="og:title" content="' + esc(fullTitle) + '">'
     + '<meta property="og:description" content="' + esc(jDesc) + '">'
     + '<meta property="og:image" content="' + esc(jImg) + '">'
+    + '<meta property="og:image:width" content="1200">'
+    + '<meta property="og:image:height" content="630">'
+    + '<meta property="og:image:alt" content="' + esc(fullTitle) + '">'
     + '<meta name="twitter:card" content="summary_large_image">'
     + '<meta name="twitter:site" content="@DoviFinance">'
     + '<meta name="twitter:title" content="' + esc(fullTitle) + '">'
     + '<meta name="twitter:description" content="' + esc(jDesc) + '">'
-    + '<meta name="twitter:image" content="' + esc(jImg) + '">';
+    + '<meta name="twitter:image" content="' + esc(jImg) + '">'
+    + '<meta name="twitter:image:alt" content="' + esc(fullTitle) + '">';
   return appLinks(ctx, fs.readFileSync(path.join(ctx.cfg.publicDir, 'legal.html'), 'utf8').replace('<!--TITLE-->', esc(fullTitle)).replace('<!--META-->', jMeta).replace('<!--LEGAL-->', () => body));
 }
 

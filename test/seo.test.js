@@ -112,6 +112,9 @@ test('seo: public pages serve unique titles under 60 chars, descriptions under 1
       assert.match(html, /<meta property="og:title"/, 'OG title on ' + item.path);
       assert.match(html, /<meta property="og:description"/, 'OG description on ' + item.path);
       assert.match(html, /<meta property="og:image"/, 'OG image on ' + item.path);
+      assert.match(html, /<meta property="og:image:width" content="1200"/, 'OG image width 1200 on ' + item.path);
+      assert.match(html, /<meta property="og:image:height" content="630"/, 'OG image height 630 on ' + item.path);
+      assert.match(html, /<link rel="manifest" href="\/manifest\.json"/, 'Manifest link on ' + item.path);
       assert.match(html, /<meta name="twitter:card"/, 'Twitter card on ' + item.path);
 
       assert.doesNotMatch(html, /[—–·]/, 'No forbidden punctuation on ' + item.path);
@@ -119,6 +122,85 @@ test('seo: public pages serve unique titles under 60 chars, descriptions under 1
   } finally {
     await s.close();
   }
+});
+
+test('seo: unknown routes return HTTP status 404 without soft-404 redirects', async () => {
+  const s = await boot({ DOVI_INDEXABLE: '1', TESTNET: '0' });
+  try {
+    const r1 = await s.call('GET', '/not-a-real-page');
+    assert.equal(r1.status, 404);
+    const r2 = await s.call('GET', '/missing-doc.html');
+    assert.equal(r2.status, 404);
+    const r3 = await s.call('GET', '/api/not-an-endpoint');
+    assert.equal(r3.status, 404);
+  } finally {
+    await s.close();
+  }
+});
+
+test('seo: public pages provide descriptive internal linking and trust signals', async () => {
+  const s = await boot({ DOVI_INDEXABLE: '1', TESTNET: '0' });
+  try {
+    const pages = ['/', '/help', '/live', '/proof', '/terms', '/privacy', '/judges', '/announcement'];
+    for (const p of pages) {
+      const res = await s.call('GET', p);
+      assert.equal(res.status, 200);
+      const html = await res.text();
+      assert.match(html, /href="(\/|https:\/\/[^/]+\/)app"/, 'Links to /app on ' + p);
+      assert.match(html, /href="(\/|https:\/\/[^/]+\/)live"/, 'Links to /live on ' + p);
+      assert.match(html, /href="(\/|https:\/\/[^/]+\/)help"/, 'Links to /help on ' + p);
+      assert.match(html, /href="(\/|https:\/\/[^/]+\/)terms"/, 'Links to /terms on ' + p);
+      assert.match(html, /href="(\/|https:\/\/[^/]+\/)privacy"/, 'Links to /privacy on ' + p);
+      assert.match(html, /https:\/\/x\.com\/DoviFinance/, 'Trust signal: links to DOVI X profile on ' + p);
+      assert.match(html, /https:\/\/github\.com\/codedforum\/dovi-finance/, 'Trust signal: links to open source repo on ' + p);
+    }
+  } finally {
+    await s.close();
+  }
+});
+
+test('seo: og image asset exists and is 1200 by 630', () => {
+  const ogPath = path.join(__dirname, '..', 'public', 'brand', 'og.jpg');
+  assert.ok(fs.existsSync(ogPath), 'public/brand/og.jpg exists');
+  const buf = fs.readFileSync(ogPath);
+  assert.ok(buf.length > 20000, 'og.jpg has non-trivial size: ' + buf.length);
+  // Check JPEG dimensions from frame header
+  let i = 0;
+  let width = 0;
+  let height = 0;
+  while (i < buf.length - 8) {
+    if (buf[i] === 0xff && (buf[i + 1] === 0xc0 || buf[i + 1] === 0xc2)) {
+      height = buf.readUInt16BE(i + 5);
+      width = buf.readUInt16BE(i + 7);
+      break;
+    }
+    i++;
+  }
+  assert.equal(width, 1200, 'OG image width is 1200');
+  assert.equal(height, 630, 'OG image height is 630');
+});
+
+test('seo: live-index.html in dovi-seo-work is valid, has JSON-LD and adheres to copy rules', () => {
+  const p = path.join('dovi-seo-work/live-index.html');
+  assert.ok(fs.existsSync(p), 'live-index.html exists');
+  const html = fs.readFileSync(p, 'utf8');
+
+  assert.doesNotMatch(html, /[—–·]/, 'No forbidden punctuation');
+  assert.doesNotMatch(html, /[→←↑↓↔↕]/, 'No arrow characters');
+  assert.doesNotMatch(html, /zsh\./, 'No zsh template leak');
+
+  const mTitle = /<title>([^<]+)<\/title>/.exec(html);
+  assert.ok(mTitle, 'Title exists');
+  const title = mTitle[1].trim();
+  assert.ok(title.length <= 60, 'Title under 60 chars');
+  assert.equal(title, 'DOVI finance: Send USDC to an X handle or email');
+
+  const mJson = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html);
+  assert.ok(mJson, 'JSON-LD found in live-index.html');
+  const parsed = JSON.parse(mJson[1]);
+  assert.equal(parsed['@context'], 'https://schema.org');
+  const faq = parsed['@graph'].find((x) => x['@type'] === 'FAQPage');
+  assert.ok(faq && faq.mainEntity.length >= 5, 'FAQPage has at least 5 questions');
 });
 
 test('seo: homepage includes valid JSON-LD graph with Organization, WebSite, SoftwareApplication, FinancialProduct, and FAQPage', async () => {
