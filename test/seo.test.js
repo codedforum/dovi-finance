@@ -65,16 +65,16 @@ test('seo: public pages serve unique titles under 60 chars, descriptions under 1
   const s = await boot({ DOVI_INDEXABLE: '1', TESTNET: '0' });
   const pages = [
     { path: '/', titleExpected: 'DOVI finance: Send USDC to an X handle or email' },
-    { path: '/app', titleExpected: 'DOVI App: Send and Claim USDC on Base' },
-    { path: '/live', titleExpected: 'Live Network Numbers: DOVI on Base' },
-    { path: '/help', titleExpected: 'Help and Safety Guide: How DOVI Works' },
-    { path: '/proof', titleExpected: 'Payment Proof and Verification: DOVI' },
-    { path: '/judges', titleExpected: 'DOVI for Judges: Overview and Live Demo' },
-    { path: '/terms', titleExpected: 'DOVI Terms of Service' },
-    { path: '/privacy', titleExpected: 'DOVI Privacy Policy' },
-    { path: '/refunds', titleExpected: 'DOVI Refund Policy' },
-    { path: '/cookies', titleExpected: 'DOVI Cookie Policy' },
-    { path: '/data-request', titleExpected: 'Delete or Export Your Data: DOVI' },
+    { path: '/app', titleExpected: 'DOVI app: send and claim USDC on Base' },
+    { path: '/live', titleExpected: 'Live network numbers: DOVI on Base' },
+    { path: '/help', titleExpected: 'Help and safety guide: how DOVI works' },
+    { path: '/proof', titleExpected: 'Payment proof and verification: DOVI' },
+    { path: '/judges', titleExpected: 'DOVI for judges: overview and live demo' },
+    { path: '/terms', titleExpected: 'DOVI terms of service' },
+    { path: '/privacy', titleExpected: 'DOVI privacy policy' },
+    { path: '/refunds', titleExpected: 'DOVI refund policy' },
+    { path: '/cookies', titleExpected: 'DOVI cookie policy' },
+    { path: '/data-request', titleExpected: 'Delete or export your data: DOVI' },
     { path: '/announcement', titleExpected: 'DOVI is live on the Base test network' },
   ];
 
