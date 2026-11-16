@@ -16,7 +16,7 @@ OUT=$(mktemp -d)
 git archive "$COMMIT" | tar -x -C "$OUT"
 ( cd "$OUT" && node tools/bust.mjs )
 TAR=$(mktemp -u).tgz
-tar czf "$TAR" -C "$OUT" .
+COPYFILE_DISABLE=1 tar czf "$TAR" -C "$OUT" .
 SUM=$(shasum -a 256 "$TAR" | cut -d' ' -f1)
 echo "artifact sha256 $SUM"
 echo "== ship (temp name, verify, then unpack)"
