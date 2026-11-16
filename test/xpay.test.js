@@ -339,6 +339,36 @@ test('a tweet older than three hours is never paid', async () => {
   assert.equal(r.status, 'ignored'); assert.equal(r.detail, 'stale'); assert.equal(w.ctx.executor.calls.length, 0);
 });
 
+test('official mentions are read from the account timeline after the last id, and our own posts are dropped', async () => {
+  const calls = [];
+  const f = async (url, opts) => {
+    calls.push(url);
+    assert.equal(String(opts.headers.authorization).slice(0, 5), 'OAuth');
+    if (url.includes('/2/users/me')) return { ok: true, json: async () => ({ data: { id: '200', username: 'DoviFinance' } }) };
+    return { ok: true, json: async () => ({ data: [
+      { id: '300', text: '@DoviFinance send @bob 2 usdc', author_id: '111', created_at: '2026-11-13T19:07:28.000Z', entities: { mentions: [{ id: '200', username: 'DoviFinance' }, { id: '555', username: 'bob' }] }, referenced_tweets: [{ type: 'replied_to', id: '299' }] },
+      { id: '301', text: 'our reply', author_id: '200', created_at: '2026-11-13T19:08:00.000Z' },
+    ], includes: { users: [{ id: '111', username: 'alice' }, { id: '200', username: 'DoviFinance' }, { id: '555', username: 'bob' }], tweets: [{ id: '299', author_id: '555', text: 'parent' }] }, meta: { result_count: 2 } }) };
+  };
+  const env = { X_POST_CONSUMER_KEY: 'ck', X_POST_CONSUMER_SECRET: 'cs', X_POST_ACCESS_TOKEN: 'at', X_POST_ACCESS_SECRET: 'as', TWITTERAPI_IO_KEY: 'k' };
+  const rd = xpay.makeMentionReader(env, f);
+  assert.equal(rd.intervalMs, 5000);
+  const list = await rd.fetchMentions(0, '2119872264955101652');
+  assert.equal(list.length, 1);
+  assert.equal(list[0].authorHandle, 'alice');
+  assert.equal(list[0].replyToId, '299');
+  assert.equal(list[0].isReplyTo, 'bob');
+  assert.deepEqual(list[0].mentionIds, ['200', '555']);
+  assert.match(calls[0], /\/2\/users\/me/);
+  assert.match(calls[1], /\/2\/users\/200\/mentions/);
+  assert.match(calls[1], /since_id=2119872264955101652/);
+  assert.match(calls[1], /post\.fields=/);
+  assert.doesNotMatch(calls[1], /exclude=/);
+  assert.doesNotMatch(calls.join('\n'), /twitterapi/);
+  await rd.fetchMentions(0, '2119872264955101652');
+  assert.equal(calls.filter((u) => u.includes('/2/users/me')).length, 1);
+});
+
 test('the mention reader follows result pages and drops retweets', async () => {
   const calls = [];
   const pages = [

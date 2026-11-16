@@ -64,7 +64,12 @@ function start() {
   if (ctx.engagement && ctx.cfg.giveaway) timers.push(setInterval(once(() => require('./giveaway').drawDue(ctx).catch((e) => console.error('[dovi] giveaway draw', e.message))), 60 * 1000));
   if (ctx.executor) timers.push(require('./gaswatch').start(ctx));
   if (ctx.executor && env0(ctx) === '1') timers.push(setInterval(once(() => require('./naira').tick(ctx).catch((e) => console.error('[dovi] naira', e.message))), 20 * 1000));
-  if (ctx.mentions && ctx.executor) timers.push(setInterval(once(() => require('./xpay').pollMentions(ctx).catch((e) => console.error('[dovi] x mentions', e.message))), Math.max(1, Number(ctx.env.DOVI_XPAY_POLL_MIN || 5)) * 60 * 1000));
+  if (ctx.mentions && ctx.executor) {
+    const tick = once(() => require('./xpay').pollMentions(ctx).catch((e) => console.error('[dovi] x mentions', e.message)));
+    const every = Math.max(5000, Number(ctx.mentions.intervalMs) || Math.max(1, Number(ctx.env.DOVI_XPAY_POLL_MIN || 5)) * 60 * 1000);
+    if (ctx.mentions.intervalMs) tick();
+    timers.push(setInterval(tick, every));
+  }
   if (ctx.xposter) timers.push(setInterval(once(() => require('./xposter').flushOutbox(ctx).then(() => require('./xposter').flushDms(ctx)).catch((e) => console.error('[dovi] x outbox', e.message))), 20 * 1000));
   timers.forEach((t) => t.unref && t.unref());
   const stop = (sig) => { console.log(sig + ' received, closing DOVI'); ctx.hub.close(); server.close(() => process.exit(0)); setTimeout(() => process.exit(1), 10000).unref(); };

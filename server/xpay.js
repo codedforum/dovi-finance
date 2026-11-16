@@ -9,6 +9,7 @@ const { utcDay } = require('./limits');
 const { audit } = require('./audit');
 const claims = require('./claims');
 const { dmText, queueClaimDm } = require('./xdm');
+const { oauthHeader } = require('./xposter');
 
 class XPayError extends Error {
   constructor(code, message, status = 400) { super(message || code); this.name = 'XPayError'; this.code = code; this.status = status; }
@@ -295,8 +296,84 @@ async function confirmDisable(ctx, { userId }) {
   return getSettings(ctx, userId);
 }
 
-/* mention intake: twitterapi.io search of mentions, newest first, remembered by tweet id */
+const X_API = 'https://api.x.com';
+
+function officialCreds(env) {
+  const creds = { consumerKey: env.X_POST_CONSUMER_KEY, consumerSecret: env.X_POST_CONSUMER_SECRET, token: env.X_POST_ACCESS_TOKEN, tokenSecret: env.X_POST_ACCESS_SECRET };
+  if (!creds.consumerKey || !creds.consumerSecret || !creds.token || !creds.tokenSecret) return null;
+  return creds;
+}
+
+async function xGet(f, creds, path, query) {
+  const url = X_API + path;
+  const r = await f(url + '?' + new URLSearchParams(query).toString(), { headers: { authorization: oauthHeader('GET', url, creds, query), 'user-agent': 'dovi/1.0' } });
+  let j = null; try { j = await r.json(); } catch { j = null; }
+  if (!r.ok) throw new Error('mentions ' + r.status);
+  return j || {};
+}
+
+function mapOfficialMentions(j, handle, selfId) {
+  const users = new Map(((j.includes && j.includes.users) || []).map((u) => [String(u.id), u]));
+  const tweets = new Map(((j.includes && j.includes.tweets) || []).map((t) => [String(t.id), t]));
+  return (j.data || []).filter((t) => !(t.referenced_tweets || []).some((r) => r.type === 'retweeted')).map((t) => {
+    const author = users.get(String(t.author_id)) || {};
+    const replied = (t.referenced_tweets || []).find((r) => r.type === 'replied_to');
+    const parent = replied && tweets.get(String(replied.id));
+    const parentUser = parent && users.get(String(parent.author_id));
+    const mentions = (t.entities && t.entities.mentions) || [];
+    return {
+      id: String(t.id), text: t.text, authorId: String(t.author_id || ''), authorHandle: author.username || null, createdAt: t.created_at,
+      createdSec: Math.floor(new Date(t.created_at).getTime() / 1000) || 0, isReplyTo: (parentUser && parentUser.username) || null,
+      replyToId: replied ? String(replied.id) : null, mentionIds: mentions.map((u) => String(u.id || '')).filter((x) => /^\d+$/.test(x)),
+    };
+  }).filter((t) => t.id && t.authorId && t.authorId !== 'undefined' && t.authorId !== String(selfId) && String(t.authorHandle || '').toLowerCase() !== String(handle).toLowerCase());
+}
+
+function makeOfficialMentionReader(env, f, creds) {
+  const handle = env.DOVI_X_HANDLE || 'DoviFinance';
+  const pollMin = Number(env.DOVI_XPAY_POLL_MIN);
+  let self = null;
+  let holdUntil = 0;
+  return {
+    intervalMs: pollMin > 0 ? Math.max(1, pollMin) * 60 * 1000 : 5 * 1000,
+    async fetchMentions(sinceSec, sinceId = null) {
+      if (Date.now() < holdUntil) return [];
+      try { return await readMentions(); } catch (e) { if (String(e && e.message) === 'mentions 429') holdUntil = Date.now() + 60 * 1000; throw e; }
+      async function readMentions() {
+      if (!self) {
+        const me = await xGet(f, creds, '/2/users/me', { 'user.fields': 'username' });
+        const id = me.data && String(me.data.id || '');
+        const username = me.data && String(me.data.username || '');
+        if (!/^\d{1,25}$/.test(id) || username.toLowerCase() !== String(handle).toLowerCase()) throw new Error('mentions_wrong_account');
+        self = { id };
+      }
+      const query = {
+        max_results: '100',
+        'post.fields': 'created_at,author_id,entities,referenced_tweets,conversation_id',
+        expansions: 'author_id,referenced_tweets.id,referenced_tweets.id.author_id',
+        'user.fields': 'username',
+      };
+      if (sinceId && /^\d{5,25}$/.test(String(sinceId))) query.since_id = String(sinceId);
+      else if (sinceSec) query.start_time = new Date(Number(sinceSec) * 1000).toISOString();
+      const all = [];
+      let token = '';
+      for (let page = 0; page < 5; page++) {
+        const q = token ? { ...query, pagination_token: token } : query;
+        const j = await xGet(f, creds, '/2/users/' + self.id + '/mentions', q);
+        all.push(...mapOfficialMentions(j, handle, self.id));
+        token = j.meta && j.meta.next_token;
+        if (!token) break;
+      }
+      return all;
+      }
+    },
+  };
+}
+
+/* mention intake: official mentions timeline when the posting account is set, otherwise twitterapi.io search */
 function makeMentionReader(env = process.env, f = fetch) {
+  const creds = officialCreds(env);
+  if (creds) return makeOfficialMentionReader(env, f, creds);
   const key = env.TWITTERAPI_IO_KEY; const handle = env.DOVI_X_HANDLE || 'DoviFinance';
   if (!key) return null;
   return {
