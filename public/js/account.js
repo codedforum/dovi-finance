@@ -94,10 +94,21 @@ async function mountSettings(el) {
   const anchor = el.querySelector('.rv-actions'); if (!anchor || el.querySelector('#settings-slot')) return;
   anchor.insertAdjacentHTML('beforebegin', '<div id="settings-slot"></div>');
   const slot = el.querySelector('#settings-slot');
-  let prefs; let sess; let frozen = false;
-  try { let me; [prefs, sess, me] = await Promise.all([api('/api/notification-settings'), api('/api/sessions'), api('/api/me')]); frozen = !!me.user.frozen; } catch { return; }
+  let prefs; let sess; let frozen = false; let swp;
+  try {
+    let me;
+    [prefs, sess, me, swp] = await Promise.all([
+      api('/api/notification-settings'),
+      api('/api/sessions'),
+      api('/api/me'),
+      api('/api/v1/treasury/auto-sweep').catch(() => ({ data: { enabled: false, thresholdAmountNgn: 50000 } }))
+    ]);
+    frozen = !!me.user.frozen;
+  } catch { return; }
   const draw = () => {
+    const swpData = (swp && swp.data) || { enabled: false, thresholdAmountNgn: 50000 };
     slot.innerHTML = '<h3 class="mini">Notifications</h3><div class="card nset">' + sw('nm', 'Money (payments received, sends, requests)', prefs.money) + sw('nc', 'Claims (opened, claimed, expiring, returned)', prefs.claims) + sw('ns', 'Security (new logins, limits, system)', true, true) + sw('nq', 'Quiet hours (no live pop-ups)', prefs.quietOn) + '<div class="qrow"' + (prefs.quietOn ? '' : ' hidden') + '><label>From <select class="input" id="qs">' + HOURS.map((h) => '<option value="' + h * 60 + '"' + (h * 60 === prefs.quietStart ? ' selected' : '') + '>' + hh(h * 60) + '</option>').join('') + '</select></label><label>To <select class="input" id="qe">' + HOURS.map((h) => '<option value="' + h * 60 + '"' + (h * 60 === prefs.quietEnd ? ' selected' : '') + '>' + hh(h * 60) + '</option>').join('') + '</select></label></div><p class="note">Turned off groups create no notifications. Quiet hours still keep them in your list, they just do not pop up.</p></div>'
+      + '<h3 class="mini">Treasury Auto-Sweep</h3><div class="card tset">' + sw('tsw', 'Auto-sweep local fiat into Base USDC', swpData.enabled) + '<div class="trow" id="tsw-wrap"' + (swpData.enabled ? '' : ' style="display:none"') + '><label style="display:flex;align-items:center;justify-content:space-between;margin-top:8px"><span>Threshold (₦)</span><input type="number" class="input" id="tsw-amt" value="' + (swpData.thresholdAmountNgn || 50000) + '" style="width:130px;text-align:right" step="1000" min="1000"></label><p class="note" style="margin-top:6px">Inflows meeting this threshold automatically convert and land as USDC in your Base wallet.</p>' + (swpData.totalSweptKobo > 0 ? '<p class="note mono" style="color:#16c7b7">Total swept: ₦' + Math.floor(swpData.totalSweptKobo / 100).toLocaleString() + '</p>' : '') + '</div></div>'
       + '<h3 class="mini">Devices</h3><div class="card dev">' + (sess.sessions.length ? sess.sessions.map((x) => '<div class="devrow"><div><b>' + esc(x.label) + (x.current ? ' <span class="chip sm">This device</span>' : '') + '</b><small>Signed in ' + esc(timeAgo(x.createdAt)) + ', last active ' + esc(timeAgo(x.lastSeenAt)) + '</small></div><button class="btn sm ghost" data-rv="' + esc(x.id) + '" type="button">' + (x.current ? 'Sign out' : 'Remove') + '</button></div>').join('') : '<p class="note">Devices appear here the next time you sign in.</p>') + '<button class="btn block danger" id="lo" type="button" style="margin-top:10px">Log out everywhere</button></div>'
       + '<h3 class="mini">Safety</h3><div class="card"><b>' + (frozen ? 'Your account is frozen' : 'Freeze account') + '</b><p class="note" style="margin:6px 0 10px">' + (frozen ? 'Sending, batch payouts, withdrawals and Pay from X are paused. You can still receive money and take payments back.' : 'Pause sending, batch payouts, withdrawals and Pay from X at once if you think something is wrong. You can still receive money and take payments back, and unfreeze any time.') + '</p><button class="btn block ' + (frozen ? 'mint' : 'danger') + '" id="fz" type="button">' + (frozen ? 'Unfreeze my account' : 'Freeze my account') + '</button></div>';
     mountRecovery(slot);
@@ -107,6 +118,36 @@ async function mountSettings(el) {
     slot.querySelector('#nq').addEventListener('change', (e) => { slot.querySelector('.qrow').hidden = !e.target.checked; save({ quietOn: e.target.checked }); });
     slot.querySelector('#qs').addEventListener('change', (e) => save({ quietStart: Number(e.target.value), quietOn: true }));
     slot.querySelector('#qe').addEventListener('change', (e) => save({ quietEnd: Number(e.target.value), quietOn: true }));
+    const tswEl = slot.querySelector('#tsw');
+    const tswWrap = slot.querySelector('#tsw-wrap');
+    const tswAmt = slot.querySelector('#tsw-amt');
+    if (tswEl) {
+      tswEl.addEventListener('change', async () => {
+        const on = tswEl.checked;
+        if (tswWrap) tswWrap.style.display = on ? '' : 'none';
+        try {
+          const amt = tswAmt ? tswAmt.value : 50000;
+          await api('/api/v1/treasury/auto-sweep', { method: 'POST', body: { enabled: on ? 1 : 0, thresholdAmount: amt } });
+          swp = await api('/api/v1/treasury/auto-sweep');
+          toast({ title: on ? 'Auto-Sweep Enabled' : 'Auto-Sweep Disabled', ms: 1800 });
+        } catch (e) {
+          tswEl.checked = !on;
+          if (tswWrap) tswWrap.style.display = !on ? '' : 'none';
+          toast({ title: 'Could not update Auto-Sweep', body: errorText(e), tone: 'bad' });
+        }
+      });
+    }
+    if (tswAmt) {
+      tswAmt.addEventListener('change', async () => {
+        try {
+          await api('/api/v1/treasury/auto-sweep', { method: 'POST', body: { enabled: tswEl ? (tswEl.checked ? 1 : 0) : 1, thresholdAmount: tswAmt.value } });
+          swp = await api('/api/v1/treasury/auto-sweep');
+          toast({ title: 'Threshold Updated', ms: 1800 });
+        } catch (e) {
+          toast({ title: 'Could not update threshold', body: errorText(e), tone: 'bad' });
+        }
+      });
+    }
     slot.querySelectorAll('[data-rv]').forEach((b) => b.addEventListener('click', async () => {
       try { const r = await busy(b, () => api('/api/sessions/' + b.dataset.rv + '/revoke', { method: 'POST', body: {} })); if (r.signedOut) { try { await wallet.signOut(); } catch { /* best effort */ } location.href = '/'; return; } sess = await api('/api/sessions'); draw(); toast({ title: 'Device removed', ms: 2500 }); } catch (e) { toast({ title: 'Could not remove it', body: errorText(e), tone: 'bad', icon: '!' }); }
     }));
