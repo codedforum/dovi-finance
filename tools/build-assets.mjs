@@ -26,7 +26,7 @@ function graph(entry) {
   return order;
 }
 
-const PAGES = { 'app.html': 'js/app.js', 'claim.html': 'js/claim.js', 'notifications.html': 'js/notifications-page.js' };
+const PAGES = { 'app.html': 'js/app.js', 'claim.html': 'js/claim.js', 'notifications.html': 'js/notifications-page.js', 'invoice.html': 'js/invoice.js' };
 const outputs = new Map([[path.join(pub, 'dovi.css'), css]]);
 for (const [page, entry] of Object.entries(PAGES)) {
   const f = path.join(pub, page); let html = fs.readFileSync(f, 'utf8');
