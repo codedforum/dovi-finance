@@ -20,6 +20,7 @@ const requests = require('./requests');
 const batch = require('./batch');
 const withdraw = require('./withdraw');
 const naira = require('./naira');
+const dynamicAccounts = require('./dynamic-accounts');
 const controls = require('./controls');
 const tokens = require('./tokens');
 const recovery = require('./recovery');
@@ -492,6 +493,9 @@ function createApp(ctx) {
   authed('POST', '/api/naira/resolve', async ({ body }) => naira.resolveAccount(ctx, { bankCode: body.bankCode, accountNumber: body.accountNumber }), { rl: ['money', 40] });
   authed('GET', '/api/naira/orders/:id', async ({ user, params }) => naira.get(ctx, { userId: user.id, id: params.id }), { rl: ['money', 120] });
   authed('GET', '/api/naira/orders', async ({ user }) => ({ orders: naira.list(ctx, user.id) }));
+  authed('POST', '/api/v1/accounts/dynamic-session', async ({ user, body }) => assertActive(user) || dynamicAccounts.createDynamicSession(ctx, { userId: user.id, amount: body.amount || body.amountNgn, currency: body.currency, expiresInMinutes: body.expiresInMinutes, metadata: body.metadata }), { rl: ['money', 20] });
+  authed('GET', '/api/v1/accounts/dynamic-session/:id', async ({ user, params }) => dynamicAccounts.getDynamicSession(ctx, { userId: user.id, sessionId: params.id }), { rl: ['money', 120] });
+  authed('POST', '/api/v1/accounts/dynamic-session/:id/simulate-deposit', async ({ user, params }) => dynamicAccounts.simulateDeposit(ctx, { userId: user.id, sessionId: params.id }), { rl: ['money', 20] });
   authed('GET', '/api/autopay', async ({ user }) => xpay.getSettings(ctx, user.id));
   authed('POST', '/api/autopay/prepare', async ({ user, body }) => xpay.prepareEnable(ctx, { userId: user.id, perPaymentMicro: parseUsd(body.perPayment), perDayMicro: parseUsd(body.perDay) }), { rl: ['money', 40] });
   authed('POST', '/api/autopay/confirm', async ({ user, body }) => xpay.confirmEnable(ctx, { userId: user.id, perPaymentMicro: parseUsd(body.perPayment), perDayMicro: parseUsd(body.perDay) }), { rl: ['money', 90] });

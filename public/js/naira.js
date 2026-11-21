@@ -53,20 +53,54 @@ export async function openNairaBuy(session, opts, { onDone = null } = {}) {
 
   function pay(o) {
     const exp = o.pay.amountExpectedKobo;
+    const expMs = (o.pay && o.pay.expiresAt) || (Date.now() + 30 * 60 * 1000);
     s.set('<div class="rv"><h2>Pay ' + esc(ngn(exp)) + '</h2>' + (o.simulated ? testBanner : '') +
+      '<div class="dyn-badge" id="ngtimer" style="display:flex;align-items:center;justify-content:center;gap:6px;padding:6px 12px;margin:8px 0 12px;background:rgba(22,199,183,0.12);border:1px solid rgba(22,199,183,0.3);border-radius:8px;font-size:0.82rem;font-weight:600;color:#16c7b7"><span>⏱ Dynamic Session:</span> <span id="ngcd">30:00 remaining</span></div>' +
       '<p class="hint">Transfer exactly this amount, from a bank account in your own name, to the account below. It works for this order only.</p>' +
       linesHtml([{ label: 'Bank', value: o.pay.bankName }, { label: 'Account number', value: o.pay.accountNumber }, { label: 'Account name', value: o.pay.accountName }, { label: 'Amount', value: ngn(exp) }, { label: 'You get', value: usd(o.usdcMicro) }]) +
-      '<button class="btn block ghost" id="ngk" type="button" style="margin-top:10px">Copy account number</button>' +
+      '<div style="display:flex;gap:8px;margin-top:10px">' +
+        '<button class="btn block ghost" id="ngk" type="button" style="flex:1">Copy account</button>' +
+        '<button class="btn block ghost" id="ngkb" type="button" style="flex:1">Copy bank</button>' +
+      '</div>' +
       '<ol class="steps" aria-live="polite"><li class="active"><span class="si" aria-hidden="true"></span><div><b id="ngs">Waiting for your payment</b><small id="ngt"></small></div></li></ol>' +
       '<p class="err" id="nge" role="alert" hidden></p>' +
       '<div class="rv-actions">' + (o.simulated && opts.rail === 'sim' ? '<button class="btn block mint lg" id="ngp" type="button">I have paid (test)</button>' : '') + '<button class="btn block ghost" id="ngc" type="button">Close</button></div></div>');
-    s.el.querySelector('#ngk').addEventListener('click', () => copy(o.pay.accountNumber).then(() => toast({ title: 'Copied', ms: 1800 })));
+    s.el.querySelector('#ngk').addEventListener('click', () => copy(o.pay.accountNumber).then(() => toast({ title: 'Copied account', ms: 1800 })));
+    const bkb = s.el.querySelector('#ngkb');
+    if (bkb) bkb.addEventListener('click', () => copy(o.pay.bankName).then(() => toast({ title: 'Copied bank', ms: 1800 })));
+
+    const cdEl = s.el.querySelector('#ngcd');
+    const timerEl = s.el.querySelector('#ngtimer');
+    const tickTimer = () => {
+      const rem = Math.max(0, Math.floor((expMs - Date.now()) / 1000));
+      const m = String(Math.floor(rem / 60)).padStart(2, '0');
+      const sec = String(rem % 60).padStart(2, '0');
+      if (cdEl) cdEl.textContent = m + ':' + sec + ' remaining';
+      if (rem < 300 && timerEl) {
+        timerEl.style.color = '#f59e0b';
+        timerEl.style.borderColor = 'rgba(245,158,11,0.4)';
+        timerEl.style.background = 'rgba(245,158,11,0.12)';
+      }
+      if (rem === 0 && cdEl) {
+        cdEl.textContent = 'Session Expired';
+        if (timerEl) { timerEl.style.color = '#ef4444'; timerEl.style.borderColor = 'rgba(239,68,68,0.4)'; }
+      }
+    };
+    tickTimer();
+    const timerInterval = setInterval(tickTimer, 1000);
+
+    const origClose = s.close;
+    s.close = () => {
+      clearInterval(timerInterval);
+      origClose();
+    };
+
     s.el.querySelector('#ngc').addEventListener('click', s.close);
     const note = s.el.querySelector('#ngt');
     note.textContent = opts.simulated && opts.rail === 'kora' ? 'Test mode: the partner sandbox completes the payment by itself in about 2 minutes.' : 'This usually takes a few minutes.';
     const sp = s.el.querySelector('#ngp');
     if (sp) sp.addEventListener('click', async (ev) => { try { const r = await busy(ev.currentTarget, () => api('/api/naira/buy/' + o.id + '/test-paid', { method: 'POST', body: {} })); settle(r); } catch (x) { const e = s.el.querySelector('#nge'); e.hidden = false; e.textContent = errorText(x); } });
-    stopPoll = poll(o.id, settle, () => closed);
+    stopPoll = poll(o.id, (res) => { if (res.status === 'completed' || res.status === 'expired' || res.status === 'failed') clearInterval(timerInterval); settle(res); }, () => closed);
   }
 
   function settle(o) {
