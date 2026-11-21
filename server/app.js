@@ -22,6 +22,7 @@ const withdraw = require('./withdraw');
 const naira = require('./naira');
 const dynamicAccounts = require('./dynamic-accounts');
 const treasury = require('./treasury');
+const invoices = require('./invoices');
 const controls = require('./controls');
 const tokens = require('./tokens');
 const recovery = require('./recovery');
@@ -500,6 +501,20 @@ function createApp(ctx) {
   authed('GET', '/api/v1/treasury/auto-sweep', async ({ user }) => treasury.getAutoSweep(ctx, user.id));
   authed('POST', '/api/v1/treasury/auto-sweep', async ({ user, body }) => assertActive(user) || treasury.configureAutoSweep(ctx, { userId: user.id, sourceCurrency: body.sourceCurrency, thresholdAmount: body.thresholdAmount, enabled: body.enabled !== undefined ? body.enabled : 1 }), { rl: ['money', 20] });
   authed('POST', '/api/v1/treasury/auto-sweep/trigger', async ({ user, body }) => assertActive(user) || treasury.executeSweep(ctx, { userId: user.id, amountKobo: body.amountKobo }), { rl: ['money', 20] });
+  authed('GET', '/api/v1/invoices', async ({ user }) => ({ invoices: invoices.listInvoices(ctx, user.id) }));
+  authed('POST', '/api/v1/invoices', async ({ user, body }) => assertActive(user) || { invoice: invoices.createInvoice(ctx, { userId: user.id, title: body.title, customerName: body.customerName, customerEmail: body.customerEmail, currency: body.currency, lineItems: body.lineItems, dueDays: body.dueDays, paymentMethod: body.paymentMethod }) }, { rl: ['money', 20] });
+  authed('GET', '/api/v1/invoices/:id', async ({ user, params }) => {
+    const inv = invoices.getInvoice(ctx, params.id, user.id);
+    if (!inv) throw new HttpError(404, 'not_found', 'Invoice not found.');
+    return { invoice: inv };
+  });
+  authed('POST', '/api/v1/invoices/:id/cancel', async ({ user, params }) => ({ invoice: invoices.cancelInvoice(ctx, { userId: user.id, id: params.id }) }), { rl: ['money', 20] });
+  pub('GET', '/api/v1/invoices/public/:code', async ({ params }) => {
+    const inv = invoices.publicView(ctx, params.code);
+    if (!inv) throw new HttpError(404, 'not_found', 'Invoice not found.');
+    return { invoice: inv };
+  }, { rl: ['pay', 60] });
+  pub('POST', '/api/v1/invoices/public/:code/pay-session', async ({ params }) => invoices.createPaySession(ctx, params.code), { rl: ['money', 20] });
   authed('GET', '/api/autopay', async ({ user }) => xpay.getSettings(ctx, user.id));
   authed('POST', '/api/autopay/prepare', async ({ user, body }) => xpay.prepareEnable(ctx, { userId: user.id, perPaymentMicro: parseUsd(body.perPayment), perDayMicro: parseUsd(body.perDay) }), { rl: ['money', 40] });
   authed('POST', '/api/autopay/confirm', async ({ user, body }) => xpay.confirmEnable(ctx, { userId: user.id, perPaymentMicro: parseUsd(body.perPayment), perDayMicro: parseUsd(body.perDay) }), { rl: ['money', 90] });
@@ -648,6 +663,26 @@ function createApp(ctx) {
     res.end(html); return true;
   }
 
+  async function serveInvoicePage(req, res, pathname) {
+    let html;
+    try { html = require('node:fs').readFileSync(require('node:path').join(ctx.cfg.publicDir, 'invoice.html'), 'utf8'); } catch { return false; }
+    let title = 'DOVI Invoice'; let desc = 'An invoice on DOVI. Pay with USDC or dynamic Nigerian bank transfer.';
+    try {
+      const code = pathname.split('/')[2];
+      const v = invoices.publicView(ctx, code);
+      if (v) {
+        title = 'Invoice: ' + v.amountFormattedUsd + ' | ' + v.title + ' | DOVI';
+        desc = 'Invoice ' + v.invoiceNumber + ' for ' + v.customerName + ' from @' + v.handle.replace(/^@/, '') + '. Amount: ' + v.amountFormattedUsd + '.';
+      }
+    } catch { /* keep defaults */ }
+    const img = ctx.cfg.ogImage || (ctx.cfg.publicUrl + '/brand/dovi-og-background-20260828.png');
+    const meta = '<title>' + attr(title) + '</title><meta name="description" content="' + attr(desc) + '"><meta name="robots" content="noindex"><meta name="dovi-app" content="' + attr(ctx.cfg.publicUrl) + '"><meta property="og:url" content="' + attr(ctx.cfg.payBaseUrl + pathname) + '"><meta property="og:type" content="website"><meta property="og:site_name" content="DOVI"><meta property="og:title" content="' + attr(title) + '"><meta property="og:description" content="' + attr(desc) + '"><meta property="og:image" content="' + attr(img) + '"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="' + attr(title) + '"><meta name="twitter:description" content="' + attr(desc) + '"><meta name="twitter:image" content="' + attr(img) + '">';
+    html = html.replace(/<title>[\s\S]*?<\/title>/, () => meta);
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', ...secHeaders() });
+    if (req.method === 'HEAD') { res.end(); return true; }
+    res.end(html); return true;
+  }
+
   async function handler(req, res) {
     let url;
     try { url = new URL(req.url, 'http://localhost'); } catch { res.writeHead(400, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); return res.end('{"error":"bad_request","message":"Bad request."}'); }
@@ -657,7 +692,7 @@ function createApp(ctx) {
     res.setHeader('x-request-id', rid);
     if (ctx.reqlog) res.on('finish', () => ctx.reqlog({ ts: new Date(t0).toISOString(), rid, m: req.method, p: require('./reqlog').redact(pathname), s: res.statusCode, ms: Date.now() - t0, u: req.__uid || null }));
     const fail = (e) => {
-      const known = e instanceof HttpError || e instanceof controls.ControlError || e instanceof tokens.TokenError || e instanceof recovery.RecoveryError || e instanceof swap.SwapError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof naira.NairaError || e instanceof xpay.XPayError || e instanceof agentkeys.AgentKeyError || e instanceof datareq.DataRequestError || e instanceof waitlist.WaitlistError || e instanceof paylinks.PaylinkError || e instanceof receipts.ReceiptError || e instanceof giveaway.GiveawayError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
+      const known = e instanceof HttpError || e instanceof controls.ControlError || e instanceof tokens.TokenError || e instanceof recovery.RecoveryError || e instanceof swap.SwapError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof naira.NairaError || e instanceof dynamicAccounts.DynamicAccountError || e instanceof treasury.TreasuryError || e instanceof invoices.InvoiceError || e instanceof xpay.XPayError || e instanceof agentkeys.AgentKeyError || e instanceof datareq.DataRequestError || e instanceof waitlist.WaitlistError || e instanceof paylinks.PaylinkError || e instanceof receipts.ReceiptError || e instanceof giveaway.GiveawayError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
       const status = e instanceof ChainNotLive ? 503 : (e.status || (known ? 400 : 500));
       if (!known) console.error('[dovi] unhandled', e && e.stack || e);
       const code = e instanceof ChainNotLive ? 'chain_not_live' : (e.code || 'server_error');
@@ -693,6 +728,8 @@ function createApp(ctx) {
       if (proofPage && (req.method === 'GET' || req.method === 'HEAD')) { if (await serveProofPage(req, res, pathname)) return; }
       const payPage = /^\/(?:pay\/@?[A-Za-z0-9_]{1,15}|p\/[2-9a-hj-km-np-zA-HJ-NP-Z]{8})$/.test(pathname);
       if (payPage && (req.method === 'GET' || req.method === 'HEAD')) { if (await servePayPage(req, res, pathname)) return; }
+      const invoicePage = /^\/(?:invoice\/[2-9a-hj-km-np-zA-HJ-NP-Z]{10}|i\/[2-9a-hj-km-np-zA-HJ-NP-Z]{10})$/.test(pathname);
+      if (invoicePage && (req.method === 'GET' || req.method === 'HEAD')) { if (await serveInvoicePage(req, res, pathname)) return; }
       if (pathname === '/robots.txt') {
         if (ctx.cfg.base.testnet && !ctx.cfg.indexable) { res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-cache' }); return res.end('User-agent: *\nDisallow: /\n'); }
         if (serveStatic(ctx.cfg.publicDir, '/robots.txt', req, res)) return;
