@@ -95,3 +95,19 @@ test('another user cannot read or confirm someone else batch', async () => {
   await assert.rejects(batch.confirmBatchFunded(w.ctx, { batchId: d.batchId, userId: w.other.id }), { code: 'batch_not_found' });
   assert.equal(batch.detail(w.ctx, { batchId: d.batchId, userId: w.alice.id }).items.length, 1);
 });
+
+test('idempotencyKey returns the same batch without duplicating items or claims', async () => {
+  const w = world();
+  const d1 = await draft(w, items(['a@mail.com', '3'], ['b@mail.com', '5']), { idempotencyKey: 'idemp_unique_test_1' });
+  const countBefore = w.ctx.db.prepare('SELECT COUNT(*) AS c FROM batches').get().c;
+  const claimsBefore = w.ctx.db.prepare('SELECT COUNT(*) AS c FROM claims').get().c;
+
+  const d2 = await draft(w, items(['a@mail.com', '3'], ['b@mail.com', '5']), { idempotencyKey: 'idemp_unique_test_1' });
+  assert.equal(d1.batchId, d2.batchId);
+  assert.equal(d2.count, 2);
+
+  const countAfter = w.ctx.db.prepare('SELECT COUNT(*) AS c FROM batches').get().c;
+  const claimsAfter = w.ctx.db.prepare('SELECT COUNT(*) AS c FROM claims').get().c;
+  assert.equal(countBefore, countAfter);
+  assert.equal(claimsBefore, claimsAfter);
+});

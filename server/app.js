@@ -515,6 +515,35 @@ function createApp(ctx) {
     return { invoice: inv };
   }, { rl: ['pay', 60] });
   pub('POST', '/api/v1/invoices/public/:code/pay-session', async ({ params }) => invoices.createPaySession(ctx, params.code), { rl: ['money', 20] });
+  authed('POST', '/api/v1/payouts/resolve-account', async ({ body }) => {
+    const code = String(body.bankCode || body.bank_code || '');
+    const acct = String(body.accountNumber || body.account_number || '');
+    const r = await naira.resolveAccount(ctx, { bankCode: code, accountNumber: acct });
+    return {
+      status: 'success',
+      data: {
+        bankCode: code,
+        accountNumber: acct,
+        accountName: r.accountName,
+        found: r.found,
+        simulated: r.simulated
+      }
+    };
+  }, { rl: ['money', 60] });
+  authed('POST', '/api/v1/payouts/batch', async ({ req, user, body }) => {
+    assertActive(user);
+    const idempKey = req.headers['idempotency-key'] || body.idempotencyKey || null;
+    return batch.draftBatch(ctx, {
+      userId: user.id,
+      senderAddress: body.address,
+      title: body.title,
+      items: body.items,
+      lockSeconds: body.lockHours ? Math.round(Number(body.lockHours) * 3600) : null,
+      payOnDelivery: !!body.payOnDelivery,
+      autoRelease: body.autoRelease,
+      idempotencyKey: idempKey
+    });
+  }, { rl: ['money', 10] });
   authed('GET', '/api/autopay', async ({ user }) => xpay.getSettings(ctx, user.id));
   authed('POST', '/api/autopay/prepare', async ({ user, body }) => xpay.prepareEnable(ctx, { userId: user.id, perPaymentMicro: parseUsd(body.perPayment), perDayMicro: parseUsd(body.perDay) }), { rl: ['money', 40] });
   authed('POST', '/api/autopay/confirm', async ({ user, body }) => xpay.confirmEnable(ctx, { userId: user.id, perPaymentMicro: parseUsd(body.perPayment), perDayMicro: parseUsd(body.perDay) }), { rl: ['money', 90] });
