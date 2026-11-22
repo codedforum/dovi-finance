@@ -129,7 +129,7 @@ function judges(ctx) {
     + '<li>Open the receipt. Each payment has a proof page that links to its transaction on the block explorer.</li></ol>'
 
     + '<h2>Naira: dollars in, naira out <span class="jtag">Test mode</span></h2>'
-    + '<p>DOVI connects USDC to Nigerian bank accounts through Kora, a Nigerian payments partner. On dovi.finance it runs on Kora\'s sandbox with test USDC, so the naira is simulated and nothing reaches a real bank. The screens say Test mode wherever this applies.</p>'
+    + '<p>DOVI connects USDC to Nigerian bank accounts through licensed banking and payment rails including Bankrail, Providus Bank, and Brails. On dovi.finance it runs with test USDC, so the naira is simulated and nothing reaches a real bank. The screens say Test mode wherever this applies.</p>'
     + '<div style="margin:16px 0;border-radius:18px;overflow:hidden;border:1px solid var(--line);background:var(--white)">'
     + '<picture><source srcset="/brand/naira-cashout.avif" type="image/avif"><img src="/brand/naira-cashout.webp" alt="Naira cash out illustration in dark green 3d glass showing bank payout" width="1600" height="905" loading="lazy" decoding="async" style="display:block;width:100%;max-width:100%;height:auto;border-radius:18px"></picture>'
     + '</div>'

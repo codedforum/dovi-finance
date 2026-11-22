@@ -31,14 +31,38 @@ const ngnText = (k) => { const v = BigInt(k); return '₦' + (v / 100n).toString
 
 const { BANKS, bankName } = require('./banks');
 
+function activeRailProvider(ctx) {
+  const env = ctx.env || {};
+  const preferred = env.DOVI_RAIL_PROVIDER;
+  if (preferred === 'bankrail' && ctx.bankrail) return ctx.bankrail;
+  if (preferred === 'providus' && ctx.providus) return ctx.providus;
+  if (preferred === 'brails' && ctx.brails) return ctx.brails;
+  if (preferred === 'kora' && ctx.kora) return ctx.kora;
+  if (ctx.bankrail) return ctx.bankrail;
+  if (ctx.providus) return ctx.providus;
+  if (ctx.brails) return ctx.brails;
+  if (ctx.kora) return ctx.kora;
+  return null;
+}
+
+function getRailById(ctx, id) {
+  if (id === 'bankrail') return ctx.bankrail;
+  if (id === 'providus') return ctx.providus;
+  if (id === 'brails') return ctx.brails;
+  if (id === 'kora') return ctx.kora;
+  return null;
+}
+
 function rail(ctx) {
   const env = ctx.env || {};
   if (env.DOVI_NAIRA !== '1' || !ctx.executor) return null;
-  if (ctx.kora) {
-    if (!ctx.kora.test && env.DOVI_NAIRA_LIVE !== '1') return null;
-    return { id: 'kora', simulated: ctx.kora.test };
+  const p = activeRailProvider(ctx);
+  if (p) {
+    if (!p.test && env.DOVI_NAIRA_LIVE !== '1') return null;
+    const id = p.id || (p === ctx.kora ? 'kora' : p === ctx.bankrail ? 'bankrail' : p === ctx.providus ? 'providus' : p === ctx.brails ? 'brails' : 'kora');
+    return { id, simulated: !!p.test, provider: p };
   }
-  if (ctx.cfg.base.testnet) return { id: 'sim', simulated: true };
+  if (ctx.cfg && ctx.cfg.base && ctx.cfg.base.testnet) return { id: 'sim', simulated: true };
   return null;
 }
 
@@ -67,13 +91,14 @@ async function options(ctx) {
 
 /* looks up the account holder name. Test mode only knows a few sandbox accounts, so a miss there is not an error. */
 async function lookupName(ctx, code, acct) {
-  if (!ctx.kora) return { found: false, simulated: true };
+  const p = activeRailProvider(ctx);
+  if (!p) return { found: false, simulated: true };
   try {
-    const r = await ctx.kora.resolve({ bank: code, account: acct });
-    return r && r.accountName ? { found: true, accountName: r.accountName, simulated: ctx.kora.test } : { found: false, simulated: ctx.kora.test };
+    const r = await p.resolve({ bank: code, account: acct });
+    return r && r.accountName ? { found: true, accountName: r.accountName, simulated: p.test } : { found: false, simulated: p.test };
   } catch (e) {
-    if (e && e.unknown) return { found: false, down: true, simulated: ctx.kora.test };
-    return { found: false, simulated: ctx.kora.test };
+    if (e && e.unknown) return { found: false, down: true, simulated: p.test };
+    return { found: false, simulated: p.test };
   }
 }
 
@@ -128,12 +153,13 @@ async function buyStart(ctx, { userId, amountNgn }) {
   if (used + q.usdcMicro > dayCap) throw new NairaError('capacity', 'Naira orders are at their daily limit across DOVI. Try again tomorrow.', 429);
   const id = newId(); const t = nowMs(ctx);
   let pay;
-  if (r.id === 'kora') {
+  const p = r.provider || activeRailProvider(ctx);
+  if (p) {
     const email = (ctx.env && ctx.env.DOVI_NAIRA_EMAIL) || 'naira@dovi.finance';
     let c;
-    try { c = await ctx.kora.initCharge({ reference: id, amountKobo: amount, name: 'DOVI user', email, autoComplete: true }); }
+    try { c = await p.initCharge({ reference: id, amountKobo: amount, name: 'DOVI user', email, autoComplete: true }); }
     catch (e) { throw new NairaError('provider_down', 'The naira partner could not set up a payment account. Try again in a moment.', 502); }
-    pay = { ...c.account, amountExpectedKobo: c.amountExpectedKobo, simulated: ctx.kora.test };
+    pay = { ...c.account, amountExpectedKobo: c.amountExpectedKobo, simulated: p.test };
   } else {
     const num = '9' + String(BigInt('0x' + id.slice(2)) % 1000000000n).padStart(9, '0');
     pay = { bankName: 'DOVI Test Bank', accountNumber: num, accountName: 'DOVI TEST NAIRA', amountExpectedKobo: amount.toString(), expiresAt: t + BUY_WINDOW_MS, simulated: true };
@@ -161,8 +187,9 @@ async function creditBuy(ctx, o) {
 async function refreshBuy(ctx, o) {
   if (o.status === 'crediting') { if (nowMs(ctx) - o.updated_at > 5 * 60 * 1000) needsAttention(ctx, o, 'credit_stuck'); return; }
   if (o.status !== 'awaiting_payment') return;
-  if (o.rail === 'kora') {
-    let c; try { c = await ctx.kora.getCharge(o.provider_ref); } catch { return; }
+  const p = getRailById(ctx, o.rail);
+  if (p) {
+    let c; try { c = await p.getCharge(o.provider_ref); } catch { return; }
     if (c.status === 'success') {
       if (BigInt(c.amountPaidKobo) < BigInt(o.ngn_kobo)) return needsAttention(ctx, o, 'underpaid');
       return creditBuy(ctx, o);
@@ -199,7 +226,8 @@ async function sellPrepare(ctx, { userId, amountMicro, bank }) {
   if (q.ngnKobo < MIN_KOBO || q.ngnKobo > MAX_KOBO) throw new NairaError('amount_range', 'That converts to ' + ngnText(q.ngnKobo) + '. Cash out between ' + ngnText(MIN_KOBO).replace('.00', '') + ' and ' + ngnText(MAX_KOBO).replace('.00', '') + ' per order.');
   const bal = await (ctx.chain || ctx.reader).usdcBalance(from);
   if (BigInt(bal) < amount) throw new NairaError('insufficient', 'You have ' + formatUsd(bal) + ' available.', 409);
-  const live = r.id === 'kora' && !ctx.kora.test;
+  const p = r.provider || activeRailProvider(ctx);
+  const live = p && !p.test;
   const looked = await lookupName(ctx, code, acct);
   let resolvedName = holder;
   if (looked.found) resolvedName = looked.accountName;
@@ -241,9 +269,10 @@ async function sellConfirm(ctx, { userId, id, txHash }) {
   if (!Number(won.changes)) return view(load(ctx, id));
   audit(ctx.db, { actor: 'user:' + userId, action: 'naira.sell_confirm', subject: id, data: { txHash } });
   const cur = load(ctx, id);
-  if (cur.rail === 'kora') {
+  const p = getRailById(ctx, cur.rail);
+  if (p) {
     const b = JSON.parse(cur.bank_json);
-    try { await ctx.kora.disburse({ reference: cur.provider_ref, amountKobo: BigInt(cur.ngn_kobo), bank: b.bankCode, account: b.accountNumber, name: b.accountName, email: (ctx.env && ctx.env.DOVI_NAIRA_EMAIL) || 'naira@dovi.finance' }); }
+    try { await p.disburse({ reference: cur.provider_ref, amountKobo: BigInt(cur.ngn_kobo), bank: b.bankCode, account: b.accountNumber, name: b.accountName, email: (ctx.env && ctx.env.DOVI_NAIRA_EMAIL) || 'naira@dovi.finance' }); }
     catch (e) { if (e && e.unknown) setStatus(ctx, id, 'processing', 'payout_unconfirmed'); else await refundSell(ctx, cur, 'payout_rejected'); }
   }
   return view(load(ctx, id));
@@ -283,11 +312,14 @@ async function refundFailedPayout(ctx, { id }) {
 async function refreshSell(ctx, o) {
   if (o.status !== 'processing') return;
   if (o.rail === 'sim') { if (nowMs(ctx) >= o.payout_at) finishSell(ctx, o); return; }
-  let p;
-  try { p = await ctx.kora.getPayout(o.provider_ref); }
-  catch (e) { if (!e.unknown && o.detail === 'payout_unconfirmed' && nowMs(ctx) - o.updated_at > 10 * 60 * 1000) needsAttention(ctx, o, 'payout_unknown'); return; }
-  if (p.status === 'success') return finishSell(ctx, o);
-  if (p.status === 'failed') await refundSell(ctx, o, 'payout_failed');
+  const p = getRailById(ctx, o.rail);
+  if (p) {
+    let payout;
+    try { payout = await p.getPayout(o.provider_ref); }
+    catch (e) { if (!e.unknown && o.detail === 'payout_unconfirmed' && nowMs(ctx) - o.updated_at > 10 * 60 * 1000) needsAttention(ctx, o, 'payout_unknown'); return; }
+    if (payout.status === 'success') return finishSell(ctx, o);
+    if (payout.status === 'failed') await refundSell(ctx, o, 'payout_failed');
+  }
 }
 
 async function refresh(ctx, o) {
@@ -313,4 +345,4 @@ async function tick(ctx) {
   for (const o of rows) { try { await refresh(ctx, o); } catch (e) { console.error('[dovi] naira tick', o.id, e.message); } }
 }
 
-module.exports = { refundFailedPayout, NairaError, FEE_BPS, BANKS, options, resolveAccount, buyStart, buyTestPaid, sellPrepare, sellConfirm, get, list, tick, quoteFor, parseNgn, ngnText, rail };
+module.exports = { refundFailedPayout, NairaError, FEE_BPS, BANKS, options, resolveAccount, buyStart, buyTestPaid, sellPrepare, sellConfirm, get, list, tick, quoteFor, parseNgn, ngnText, rail, activeRailProvider, getRailById };

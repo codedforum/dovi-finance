@@ -97,7 +97,7 @@ export async function openNairaBuy(session, opts, { onDone = null } = {}) {
 
     s.el.querySelector('#ngc').addEventListener('click', s.close);
     const note = s.el.querySelector('#ngt');
-    note.textContent = opts.simulated && opts.rail === 'kora' ? 'Test mode: the partner sandbox completes the payment by itself in about 2 minutes.' : 'This usually takes a few minutes.';
+    note.textContent = opts.simulated && opts.rail !== 'sim' ? 'Test mode: the partner sandbox completes the payment by itself in about 2 minutes.' : 'This usually takes a few minutes.';
     const sp = s.el.querySelector('#ngp');
     if (sp) sp.addEventListener('click', async (ev) => { try { const r = await busy(ev.currentTarget, () => api('/api/naira/buy/' + o.id + '/test-paid', { method: 'POST', body: {} })); settle(r); } catch (x) { const e = s.el.querySelector('#nge'); e.hidden = false; e.textContent = errorText(x); } });
     stopPoll = poll(o.id, (res) => { if (res.status === 'completed' || res.status === 'expired' || res.status === 'failed') clearInterval(timerInterval); settle(res); }, () => closed);
