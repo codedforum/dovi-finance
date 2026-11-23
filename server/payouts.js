@@ -219,20 +219,21 @@ async function payItem(ctx, run, item) {
     ledger.tryBook(ctx, 'payout item', () => ledger.bookPayout(ctx, { userId: run.user_id, ref, amountMicro: item.usdc_micro }));
     return { status: 'paid' };
   }
-  const provider = naira.getRailById(ctx, run.rail) || naira.activeRailProvider(ctx);
+  const provider = naira.getRailById(ctx, run.rail) || naira.payoutProvider(ctx);
   setItem(ctx, item.id, 'disbursing', { providerRef: ref });
   if (!provider) {
     setItem(ctx, item.id, 'refunded', { detail: 'no_rail' });
     return { status: 'refunded' };
   }
   try {
-    await provider.disburse({
+    await require('./rails').pay(ctx, provider, {
       reference: ref,
       amountKobo: BigInt(item.amount_ngn_kobo),
       bank: item.bank_code,
       account: item.account_number,
       name: item.account_name,
       email: (ctx.env && ctx.env.DOVI_NAIRA_EMAIL) || 'naira@dovi.finance',
+      narration: 'DOVI payroll',
     });
   } catch (e) {
     if (e && e.unknown) {
@@ -243,7 +244,7 @@ async function payItem(ctx, run, item) {
     return { status: 'refunded' };
   }
   try {
-    const quick = await provider.getPayout(ref);
+    const quick = await require('./rails').payoutStatus(ctx, provider, ref);
     if (quick.status === 'success') {
       setItem(ctx, item.id, 'paid', { paidAt: nowMs(ctx) });
       ledger.tryBook(ctx, 'payout item', () => ledger.bookPayout(ctx, { userId: run.user_id, ref, amountMicro: item.usdc_micro }));
@@ -306,13 +307,13 @@ async function settleRun(ctx, run) {
 }
 
 async function refreshRun(ctx, run) {
-  const provider = naira.getRailById(ctx, run.rail) || naira.activeRailProvider(ctx);
+  const provider = naira.getRailById(ctx, run.rail) || naira.payoutProvider(ctx);
   const items = itemRows(ctx, run.id).filter((i) => i.status === 'disbursing');
   for (const item of items) {
     if (run.rail === 'sim') { setItem(ctx, item.id, 'paid', { paidAt: nowMs(ctx) }); continue; }
     if (!provider) continue;
     let payout;
-    try { payout = await provider.getPayout(item.provider_ref); } catch (e) {
+    try { payout = await require('./rails').payoutStatus(ctx, provider, item.provider_ref); } catch (e) {
       if (!e.unknown && item.detail === 'payout_unconfirmed' && nowMs(ctx) - item.updated_at > 10 * 60 * 1000) setItem(ctx, item.id, 'needs_attention', { detail: 'payout_unknown' });
       continue;
     }

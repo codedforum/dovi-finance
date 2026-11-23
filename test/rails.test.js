@@ -11,6 +11,9 @@ const { setAddress } = require('../server/identity');
 
 const EXEC = '0x00000000000000000000000000000000000e0ec1';
 const SECRET = 'whsec_test_secret';
+const TS = '2026-11-23T13:00:00.000Z';
+const sign = (raw) => crypto.createHmac('sha256', SECRET).update(TS + '.' + raw).digest('hex');
+const headers = (raw) => ({ 'x-bankrail-event-signature': sign(raw), 'x-bankrail-event-timestamp': TS });
 
 function fakeRail(over = {}) {
   return {
@@ -21,11 +24,15 @@ function fakeRail(over = {}) {
     async limits() { this.calls.limits++; return { minKobo: '10000', perTransferKobo: '50000000', perDayKobo: '200000000', velocityPerMinute: 30 }; },
     async resolve({ account }) { return { accountName: 'Holder ' + account.slice(-4) }; },
     async initCharge({ reference }) { return { amountExpectedKobo: '500000', account: { bankName: 'Providus Bank', accountNumber: '0123456789', accountName: 'DOVI', expiresAt: Date.now() + 1800000 } }; },
+    async createCounterparty({ nickname }) { this.calls.banks = this.calls.banks || 0; return { id: 'cp_' + String(nickname || 'x').slice(0, 6), type: 'individual', status: 'active' }; },
+    async createPaymentDetail({ counterpartyId, bankCode, accountNumber }) { return { id: 'pd_' + counterpartyId + '_' + accountNumber.slice(-4), scheme: 'nip', bankCode, accountNumber }; },
+    async payBank({ reference, paymentDetailId, counterpartyId }) { this.lastPay = { reference, paymentDetailId, counterpartyId }; return { id: 'tr_' + reference, status: 'pending', raw: 'new', reason: 'new' }; },
+    async findByReference(reference) { return { id: 'tr_' + reference, status: 'success', raw: 'successful', reason: null }; },
     async getCharge() { return { status: 'success', amountPaidKobo: '500000' }; },
     async disburse() { return { status: 'pending' }; },
     async getPayout() { return { status: 'success' }; },
     async health() { return { ok: true, ms: 12 }; },
-    verifyWebhook(raw, sig, secret) { return makeBankrail({ BANKRAIL_API_KEY: 'test_x' }).verifyWebhook(raw, sig, secret); },
+    verifyWebhook(raw, headers, secret) { return makeBankrail({ BANKRAIL_API_KEY: 'test_x' }).verifyWebhook(raw, headers, secret); },
     ...over,
   };
 }
@@ -93,16 +100,15 @@ test('rails: a signed deposit event settles the buy it belongs to, and a duplica
   const order = await naira.buyStart(ctx, { userId: u.id, amountNgn: '5000' });
   assert.equal(order.status, 'awaiting_payment');
 
-  const payload = JSON.stringify({ id: 'evt_1', type: 'deposit.received', data: { reference: order.id, status: 'completed', amount: 5000 } });
-  const sig = crypto.createHmac('sha256', SECRET).update(payload).digest('hex');
+  const payload = JSON.stringify({ id: 'evt_1', type: 'inflows.completed', data: { unique_reference: order.id, status: 'successful', amount: 500000 } });
 
-  const out = await rails.inbound(ctx, { raw: payload, headers: { 'x-bankrail-signature': sig } });
+  const out = await rails.inbound(ctx, { raw: payload, headers: headers(payload) });
   assert.equal(out.handled, true);
   assert.equal(out.kind, 'buy');
   assert.equal(naira.get(ctx, { userId: u.id, id: order.id }) && ctx.db.prepare('SELECT status FROM naira_orders WHERE id = ?').get(order.id).status, 'completed');
   assert.equal(ctx.sent.length, 1, 'the USDC was credited once');
 
-  const again = await rails.inbound(ctx, { raw: payload, headers: { 'x-bankrail-signature': sig } });
+  const again = await rails.inbound(ctx, { raw: payload, headers: headers(payload) });
   assert.equal(again.duplicate, true);
   assert.equal(ctx.sent.length, 1, 'a replay never pays twice');
   assert.equal(rails.events(ctx).length, 1);
@@ -111,14 +117,14 @@ test('rails: a signed deposit event settles the buy it belongs to, and a duplica
 test('rails: a webhook with no shared secret configured is refused, so the poller stays the truth', async () => {
   const { ctx } = world({ env: { BANKRAIL_WEBHOOK_SECRET: '' } });
   ctx.env.BANKRAIL_WEBHOOK_SECRET = '';
-  const payload = JSON.stringify({ id: 'evt_nosecret', type: 'deposit.received', data: { reference: 'n_1' } });
+  const payload = JSON.stringify({ id: 'evt_nosecret', type: 'inflows.completed', data: { unique_reference: 'n_1' } });
   await assert.rejects(rails.inbound(ctx, { raw: payload, headers: {} }), { code: 'webhook_secret_missing' });
 });
 
 test('rails: a bad signature is refused and nothing is recorded', async () => {
   const { ctx } = world();
-  const payload = JSON.stringify({ id: 'evt_bad', type: 'deposit.received', data: { reference: 'n_1' } });
-  await assert.rejects(rails.inbound(ctx, { raw: payload, headers: { 'x-bankrail-signature': 'deadbeef' } }), { code: 'bad_signature' });
+  const payload = JSON.stringify({ id: 'evt_bad', type: 'inflows.completed', data: { unique_reference: 'n_1' } });
+  await assert.rejects(rails.inbound(ctx, { raw: payload, headers: { 'x-bankrail-event-signature': 'deadbeef', 'x-bankrail-event-timestamp': TS } }), { code: 'bad_signature' });
   assert.equal(rails.events(ctx).length, 0);
 });
 
@@ -131,9 +137,8 @@ test('rails: a payout event settles the run item without waiting for the poller'
 
   ctx.db.prepare("UPDATE payout_run_items SET status = 'disbursing' WHERE id = ?").run(item.id);
   rails.banks; // the rail is already configured
-  const payload = JSON.stringify({ event: 'transfer.updated', data: { reference: item.provider_ref, status: 'completed' } });
-  const sig = crypto.createHmac('sha256', SECRET).update(payload).digest('hex');
-  const out = await rails.inbound(ctx, { raw: payload, headers: { 'x-bankrail-signature': sig } });
+  const payload = JSON.stringify({ id: 'evt_out', type: 'outflows.completed', data: { unique_reference: item.provider_ref, status: 'successful' } });
+  const out = await rails.inbound(ctx, { raw: payload, headers: headers(payload) });
   assert.equal(out.kind, 'payout');
   assert.equal(ctx.db.prepare('SELECT status FROM payout_run_items WHERE id = ?').get(item.id).status, 'paid');
   assert.equal(rail.calls.banks >= 0, true);
@@ -149,44 +154,4 @@ test('rails: health reports the rail, its banks and its recent events', async ()
   assert.equal(h.latencyMs, 12);
   assert.ok(h.banks.cached >= 3);
   assert.ok(Array.isArray(h.lastEvents));
-});
-
-test('bankrail client: status normalisation, retry on a server error, and error classes', async () => {
-  let calls = 0;
-  const f = async (url, opts) => {
-    calls++;
-    if (opts.method === 'GET' && calls === 1) return { status: 502, ok: false, async json() { return { message: 'bad gateway' }; } };
-    if (url.endsWith('/v1/transfers/ref_1')) return { status: 200, ok: true, async json() { return { data: { status: 'completed', amount: 100.5, fee: 1.5 } }; } };
-    if (url.endsWith('/v1/banks')) return { status: 200, ok: true, async json() { return { data: [{ code: '058', name: 'GTBank' }] }; } };
-    if (url.endsWith('/v1/limits')) return { status: 200, ok: true, async json() { return { data: { maxAmount: 500000, dailyLimit: 2000000 } }; } };
-    if (url.endsWith('/v1/health')) return { status: 200, ok: true, async json() { return { data: { ok: true } }; } };
-    return { status: 422, ok: false, headers: { get: () => null }, async json() { return { message: 'nope' }; } };
-  };
-  const client = makeBankrail({ BANKRAIL_API_KEY: 'test_k', BANKRAIL_RETRIES: '2' }, f);
-  const charge = await client.getCharge('ref_1');
-  assert.equal(charge.status, 'success');
-  assert.equal(charge.amountPaidKobo, '10050');
-  assert.equal(calls >= 2, true, 'a 502 on a GET is retried');
-
-  assert.deepEqual(await client.banks(), [{ code: '058', name: 'GTBank' }]);
-  assert.deepEqual(await client.banks(), [{ code: '058', name: 'GTBank' }], 'the client caches the bank list');
-  const lim = await client.limits();
-  assert.equal(lim.perTransferKobo, '50000000');
-  assert.equal(lim.perDayKobo, '200000000');
-  assert.equal((await client.health()).ok, true);
-
-  await assert.rejects(client.resolve({ bank: '058', account: '0123456789' }), { code: 'validation' });
-  const stats = client.stats();
-  assert.ok(stats.calls > 0);
-  assert.equal(stats.errors >= 1, true);
-});
-
-test('bankrail client: the webhook verifier accepts a plain hex digest and a sha256 prefixed one', () => {
-  const client = makeBankrail({ BANKRAIL_API_KEY: 'test_k', BANKRAIL_WEBHOOK_SECRET: SECRET });
-  const raw = JSON.stringify({ hello: 'world' });
-  const hex = crypto.createHmac('sha256', SECRET).update(raw).digest('hex');
-  assert.equal(client.verifyWebhook(raw, hex), true);
-  assert.equal(client.verifyWebhook(raw, 'sha256=' + hex), true);
-  assert.equal(client.verifyWebhook(raw, hex.slice(0, -2) + '00'), false);
-  assert.equal(client.verifyWebhook(raw, ''), false);
 });

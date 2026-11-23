@@ -35,8 +35,8 @@ const kvSet = (ctx, key, value) => {
 function railOf(ctx) {
   const r = naira.rail(ctx);
   if (!r) return null;
-  const provider = r.provider || null;
-  return { ...r, provider };
+  const provider = naira.payoutProvider(ctx) || r.provider || null;
+  return { ...r, provider, id: provider && provider.id ? provider.id : r.id };
 }
 
 /* the codes we may show are the ones the live rail confirms, so nobody picks a bank the rail cannot pay */
@@ -49,7 +49,7 @@ async function banks(ctx, { refresh = false } = {}) {
       return { banks: cached.list, source: 'cache', fetchedAt: cached.at, rail: r.id };
     }
     try {
-      const list = await r.provider.banks();
+      const list = await r.provider.banks('NG');
       const byCode = new Map(list.map((b) => [String(b.code), b.name]));
       const merged = BANKS.filter((b) => byCode.has(b.code)).map((b) => ({ code: b.code, name: b.name, words: b.words }));
       const extra = list.filter((b) => !bankName(b.code)).map((b) => ({ code: b.code, name: b.name, words: b.name.toLowerCase() }));
@@ -121,6 +121,67 @@ async function checkLimits(ctx, { totalKobo, itemKobo = null, userId = null }) {
   return l;
 }
 
+/* a bank account is registered with the rail once. A counterparty is not idempotent, so the ids
+   are stored against the bank code and account number. */
+async function ensureRecipient(ctx, { bankCode, accountNumber, accountName, bankName, email }) {
+  const rail = (ctx.env && ctx.env.DOVI_PAYOUT_PROVIDER) || (ctx.env && ctx.env.DOVI_RAIL_PROVIDER) || 'bankrail';
+  const code = String(bankCode || '');
+  const account = String(accountNumber || '');
+  const found = ctx.db.prepare('SELECT * FROM rail_recipients WHERE rail = ? AND bank_code = ? AND account_number = ?').get(rail, code, account);
+  if (found) return { counterpartyId: found.counterparty_id, paymentDetailId: found.payment_detail_id, cached: true };
+  const r = railOf(ctx);
+  if (!r || !r.provider) throw new RailError('no_rail', 'No payout rail is switched on.', 503);
+  if (!r.provider.createCounterparty || !r.provider.createPaymentDetail) throw new RailError('rail_unsupported', 'This rail cannot register a bank account.', 409);
+
+  const name = String(accountName || '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Account ' + account.slice(-4);
+  const parts = name.split(' ');
+  const counter = await r.provider.createCounterparty({
+    type: 'individual',
+    nickname: name,
+    profile: {
+      first_name: parts[0] || 'Account',
+      last_name: parts.slice(1).join(' ') || parts[0] || 'Holder',
+      relationship: 'vendor',
+      email: String(email || ((ctx.env && ctx.env.DOVI_NAIRA_EMAIL) || 'naira@dovi.finance')).slice(0, 120),
+      address: { line1: 'Not supplied', city: 'Lagos', country: 'NG' },
+    },
+  });
+  const detail = await r.provider.createPaymentDetail({
+    counterpartyId: counter.id,
+    bankCode: code,
+    accountNumber: account,
+    accountHolderName: name,
+    bankName: bankName || bankNameOf(code) || name,
+    currency: 'NGN',
+    country: 'NG',
+    scheme: 'nip',
+  });
+  const t = nowMs(ctx);
+  ctx.db.prepare('INSERT INTO rail_recipients (rail, bank_code, account_number, account_holder_name, bank_name, counterparty_id, payment_detail_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(rail, bank_code, account_number) DO UPDATE SET counterparty_id = excluded.counterparty_id, payment_detail_id = excluded.payment_detail_id, updated_at = excluded.updated_at')
+    .run(rail, code, account, name, bankName || bankNameOf(code) || null, counter.id, detail.id, t, t);
+  return { counterpartyId: counter.id, paymentDetailId: detail.id, cached: false };
+}
+
+function bankNameOf(code) {
+  try { return require('./banks').bankName(code); } catch { return null; }
+}
+
+/* one payout, whatever the rail. Bankrail needs the counterparty and payment detail ids. */
+async function pay(ctx, provider, { reference, amountKobo, bank, account, name, email, narration }) {
+  if (provider.id === 'bankrail' && provider.payBank) {
+    const rec = await ensureRecipient(ctx, { bankCode: bank, accountNumber: account, accountName: name, email });
+    const out = await provider.payBank({ reference, amountKobo, paymentDetailId: rec.paymentDetailId, counterpartyId: rec.counterpartyId, narration: narration || 'DOVI payout' });
+    return { status: out.status, transferId: out.id, raw: out.raw, reason: out.reason };
+  }
+  return provider.disburse({ reference, amountKobo, bank, account, name, email });
+}
+
+/* Bankrail keys transfers by its own id, and knows our reference. Look up by our reference. */
+async function payoutStatus(ctx, provider, reference) {
+  if (provider.id === 'bankrail' && provider.findByReference) return provider.findByReference(reference);
+  return provider.getPayout(reference);
+}
+
 async function health(ctx) {
   const r = railOf(ctx);
   const out = {
@@ -145,9 +206,16 @@ async function health(ctx) {
 function readEvent(payload) {
   const type = String(payload.type || payload.event || payload.eventType || payload.event_type || '').toLowerCase();
   const data = payload.data || payload.payload || payload;
-  const reference = String(data.reference || data.merchantReference || data.paymentReference || data.transferReference || payload.reference || '').slice(0, 120);
-  const id = String(payload.id || payload.eventId || payload.event_id || (type + ':' + reference + ':' + (data.status || ''))).slice(0, 120);
-  return { id, type, reference, data };
+  const reference = String(
+    data.unique_reference || data.uniqueReference || data.reference ||
+    data.merchantReference || data.paymentReference || data.transferReference ||
+    payload.reference || '',
+  ).slice(0, 120);
+  const id = String(
+    payload.id || payload.eventId || payload.event_id || payload.webhook_id ||
+    (type + ':' + (reference || data.id || '') + ':' + (data.status || '')),
+  ).slice(0, 120);
+  return { id, type, reference, data, transferId: data.id ? String(data.id) : null };
 }
 
 /* one place that turns a rail event into a refresh. A duplicate event is ignored by event id. */
@@ -161,7 +229,7 @@ async function handleEvent(ctx, { eventId, type, reference, data }) {
 
   const setStatus = (status, detail) => ctx.db.prepare('UPDATE rail_events SET status = ?, detail = ? WHERE event_id = ?').run(status, detail || null, eventId);
 
-  if (/(deposit|virtual.?account|collection|credit|payment)/.test(type) && reference) {
+  if (/(inflow|deposit|virtual.?account|collection|credit|payment)/.test(type) && reference) {
     const order = ctx.db.prepare("SELECT id FROM naira_orders WHERE provider_ref = ? AND side = 'buy'").get(reference);
     if (order) {
       try { await naira.refreshByRef(ctx, reference); setStatus('settled', order.id); return { handled: true, kind: 'buy', id: order.id }; }
@@ -169,7 +237,7 @@ async function handleEvent(ctx, { eventId, type, reference, data }) {
     }
   }
 
-  if (/(payout|transfer|disburs|withdraw|refund)/.test(type) && reference) {
+  if (/(outflow|payout|transfer|disburs|withdraw|refund)/.test(type) && reference) {
     const item = ctx.db.prepare('SELECT id, run_id FROM payout_run_items WHERE provider_ref = ?').get(reference);
     if (item) {
       try { await payouts.refreshByRef(ctx, reference); setStatus('settled', item.id + ':' + item.run_id); return { handled: true, kind: 'payout', id: item.id }; }
@@ -186,17 +254,18 @@ async function handleEvent(ctx, { eventId, type, reference, data }) {
   return { handled: false };
 }
 
-/* receives a raw body, a header map and returns what happened. The route stays thin. */
+/* receives a raw body, the headers and returns what happened.
+   Bankrail signs `${x-bankrail-event-timestamp}.${rawBody}` with the full webhook secret. */
 async function inbound(ctx, { raw, headers }) {
   const r = railOf(ctx);
   if (!r || !r.provider) throw new RailError('no_rail', 'No payout rail is switched on.', 503);
   const provider = r.provider;
   const secret = (ctx.env && ctx.env.BANKRAIL_WEBHOOK_SECRET) || null;
-  const signature = headers['x-bankrail-signature'] || headers['x-webhook-signature'] || headers['x-signature'] || null;
-  /* fail closed: without a shared secret any stranger could post a paid event */
+  /* fail closed: without a shared secret any stranger could post a completed event */
   if (!secret) throw new RailError('webhook_secret_missing', 'Set BANKRAIL_WEBHOOK_SECRET to accept rail events.', 503);
-  const ok = provider.verifyWebhook ? provider.verifyWebhook(raw, signature, secret) : false;
+  const ok = provider.verifyWebhook ? provider.verifyWebhook(raw, headers, secret) : false;
   if (!ok) throw new RailError('bad_signature', 'The webhook signature did not match.', 401);
+
   let payload;
   try { payload = JSON.parse(raw || '{}'); } catch { throw new RailError('bad_json', 'The webhook body was not valid JSON.'); }
   const ev = readEvent(payload);
@@ -211,4 +280,4 @@ function events(ctx, { limit = 30 } = {}) {
     .map((e) => ({ id: e.event_id, rail: e.rail, type: e.event_type, reference: e.reference, status: e.status, detail: e.detail, at: e.received_at }));
 }
 
-module.exports = { RailError, banks, limits, checkLimits, health, inbound, events, handleEvent, readEvent };
+module.exports = { RailError, banks, limits, checkLimits, health, inbound, events, handleEvent, readEvent, ensureRecipient, pay, payoutStatus };

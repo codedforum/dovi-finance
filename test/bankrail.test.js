@@ -2,113 +2,132 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
-const { makeBankrail, BankrailError } = require('../lib/bankrail');
+const { makeBankrail, BankrailError, classify, mapTransfer } = require('../lib/bankrail');
 
-function reply(status, body) {
-  return async () => ({
+function reply(status, body, headers = {}) {
+  return {
     status,
     ok: status >= 200 && status < 300,
-    async json() { return body; }
-  });
+    headers: { get: (k) => headers[String(k).toLowerCase()] || null },
+    async json() { return body; },
+  };
 }
 
-test('makeBankrail: configures test and live endpoints', () => {
+test('bankrail: sandbox and production base URLs, and no key means no client', () => {
   assert.equal(makeBankrail({}), null);
-  const testClient = makeBankrail({ BANKRAIL_API_KEY: 'test_key_123' });
-  assert.equal(testClient.test, true);
-  assert.equal(testClient.id, 'bankrail');
-
-  const liveClient = makeBankrail({ BANKRAIL_API_KEY: 'live_key_123', BANKRAIL_LIVE: '1' });
-  assert.equal(liveClient.test, false);
+  const sandbox = makeBankrail({ BANKRAIL_API_KEY: 'bk_sk_test' });
+  assert.equal(sandbox.test, true);
+  assert.equal(sandbox.base, 'https://api.bankrail.dev');
+  const live = makeBankrail({ BANKRAIL_API_KEY: 'bk_sk_live', BANKRAIL_MODE: 'live' });
+  assert.equal(live.test, false);
+  assert.equal(live.base, 'https://api.bankrail.co');
+  assert.equal(makeBankrail({ BANKRAIL_API_KEY: 'k', BANKRAIL_BASE_URL: 'https://example.test/' }).base, 'https://example.test');
 });
 
-test('bankrail initCharge: generates providus bank virtual account', async () => {
-  let seenUrl = '';
-  let seenBody = {};
-  const mockFetch = async (url, opts) => {
-    seenUrl = url;
-    seenBody = JSON.parse(opts.body);
-    return {
-      status: 200,
-      ok: true,
-      async json() {
-        return {
-          success: true,
-          data: {
-            amountExpected: 50.00,
-            accountDetails: {
-              bankName: 'Providus Bank',
-              accountNumber: '9988776655',
-              accountName: 'DOVI SETTLEMENT',
-              expiresAt: '2026-11-22T12:00:00Z'
-            }
-          }
-        };
-      }
-    };
-  };
-
-  const client = makeBankrail({ BANKRAIL_API_KEY: 'test_key_123' }, mockFetch);
-  const charge = await client.initCharge({
-    reference: 'order_123',
-    amountKobo: 500000n,
-    name: 'Nurudeen',
-    email: 'test@dovi.finance'
+test('bankrail: error types become stable codes, and validation details survive', async () => {
+  const f = async () => reply(422, { status: 'error', type: 'error_validation_error', message: 'Bank code is invalid', validations: [{ field: 'bank_code', type: 'error_validation_value_not_supported' }] });
+  const client = makeBankrail({ BANKRAIL_API_KEY: 'k' }, f);
+  await assert.rejects(client.banks('NG'), (e) => {
+    assert.ok(e instanceof BankrailError);
+    assert.equal(e.code, 'validation');
+    assert.equal(e.type, 'error_validation_error');
+    assert.equal(e.details[0].field, 'bank_code');
+    return true;
   });
-
-  assert.equal(seenUrl, 'https://api.bankrail.dev/v1/accounts/virtual-bank-account');
-  assert.equal(seenBody.reference, 'order_123');
-  assert.equal(seenBody.amount, 5000);
-  assert.equal(seenBody.preferredBank, 'Providus Bank');
-  assert.equal(charge.account.bankName, 'Providus Bank');
-  assert.equal(charge.account.accountNumber, '9988776655');
-  assert.equal(charge.amountExpectedKobo, '5000');
+  assert.equal(classify(401, 'error_auth_credentials_invalid'), 'auth');
+  assert.equal(classify(403, 'error_auth_permission_denied'), 'forbidden');
+  assert.equal(classify(409, 'error_duplicate_resource'), 'conflict');
+  assert.equal(classify(503, 'error_system_dependency_unavailable'), 'unavailable');
+  assert.equal(classify(429, null), 'rate_limited');
+  assert.equal(classify(500, null), 'server');
 });
 
-test('bankrail counterparty resolve and disburse', async () => {
-  const mockFetch = async (url, opts) => {
-    if (url.includes('/counterparties/resolve')) {
-      return {
-        status: 200,
-        ok: true,
-        async json() {
-          return { success: true, data: { accountName: 'NURUDEEN OLAWUWO' } };
-        }
-      };
-    }
-    if (url.includes('/v1/transfers')) {
-      return {
-        status: 200,
-        ok: true,
-        async json() {
-          return { success: true, data: { status: 'completed' } };
-        }
-      };
-    }
-    return { status: 404, ok: false, async json() { return {}; } };
+test('bankrail: transfer statuses map to what the app understands', () => {
+  assert.equal(mapTransfer('successful').status, 'success');
+  assert.equal(mapTransfer('pending').status, 'pending');
+  assert.equal(mapTransfer('new').status, 'pending');
+  assert.equal(mapTransfer('failed', 'bank_rejected').status, 'failed');
+  assert.equal(mapTransfer('failed', 'bank_rejected').reason, 'bank_rejected');
+  assert.equal(mapTransfer('weird').status, 'pending');
+});
+
+test('bankrail: the bank directory maps to code and name, and is cached', async () => {
+  let calls = 0;
+  const f = async (url) => {
+    calls++;
+    assert.match(url, /\/bank-codes\/NG$/);
+    return reply(200, { status: 'success', data: [{ bank_code: '058', bank_name: 'GTBank', swift_bic: null }, { bank_code: '090267', bank_name: 'Kuda MFB', swift_bic: 'KUDAING' }] });
   };
-
-  const client = makeBankrail({ BANKRAIL_API_KEY: 'test_key_123' }, mockFetch);
-  const resolved = await client.resolve({ bank: '101', account: '9988776655' });
-  assert.equal(resolved.accountName, 'NURUDEEN OLAWUWO');
-
-  const payout = await client.disburse({
-    reference: 'ref_1',
-    amountKobo: 1000000n,
-    bank: '101',
-    account: '9988776655',
-    name: 'NURUDEEN OLAWUWO'
-  });
-  assert.equal(payout.status, 'success');
+  const client = makeBankrail({ BANKRAIL_API_KEY: 'k' }, f);
+  const first = await client.banks('ng');
+  assert.deepEqual(first, [{ code: '058', name: 'GTBank', swift: null }, { code: '090267', name: 'Kuda MFB', swift: 'KUDAING' }]);
+  await client.banks();
+  assert.equal(calls, 1, 'the directory is fetched once');
 });
 
-test('bankrail verifyWebhook: HMAC-SHA256 signature verification', () => {
-  const client = makeBankrail({ BANKRAIL_API_KEY: 'test_key_123' });
-  const secret = 'super_secret_webhook_key';
-  const payload = JSON.stringify({ event: 'charge.completed', reference: 'ref_999' });
-  const signature = crypto.createHmac('sha256', secret).update(payload).digest('hex');
+test('bankrail: a payout registers the counterparty and payment detail, then sends the transfer', async () => {
+  const seen = [];
+  const f = async (url, opts) => {
+    seen.push({ url: String(url), body: opts.body ? JSON.parse(opts.body) : null, headers: opts.headers });
+    if (url.endsWith('/counterparties')) return reply(201, { status: 'success', data: { id: 'cp_1', type: 'individual', status: 'active' } });
+    if (url.endsWith('/payment-details')) return reply(201, { status: 'success', data: { id: 'pd_1', scheme: 'nip', bank_code: '058', account_number: '0123456789' } });
+    if (url.endsWith('/transfers')) return reply(201, { status: 'success', data: { id: 'tr_1', status: 'new', status_reason: 'payment_initiated', unique_reference: 'n_1', applicable_fee: 50 } });
+    if (url.endsWith('/transfers/tr_1')) return reply(200, { status: 'success', data: { id: 'tr_1', status: 'successful', amount: 50000, currency: 'NGN', unique_reference: 'n_1', meta: { provider_reference: 'p_9' }, applicable_fee: 50 } });
+    if (url.includes('/transfers?unique_reference=')) return reply(200, { status: 'success', data: [{ id: 'tr_1', status: 'successful', unique_reference: 'n_1' }] });
+    return reply(404, { status: 'error', type: 'error_resource_not_found', message: 'nope' });
+  };
+  const client = makeBankrail({ BANKRAIL_API_KEY: 'k', BANKRAIL_ACCOUNT_ID: 'acc_ngn' }, f);
+  const cp = await client.createCounterparty({ nickname: 'Ada Obi', profile: { first_name: 'Ada', last_name: 'Obi', relationship: 'vendor', email: 'a@b.co', address: { line1: 'x', city: 'Lagos', country: 'NG' } } });
+  assert.equal(cp.id, 'cp_1');
+  const pd = await client.createPaymentDetail({ counterpartyId: cp.id, bankCode: '058', accountNumber: '0123456789', accountHolderName: 'Ada Obi', bankName: 'GTBank' });
+  assert.equal(pd.id, 'pd_1');
+  assert.equal(seen[1].body.scheme, 'nip');
+  assert.equal(seen[1].body.currency, 'NGN');
+  const out = await client.payBank({ reference: 'n_1', amountKobo: 50000n, paymentDetailId: pd.id, counterpartyId: cp.id });
+  assert.equal(out.id, 'tr_1');
+  assert.equal(out.status, 'pending');
+  assert.equal(seen[2].body.account_id, 'acc_ngn');
+  assert.equal(seen[2].body.amount, 50000);
+  assert.equal(seen[2].body.payment_type, 'bank-transfer');
+  assert.equal(seen[2].body.unique_reference, 'n_1');
+  const got = await client.transfer('tr_1');
+  assert.equal(got.status, 'success');
+  assert.equal(got.providerRef, 'p_9');
+  const byRef = await client.findByReference('n_1');
+  assert.equal(byRef.status, 'success');
+  assert.equal(client.stats().calls > 0, true);
+});
 
-  assert.equal(client.verifyWebhook(payload, signature, secret), true);
-  assert.equal(client.verifyWebhook(payload, 'wrong_signature', secret), false);
-  assert.equal(client.verifyWebhook(payload, signature, 'wrong_secret'), false);
+test('bankrail: a source account is required before paying', async () => {
+  const client = makeBankrail({ BANKRAIL_API_KEY: 'k' }, async () => reply(200, { data: {} }));
+  await assert.rejects(client.payBank({ reference: 'x', amountKobo: 1n, paymentDetailId: 'p', counterpartyId: 'c' }), { code: 'no_account' });
+});
+
+test('bankrail: fx quotes and funding sessions use the documented fields', async () => {
+  const bodies = [];
+  const f = async (url, opts) => {
+    bodies.push({ url: String(url), body: JSON.parse(opts.body) });
+    if (url.endsWith('/fx-quotes')) return reply(201, { data: { id: 'fx_1', from: 'USC', to: 'NGN', amount_from: 1000000, amount_to: 1367643, rate: 1367.643, quote: { status: 'active', expires_at: 123, valid_for: 600 } } });
+    return reply(201, { data: { id: 'fs_1', status: 'pending', checkout_url: 'https://checkout.bankrail.test/1', unique_reference: 'n_2' } });
+  };
+  const client = makeBankrail({ BANKRAIL_API_KEY: 'k', BANKRAIL_ACCOUNT_ID: 'acc' }, f);
+  const q = await client.fxQuote({ from: 'USC', to: 'NGN', amountFrom: 1000000 });
+  assert.equal(q.rate, 1367.643);
+  assert.equal(q.status, 'active');
+  assert.equal(bodies[0].body.from_currency, 'USC');
+  const s = await client.fundingSession({ amountKobo: 500000, reference: 'n_2', redirectUrl: 'https://dovi.finance/app', fundingType: 'momo' });
+  assert.equal(s.checkoutUrl, 'https://checkout.bankrail.test/1');
+  assert.equal(bodies[1].body.unique_reference, 'n_2');
+});
+
+test('bankrail: the webhook signature is over timestamp dot body, with the full secret', () => {
+  const secret = 'whsec_test_abc123';
+  const client = makeBankrail({ BANKRAIL_API_KEY: 'k', BANKRAIL_WEBHOOK_SECRET: secret });
+  const raw = JSON.stringify({ type: 'outflows.completed', data: { id: 'tr_1' } });
+  const ts = '2026-11-23T13:00:00.000Z';
+  const good = crypto.createHmac('sha256', secret).update(ts + '.' + raw).digest('hex');
+  assert.equal(client.verifyWebhook(raw, { 'x-bankrail-event-signature': good, 'x-bankrail-event-timestamp': ts }), true);
+  assert.equal(client.verifyWebhook(raw, { 'x-bankrail-event-signature': good, 'x-bankrail-event-timestamp': '2026-11-23T13:00:01.000Z' }), false, 'the timestamp is part of the signed payload');
+  assert.equal(client.verifyWebhook(raw, { 'x-bankrail-event-signature': good.slice(0, -2) + '00', 'x-bankrail-event-timestamp': ts }), false);
+  assert.equal(client.verifyWebhook(raw, { 'x-bankrail-event-signature': good }), false, 'a missing timestamp fails');
 });

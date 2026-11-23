@@ -46,6 +46,24 @@ function activeRailProvider(ctx) {
   return null;
 }
 
+/* payouts and collections can sit on different partners: Bankrail pays out, Kora collects in naira */
+/* collections need per order virtual accounts. Bankrail provisions one account detail per account, so
+   naira collection stays on whichever partner does per order accounts. */
+function collectionProvider(ctx) {
+  const env = ctx.env || {};
+  const preferred = env.DOVI_COLLECT_PROVIDER;
+  if (preferred) { const p = getRailById(ctx, preferred); if (p && p.initCharge) return p; }
+  const p = activeRailProvider(ctx);
+  return p && p.initCharge ? p : null;
+}
+
+function payoutProvider(ctx) {
+  const env = ctx.env || {};
+  const preferred = env.DOVI_PAYOUT_PROVIDER;
+  if (preferred) { const p = getRailById(ctx, preferred); if (p) return p; }
+  return activeRailProvider(ctx);
+}
+
 function getRailById(ctx, id) {
   if (id === 'bankrail') return ctx.bankrail;
   if (id === 'providus') return ctx.providus;
@@ -159,7 +177,8 @@ async function buyStart(ctx, { userId, amountNgn, invoiceCode = null, quoteId = 
   if (used + q.usdcMicro > dayCap) throw new NairaError('capacity', 'Naira orders are at their daily limit across DOVI. Try again tomorrow.', 429);
   const id = newId(); const t = nowMs(ctx);
   let pay;
-  const p = r.provider || activeRailProvider(ctx);
+  const p = collectionProvider(ctx);
+  if (!p && !r.simulated) throw new NairaError('no_collection', 'Naira collection needs a partner with per order virtual accounts. Set DOVI_COLLECT_PROVIDER.', 409);
   if (p) {
     const email = (ctx.env && ctx.env.DOVI_NAIRA_EMAIL) || 'naira@dovi.finance';
     let c;
@@ -258,7 +277,7 @@ async function sellPrepare(ctx, { userId, amountMicro, bank, quoteId = null }) {
   if (q.ngnKobo < MIN_KOBO || q.ngnKobo > MAX_KOBO) throw new NairaError('amount_range', 'That converts to ' + ngnText(q.ngnKobo) + '. Cash out between ' + ngnText(MIN_KOBO).replace('.00', '') + ' and ' + ngnText(MAX_KOBO).replace('.00', '') + ' per order.');
   const bal = await (ctx.chain || ctx.reader).usdcBalance(from);
   if (BigInt(bal) < amount) throw new NairaError('insufficient', 'You have ' + formatUsd(bal) + ' available.', 409);
-  const p = r.provider || activeRailProvider(ctx);
+  const p = r.provider || payoutProvider(ctx);
   const live = p && !p.test;
   const looked = await lookupName(ctx, code, acct);
   let resolvedName = holder;
@@ -304,7 +323,7 @@ async function sellConfirm(ctx, { userId, id, txHash }) {
   const p = getRailById(ctx, cur.rail);
   if (p) {
     const b = JSON.parse(cur.bank_json);
-    try { await p.disburse({ reference: cur.provider_ref, amountKobo: BigInt(cur.ngn_kobo), bank: b.bankCode, account: b.accountNumber, name: b.accountName, email: (ctx.env && ctx.env.DOVI_NAIRA_EMAIL) || 'naira@dovi.finance' }); }
+    try { await require('./rails').pay(ctx, p, { reference: cur.provider_ref, amountKobo: BigInt(cur.ngn_kobo), bank: b.bankCode, account: b.accountNumber, name: b.accountName, email: (ctx.env && ctx.env.DOVI_NAIRA_EMAIL) || 'naira@dovi.finance' }); }
     catch (e) { if (e && e.unknown) setStatus(ctx, id, 'processing', 'payout_unconfirmed'); else await refundSell(ctx, cur, 'payout_rejected'); }
   }
   return view(load(ctx, id));
@@ -348,7 +367,7 @@ async function refreshSell(ctx, o) {
   const p = getRailById(ctx, o.rail);
   if (p) {
     let payout;
-    try { payout = await p.getPayout(o.provider_ref); }
+    try { payout = await require('./rails').payoutStatus(ctx, p, o.provider_ref); }
     catch (e) { if (!e.unknown && o.detail === 'payout_unconfirmed' && nowMs(ctx) - o.updated_at > 10 * 60 * 1000) needsAttention(ctx, o, 'payout_unknown'); return; }
     if (payout.status === 'success') return finishSell(ctx, o);
     if (payout.status === 'failed') await refundSell(ctx, o, 'payout_failed');
@@ -386,4 +405,4 @@ async function tick(ctx) {
   for (const o of rows) { try { await refresh(ctx, o); } catch (e) { console.error('[dovi] naira tick', o.id, e.message); } }
 }
 
-module.exports = { refundFailedPayout, refreshByRef, NairaError, FEE_BPS, MIN_KOBO, MIN_USDC_MICRO, BANKS, options, resolveAccount, buyStart, buyTestPaid, sellPrepare, sellConfirm, get, list, tick, quoteFor, parseNgn, ngnText, rail, activeRailProvider, getRailById };
+module.exports = { refundFailedPayout, refreshByRef, payoutProvider, collectionProvider, NairaError, FEE_BPS, MIN_KOBO, MIN_USDC_MICRO, BANKS, options, resolveAccount, buyStart, buyTestPaid, sellPrepare, sellConfirm, get, list, tick, quoteFor, parseNgn, ngnText, rail, activeRailProvider, getRailById };
