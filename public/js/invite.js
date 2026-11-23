@@ -1,6 +1,6 @@
-import { api } from './api.js?v=dev';
-import { esc } from './format.js?v=dev';
-import { busy, copy, errorText, toast } from './ui.js?v=dev';
+import { api } from './api.js?v=f817fc4cb5';
+import { esc } from './format.js?v=f817fc4cb5';
+import { busy, copy, errorText, toast } from './ui.js?v=f817fc4cb5';
 
 const IC = {
   gift: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="9" width="17" height="11" rx="2"/><path d="M12 9v11M3.5 13h17M12 9c-2.5 0-4-1-4-2.5S9.5 4 12 9zM12 9c2.5 0 4-1 4-2.5S14.5 4 12 9z"/></svg>',

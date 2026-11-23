@@ -1,11 +1,11 @@
-import { api, until } from './api.js?v=dev';
-import * as wallet from './wallet.js?v=dev';
-import { signInSheet } from './signin.js?v=dev';
-import { esc, usd, inTime, fmtDateTime } from './format.js?v=dev';
-import { busy, errorText, $ } from './ui.js?v=dev';
-import { avatarHtml, wireAvatars, recipientCard } from './people.js?v=dev';
-import { particles, countUp } from './fx.js?v=dev';
-import { downloadReceipt } from './receipt.js?v=dev';
+import { api, until } from './api.js?v=f817fc4cb5';
+import * as wallet from './wallet.js?v=f817fc4cb5';
+import { signInSheet } from './signin.js?v=f817fc4cb5';
+import { esc, usd, inTime, fmtDateTime } from './format.js?v=f817fc4cb5';
+import { busy, errorText, $ } from './ui.js?v=f817fc4cb5';
+import { avatarHtml, wireAvatars, recipientCard } from './people.js?v=f817fc4cb5';
+import { particles, countUp } from './fx.js?v=f817fc4cb5';
+import { downloadReceipt } from './receipt.js?v=f817fc4cb5';
 
 const id = (location.pathname.match(/\/claim\/(0x[0-9a-f]{64})/) || location.pathname.match(/\/c\/([2-9a-hj-km-np-zA-HJ-NP-Z]{8})$/) || [])[1];
 let fullId = id;

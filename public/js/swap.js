@@ -1,8 +1,8 @@
-import { api, until } from './api.js?v=dev';
-import { esc } from './format.js?v=dev';
-import * as wallet from './wallet.js?v=dev';
-import { sheet, busy, errorText } from './ui.js?v=dev';
-import { linesHtml, stepsHtml, stepper, okSheet, failFoot } from './flow.js?v=dev';
+import { api, until } from './api.js?v=f817fc4cb5';
+import { esc } from './format.js?v=f817fc4cb5';
+import * as wallet from './wallet.js?v=f817fc4cb5';
+import { sheet, busy, errorText } from './ui.js?v=f817fc4cb5';
+import { linesHtml, stepsHtml, stepper, okSheet, failFoot } from './flow.js?v=f817fc4cb5';
 
 const NET = 'Base Sepolia';
 const friendly = (e) => (/estimate gas|execution reverted|useroperation reverted/i.test(String(e && e.message)) ? new Error('The swap could not be prepared. The price may have moved, or you may not have enough. Try again with a smaller amount.') : e);

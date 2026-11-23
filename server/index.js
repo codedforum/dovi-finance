@@ -67,6 +67,11 @@ function start() {
   if (ctx.engagement && ctx.cfg.giveaway) timers.push(setInterval(once(() => require('./giveaway').drawDue(ctx).catch((e) => console.error('[dovi] giveaway draw', e.message))), 60 * 1000));
   if (ctx.executor) timers.push(require('./gaswatch').start(ctx));
   if (ctx.executor && env0(ctx) === '1') timers.push(setInterval(once(() => require('./naira').tick(ctx).catch((e) => console.error('[dovi] naira', e.message))), 20 * 1000));
+  timers.push(setInterval(once(() => require('./webhooks').tick(ctx).catch((e) => console.error('[dovi] webhooks', e.message))), 15 * 1000));
+  if (ctx.executor) {
+    timers.push(setInterval(once(() => require('./payouts').tick(ctx).catch((e) => console.error('[dovi] payouts', e.message))), 30 * 1000));
+    timers.push(setInterval(once(() => require('./treasury').tick(ctx).catch((e) => console.error('[dovi] treasury', e.message))), 60 * 1000));
+  }
   if (ctx.mentions && ctx.executor) {
     const tick = once(() => require('./xpay').pollMentions(ctx).catch((e) => console.error('[dovi] x mentions', e.message)));
     const every = Math.max(5000, Number(ctx.mentions.intervalMs) || Math.max(1, Number(ctx.env.DOVI_XPAY_POLL_MIN || 5)) * 60 * 1000);

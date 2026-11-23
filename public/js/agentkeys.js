@@ -1,7 +1,7 @@
-import { api } from './api.js?v=dev';
-import { esc, usd, validAmount, fmtDateTime } from './format.js?v=dev';
-import { busy, copy, errorText, toast, sheet } from './ui.js?v=dev';
-import { backBar } from './flow.js?v=dev';
+import { api } from './api.js?v=f817fc4cb5';
+import { esc, usd, validAmount, fmtDateTime } from './format.js?v=f817fc4cb5';
+import { busy, copy, errorText, toast, sheet } from './ui.js?v=f817fc4cb5';
+import { backBar } from './flow.js?v=f817fc4cb5';
 
 const rowHtml = (k) => '<div class="item"><div class="mid"><div class="t">' + esc(k.name) + ' <span class="status ' + (k.status === 'active' ? 'done' : 'draft') + '">' + esc(k.status) + '</span></div>' +
   '<div class="d">' + esc(usd(k.perPaymentMicro)) + ' per payment, ' + esc(usd(k.perDayMicro)) + ' per day</div>' +

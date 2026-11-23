@@ -1,6 +1,6 @@
-import { api } from './api.js?v=dev';
-import { esc, usd, fmtDateTime } from './format.js?v=dev';
-import { $ } from './ui.js?v=dev';
+import { api } from './api.js?v=f817fc4cb5';
+import { esc, usd, fmtDateTime } from './format.js?v=f817fc4cb5';
+import { $ } from './ui.js?v=f817fc4cb5';
 
 const view = $('#view');
 const code = (location.pathname.match(/^\/r\/([2-9a-hj-km-np-zA-HJ-NP-Z]{12})$/) || [])[1];

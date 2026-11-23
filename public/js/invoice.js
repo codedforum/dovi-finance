@@ -1,7 +1,7 @@
 'use strict';
-import { api } from './api.js?v=dev';
-import { esc, timeAgo } from './format.js?v=dev';
-import { busy, copy, errorText, toast } from './ui.js?v=dev';
+import { api } from './api.js?v=f817fc4cb5';
+import { esc, timeAgo } from './format.js?v=f817fc4cb5';
+import { busy, copy, errorText, toast } from './ui.js?v=f817fc4cb5';
 
 function getInvoiceCode() {
   const path = window.location.pathname;

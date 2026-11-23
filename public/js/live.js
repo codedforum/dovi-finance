@@ -1,6 +1,6 @@
-import { api } from './api.js?v=dev';
-import { esc, usd, fmtDateTime } from './format.js?v=dev';
-import { $ } from './ui.js?v=dev';
+import { api } from './api.js?v=f817fc4cb5';
+import { esc, usd, fmtDateTime } from './format.js?v=f817fc4cb5';
+import { $ } from './ui.js?v=f817fc4cb5';
 
 const view = $('#view');
 function dur(sec) { if (sec == null) return 'Not enough data yet'; if (sec < 90) return sec + ' seconds'; if (sec < 5400) return Math.round(sec / 60) + ' minutes'; return Math.round(sec / 360) / 10 + ' hours'; }

@@ -1,9 +1,9 @@
-import { api } from './api.js?v=dev';
-import { esc, timeAgo } from './format.js?v=dev';
-import * as wallet from './wallet.js?v=dev';
-import { sheet, busy, copy, errorText, toast } from './ui.js?v=dev';
-import { openSwap, swapOptions } from './swap.js?v=dev';
-import { linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=dev';
+import { api } from './api.js?v=f817fc4cb5';
+import { esc, timeAgo } from './format.js?v=f817fc4cb5';
+import * as wallet from './wallet.js?v=f817fc4cb5';
+import { sheet, busy, copy, errorText, toast } from './ui.js?v=f817fc4cb5';
+import { openSwap, swapOptions } from './swap.js?v=f817fc4cb5';
+import { linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=f817fc4cb5';
 
 const NET = 'Base Sepolia';
 const friendly = (e) => /estimate gas|execution reverted|useroperation reverted/i.test(String(e && e.message)) ? new Error('The network could not prepare this payment. Check that you have enough ' + 'VIBES for the amount, then try again.') : e;

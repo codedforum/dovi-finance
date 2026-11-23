@@ -1,6 +1,6 @@
-import { api } from './api.js?v=dev';
-import { esc, fmtDateTime } from './format.js?v=dev';
-import { busy, errorText, toast, sheet } from './ui.js?v=dev';
+import { api } from './api.js?v=f817fc4cb5';
+import { esc, fmtDateTime } from './format.js?v=f817fc4cb5';
+import { busy, errorText, toast, sheet } from './ui.js?v=f817fc4cb5';
 
 const STATUS = { open: 'Open', done: 'Done', declined: 'Closed' };
 

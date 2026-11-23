@@ -8,6 +8,7 @@ const { getAddress: userAddress } = require('./identity');
 const { formatUsd } = require('./money');
 const { audit } = require('./audit');
 const { ngnQuote } = require('./fx');
+const ledger = require('./ledger');
 
 class NairaError extends Error {
   constructor(code, message, status = 400) { super(message || code); this.name = 'NairaError'; this.code = code; this.status = status; }
@@ -73,10 +74,14 @@ function parseNgn(text) {
   return BigInt(w) * 100n + BigInt((f + '00').slice(0, 2));
 }
 
-async function quoteFor(ctx, side, amount) {
-  const fx = await ngnQuote(ctx);
-  if (!fx.available) throw new NairaError('rate_unavailable', 'The naira rate is not available right now. Try again in a moment.', 503);
-  const rateMilli = BigInt(Math.round(fx.rate * 1000));
+async function quoteFor(ctx, side, amount, lockedRateMilli = null) {
+  let rateMilli;
+  if (lockedRateMilli) rateMilli = BigInt(lockedRateMilli);
+  else {
+    const fx = await ngnQuote(ctx);
+    if (!fx.available) throw new NairaError('rate_unavailable', 'The naira rate is not available right now. Try again in a moment.', 503);
+    rateMilli = BigInt(Math.round(fx.rate * 1000));
+  }
   const fee = BigInt(FEE_BPS);
   if (side === 'buy') { const raw = (amount * 10000000n / rateMilli) * (10000n - fee) / 10000n; return { rateMilli, usdcMicro: raw / 10000n * 10000n, ngnKobo: amount }; }
   return { rateMilli, ngnKobo: (amount * rateMilli / 10000000n) * (10000n - fee) / 10000n, usdcMicro: amount };
@@ -140,13 +145,14 @@ const setStatus = (ctx, id, status, detail = null, extra = {}) => {
 const needsAttention = (ctx, o, detail) => { setStatus(ctx, o.id, 'needs_attention', detail); audit(ctx.db, { actor: 'system', action: 'naira.needs_attention', subject: o.id, data: { detail } }); };
 
 /* buy: pay naira into a single-use account, get USDC */
-async function buyStart(ctx, { userId, amountNgn }) {
+async function buyStart(ctx, { userId, amountNgn, invoiceCode = null, quoteId = null }) {
   const r = rail(ctx); if (!r) throw new NairaError('unavailable', 'Naira is not switched on yet.', 409);
   const amount = parseNgn(amountNgn);
   if (amount < MIN_KOBO || amount > MAX_KOBO) throw new NairaError('amount_range', 'Pay between ' + ngnText(MIN_KOBO).replace('.00', '') + ' and ' + ngnText(MAX_KOBO).replace('.00', '') + ' per order.');
   if (!userAddress(ctx.db, userId, 'base')) throw new NairaError('no_wallet', 'Your wallet is still being created. Try again in a moment.', 409);
   guardLimits(ctx, userId);
-  const q = await quoteFor(ctx, 'buy', amount);
+  const locked = quoteId ? require('./rates').consume(ctx, { userId, quoteId, side: 'buy' }) : null;
+  const q = await quoteFor(ctx, 'buy', amount, locked ? locked.rateMilli : null);
   if (q.usdcMicro > MAX_BUY_USDC_MICRO) throw new NairaError('amount_range', 'That is more than ' + formatUsd(MAX_BUY_USDC_MICRO) + ' of USDC for one order. Try a smaller amount.');
   const dayCap = BigInt(ctx.env && ctx.env.DOVI_NAIRA_DAY_MICRO || '2000000000');
   const used = BigInt(ctx.db.prepare("SELECT COALESCE(SUM(CAST(usdc_micro AS INTEGER)), 0) n FROM naira_orders WHERE side = 'buy' AND status IN ('awaiting_payment','crediting','completed') AND created_at > ?").get(nowMs(ctx) - DAY_MS).n);
@@ -165,20 +171,43 @@ async function buyStart(ctx, { userId, amountNgn }) {
     pay = { bankName: 'DOVI Test Bank', accountNumber: num, accountName: 'DOVI TEST NAIRA', amountExpectedKobo: amount.toString(), expiresAt: t + BUY_WINDOW_MS, simulated: true };
   }
   const expires = pay.expiresAt || t + BUY_WINDOW_MS;
-  ctx.db.prepare('INSERT INTO naira_orders (id, user_id, side, rail, status, ngn_kobo, usdc_micro, rate_milli, fee_bps, pay_json, provider_ref, expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(id, userId, 'buy', r.id, 'awaiting_payment', amount.toString(), q.usdcMicro.toString(), q.rateMilli.toString(), FEE_BPS, JSON.stringify(pay), id, expires, t, t);
+  ctx.db.prepare('INSERT INTO naira_orders (id, user_id, side, rail, status, ngn_kobo, usdc_micro, rate_milli, fee_bps, pay_json, provider_ref, expires_at, invoice_code, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(id, userId, 'buy', r.id, 'awaiting_payment', amount.toString(), q.usdcMicro.toString(), q.rateMilli.toString(), FEE_BPS, JSON.stringify(pay), id, expires, invoiceCode ? String(invoiceCode) : null, t, t);
   audit(ctx.db, { actor: 'user:' + userId, action: 'naira.buy_start', subject: id, data: { rail: r.id, ngnKobo: amount.toString() } });
   return view(load(ctx, id));
+}
+
+function settleInvoice(ctx, o, txHash) {
+  if (!o.invoice_code) return;
+  try { require('./invoices').markPaid(ctx, { code: o.invoice_code, paymentRef: txHash || o.id, method: 'naira', book: false }); }
+  catch (e) { console.error('[dovi] invoice settle', o.invoice_code, e && e.message); }
 }
 
 async function creditBuy(ctx, o) {
   const to = userAddress(ctx.db, o.user_id, 'base');
   const won = ctx.db.prepare("UPDATE naira_orders SET status = 'crediting', updated_at = ? WHERE id = ? AND status = 'awaiting_payment'").run(nowMs(ctx), o.id);
   if (!Number(won.changes)) return;
+  const hold = !!(o.invoice_code && ctx.env && ctx.env.DOVI_HOLD_INVOICE_NAIRA === '1');
+  if (hold) {
+    setStatus(ctx, o.id, 'held', 'held_for_sweep');
+    ledger.tryBook(ctx, 'naira held', () => ledger.bookNairaCollected(ctx, { userId: o.user_id, ref: o.id, ngnKobo: Number(o.ngn_kobo) }));
+    settleInvoice(ctx, o, null);
+    if (ctx.notify) ctx.notify(o.user_id, { type: 'send_confirmed', title: 'Invoice paid in naira', privateTitle: 'Your invoice was paid', body: 'The naira is held and your sweep rule moves it to USDC.', amountMicro: o.usdc_micro, action: { label: 'View', href: '/app#activity' } });
+    audit(ctx.db, { actor: 'system', action: 'naira.buy_held', subject: o.id, data: { invoiceCode: o.invoice_code } });
+    return;
+  }
   try {
     const t = await ctx.executor.sendUsdc({ to, amountMicro: o.usdc_micro });
     setStatus(ctx, o.id, 'completed', null, { tx_hash: t.txHash });
     ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(o.user_id, 'topup', t.txHash, 'Naira', o.usdc_micro, 'done', nowMs(ctx));
+    if (o.invoice_code) {
+      const inv = require('./invoices').getInvoice(ctx, o.invoice_code);
+      const gross = inv ? Number(inv.amountMicro) : Number(o.usdc_micro);
+      ledger.tryBook(ctx, 'invoice paid', () => ledger.bookInvoiceSettled(ctx, { userId: o.user_id, ref: o.invoice_code, grossMicro: gross, netMicro: Number(o.usdc_micro) }));
+      settleInvoice(ctx, o, t.txHash);
+    } else {
+      ledger.tryBook(ctx, 'naira buy', () => ledger.bookNairaBuy(ctx, { userId: o.user_id, ref: o.id, ngnKobo: Number(o.ngn_kobo), usdcMicro: Number(o.usdc_micro) }));
+    }
     if (ctx.notify) ctx.notify(o.user_id, { type: 'send_confirmed', title: 'Added ' + formatUsd(BigInt(o.usdc_micro)), privateTitle: 'Your naira payment arrived', body: 'Your naira payment arrived as USDC in your DOVI account.', amountMicro: o.usdc_micro, action: { label: 'View', href: '/app#activity' } });
     audit(ctx.db, { actor: 'system', action: 'naira.buy_completed', subject: o.id, data: { txHash: t.txHash } });
   } catch (e) { needsAttention(ctx, o, e && e.broadcast ? 'credit_unconfirmed' : 'credit_failed'); }
@@ -210,7 +239,7 @@ async function buyTestPaid(ctx, { userId, id }) {
 }
 
 /* sell: send USDC to DOVI, receive naira in a bank account */
-async function sellPrepare(ctx, { userId, amountMicro, bank }) {
+async function sellPrepare(ctx, { userId, amountMicro, bank, quoteId = null }) {
   const r = rail(ctx); if (!r) throw new NairaError('unavailable', 'Naira is not switched on yet.', 409);
   let amount; try { amount = BigInt(amountMicro); } catch { throw new NairaError('bad_amount', 'Enter a valid amount.'); }
   if (amount < MIN_USDC_MICRO) throw new NairaError('below_minimum', 'The minimum is ' + formatUsd(MIN_USDC_MICRO) + '.');
@@ -222,7 +251,8 @@ async function sellPrepare(ctx, { userId, amountMicro, bank }) {
   const from = userAddress(ctx.db, userId, 'base');
   if (!from) throw new NairaError('no_wallet', 'Your wallet is still being created. Try again in a moment.', 409);
   guardLimits(ctx, userId);
-  const q = await quoteFor(ctx, 'sell', amount);
+  const locked = quoteId ? require('./rates').consume(ctx, { userId, quoteId, side: 'sell' }) : null;
+  const q = await quoteFor(ctx, 'sell', amount, locked ? locked.rateMilli : null);
   if (q.ngnKobo < MIN_KOBO || q.ngnKobo > MAX_KOBO) throw new NairaError('amount_range', 'That converts to ' + ngnText(q.ngnKobo) + '. Cash out between ' + ngnText(MIN_KOBO).replace('.00', '') + ' and ' + ngnText(MAX_KOBO).replace('.00', '') + ' per order.');
   const bal = await (ctx.chain || ctx.reader).usdcBalance(from);
   if (BigInt(bal) < amount) throw new NairaError('insufficient', 'You have ' + formatUsd(bal) + ' available.', 409);
@@ -283,6 +313,7 @@ function finishSell(ctx, o) {
   const b = JSON.parse(o.bank_json);
   ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(o.user_id, 'withdraw', o.tx_hash || o.id, 'naira at ' + b.bankName + ' ' + b.accountNumber.slice(-4), o.usdc_micro, 'done', nowMs(ctx));
   if (ctx.notify) ctx.notify(o.user_id, { type: 'send_confirmed', title: 'Cashed out ' + ngnText(o.ngn_kobo), privateTitle: 'Your naira payout was sent', body: 'Naira is on its way to ' + b.bankName + ' ending ' + b.accountNumber.slice(-4) + '.', amountMicro: o.usdc_micro, action: { label: 'View', href: '/app#activity' } });
+  ledger.tryBook(ctx, 'naira sell', () => ledger.bookNairaSell(ctx, { userId: o.user_id, ref: o.id, ngnKobo: Number(o.ngn_kobo), usdcMicro: Number(o.usdc_micro) }));
   audit(ctx.db, { actor: 'system', action: 'naira.sell_completed', subject: o.id, data: {} });
 }
 
@@ -345,4 +376,4 @@ async function tick(ctx) {
   for (const o of rows) { try { await refresh(ctx, o); } catch (e) { console.error('[dovi] naira tick', o.id, e.message); } }
 }
 
-module.exports = { refundFailedPayout, NairaError, FEE_BPS, BANKS, options, resolveAccount, buyStart, buyTestPaid, sellPrepare, sellConfirm, get, list, tick, quoteFor, parseNgn, ngnText, rail, activeRailProvider, getRailById };
+module.exports = { refundFailedPayout, NairaError, FEE_BPS, MIN_KOBO, MIN_USDC_MICRO, BANKS, options, resolveAccount, buyStart, buyTestPaid, sellPrepare, sellConfirm, get, list, tick, quoteFor, parseNgn, ngnText, rail, activeRailProvider, getRailById };

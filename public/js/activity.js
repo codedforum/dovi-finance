@@ -1,10 +1,10 @@
-import { downloadReceipt } from './receipt.js?v=dev';
-import { api, until } from './api.js?v=dev';
-import * as wallet from './wallet.js?v=dev';
-import { esc, usd, timeAgo, inTime, fmtDateTime } from './format.js?v=dev';
-import { busy, copy, errorText, toast, sheet } from './ui.js?v=dev';
-import { recipientCard, wireAvatars } from './people.js?v=dev';
-import { particles } from './fx.js?v=dev';
+import { downloadReceipt } from './receipt.js?v=f817fc4cb5';
+import { api, until } from './api.js?v=f817fc4cb5';
+import * as wallet from './wallet.js?v=f817fc4cb5';
+import { esc, usd, timeAgo, inTime, fmtDateTime } from './format.js?v=f817fc4cb5';
+import { busy, copy, errorText, toast, sheet } from './ui.js?v=f817fc4cb5';
+import { recipientCard, wireAvatars } from './people.js?v=f817fc4cb5';
+import { particles } from './fx.js?v=f817fc4cb5';
 
 const STATUS = { funded: 'Waiting to be claimed', expired: 'Expired', claimed: 'Claimed', returned: 'Taken back', draft: 'Not sent' };
 const KIND = {

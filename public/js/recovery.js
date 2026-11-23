@@ -1,7 +1,7 @@
-import { api } from './api.js?v=dev';
-import { esc, timeAgo } from './format.js?v=dev';
-import * as wallet from './wallet.js?v=dev';
-import { sheet, busy, errorText, toast } from './ui.js?v=dev';
+import { api } from './api.js?v=f817fc4cb5';
+import { esc, timeAgo } from './format.js?v=f817fc4cb5';
+import * as wallet from './wallet.js?v=f817fc4cb5';
+import { sheet, busy, errorText, toast } from './ui.js?v=f817fc4cb5';
 
 const when = (t) => new Date(t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
 

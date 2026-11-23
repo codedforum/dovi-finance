@@ -1,9 +1,9 @@
-import { api } from './api.js?v=dev';
-import { esc, usd, timeAgo } from './format.js?v=dev';
-import { approve as approveSend, review, previewHtml, successHtml, microToDecimal } from './send.js?v=dev';
-import { busy, copy, errorText, toast } from './ui.js?v=dev';
-import { openAddMoney } from './addmoney.js?v=dev';
-import { nairaOptions, openNairaSell } from './naira.js?v=dev';
+import { api } from './api.js?v=f817fc4cb5';
+import { esc, usd, timeAgo } from './format.js?v=f817fc4cb5';
+import { approve as approveSend, review, previewHtml, successHtml, microToDecimal } from './send.js?v=f817fc4cb5';
+import { busy, copy, errorText, toast } from './ui.js?v=f817fc4cb5';
+import { openAddMoney } from './addmoney.js?v=f817fc4cb5';
+import { nairaOptions, openNairaSell } from './naira.js?v=f817fc4cb5';
 
 const I = {
   wallet: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3"/><path d="M4 7.5V17a2 2 0 0 0 2 2h12.5a1.5 1.5 0 0 0 1.5-1.5v-8A1.5 1.5 0 0 0 18.5 8H6.5A2.5 2.5 0 0 1 4 5.5"/><circle cx="16" cy="13.5" r="1.1"/></svg>',

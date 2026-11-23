@@ -4,6 +4,8 @@ const { parseUsd, formatUsd, MoneyError } = require('./money');
 const { parseNgn, ngnText } = require('./naira');
 const { userIdentities } = require('./identity');
 const dynamicAccounts = require('./dynamic-accounts');
+const { ngnQuote } = require('./fx');
+const ledger = require('./ledger');
 
 class InvoiceError extends Error {
   constructor(code, message, status = 400) {
@@ -36,6 +38,13 @@ function generateInvoiceNumber(db) {
   if (!exists) return inv;
   const randomSuffix = crypto.randomInt(1000, 9999);
   return 'INV-' + year + '-' + randomSuffix;
+}
+
+/* uses the cached live rate when it is present, so an invoice is never priced off a fixed guess */
+function rateNow(ctx) {
+  const c = ctx && ctx.fxCache;
+  if (c && c.v && c.v.available && c.v.rate > 0) return Number(c.v.rate);
+  return 1500;
 }
 
 function xHandleOf(ctx, userId) {
@@ -131,8 +140,8 @@ function createInvoice(ctx, {
   let fxRateMilli = '1500000';
 
   if (cur === 'NGN') {
-    const rateNumber = 1500;
-    fxRateMilli = (rateNumber * 1000).toString();
+    const rateNumber = rateNow(ctx);
+    fxRateMilli = Math.round(rateNumber * 1000).toString();
     const dollars = Number(totalKobo) / (100 * rateNumber);
     finalMicro = BigInt(Math.round(dollars * 1000000));
   } else {
@@ -216,6 +225,7 @@ function getInvoice(ctx, idOrCode, userId = null) {
     fxRateMilli: row.fx_rate_milli,
     lineItems,
     status: row.status,
+    settledVia: row.settled_via || null,
     paymentMethod: row.payment_method,
     dynamicAccountId: row.dynamic_account_id,
     paidAt: row.paid_at,
@@ -280,6 +290,7 @@ function publicView(ctx, code) {
     amountFormattedNgn: inv.amountFormattedNgn,
     lineItems: inv.lineItems,
     status: inv.status,
+    settledVia: inv.settledVia || null,
     paymentMethod: inv.paymentMethod,
     dynamicAccountId: inv.dynamicAccountId,
     paidAt: inv.paidAt,
@@ -295,41 +306,52 @@ async function createPaySession(ctx, code) {
   if (inv.status === 'paid') throw new InvoiceError('already_paid', 'This invoice has already been settled.', 409);
   if (inv.status === 'cancelled') throw new InvoiceError('cancelled', 'This invoice has been cancelled.', 409);
 
-  let ngnAmount = '0';
-  if (inv.amountKobo) {
-    ngnAmount = (Number(inv.amountKobo) / 100).toFixed(2);
-  } else {
-    const rateNumber = 1500;
-    const dollars = Number(inv.amountMicro) / 1000000;
-    ngnAmount = (dollars * rateNumber).toFixed(2);
-  }
+  const live = await ngnQuote(ctx);
+  const rate = live.available ? Number(live.rate) : rateNow(ctx);
+  let ngnAmount;
+  if (inv.amountKobo) ngnAmount = (Number(inv.amountKobo) / 100).toFixed(2);
+  else ngnAmount = ((Number(inv.amountMicro) / 1000000) * rate).toFixed(2);
 
-  const result = await dynamicAccounts.createDynamicSession(ctx, {
-    userId: inv.userId,
-    amount: ngnAmount,
-    currency: 'NGN',
-    metadata: { invoiceNumber: inv.invoiceNumber, code: inv.code }
-  });
+  const order = await nairaBuyStart(ctx, { userId: inv.userId, amountNgn: ngnAmount, invoiceCode: inv.code });
 
-  const session = result.data;
-  ctx.db.prepare('UPDATE invoices SET dynamic_account_id = ?, updated_at = ? WHERE id = ?')
-    .run(session.sessionId, nowMs(ctx), inv.id);
+  ctx.db.prepare('UPDATE invoices SET dynamic_account_id = ?, naira_order_id = ?, updated_at = ? WHERE id = ?')
+    .run(order.id, order.id, nowMs(ctx), inv.id);
 
   return {
     invoiceNumber: inv.invoiceNumber,
-    session
+    rate,
+    session: {
+      sessionId: order.id,
+      currency: 'NGN',
+      amountKobo: order.ngnKobo,
+      usdcMicro: order.usdcMicro,
+      rateMilli: order.rateMilli,
+      status: order.status,
+      expiresAt: order.expiresAt || (order.pay && order.pay.expiresAt) || null,
+      expiresInSeconds: order.expiresAt ? Math.max(0, Math.floor((order.expiresAt - nowMs(ctx)) / 1000)) : (order.pay && order.pay.expiresAt ? Math.max(0, Math.floor((order.pay.expiresAt - nowMs(ctx)) / 1000)) : 0),
+      bankDetails: order.pay ? { bankName: order.pay.bankName, accountNumber: order.pay.accountNumber, accountName: order.pay.accountName, amountExpectedKobo: order.pay.amountExpectedKobo } : null,
+      destinationAsset: 'USDC',
+      targetChain: 'Base',
+    },
   };
 }
 
-function markPaid(ctx, { code, paymentRef = null, method = 'direct' }) {
+/* naira is required lazily because the naira rail reads this module back for its quoting helpers */
+function nairaBuyStart(ctx, args) {
+  return require('./naira').buyStart(ctx, args);
+}
+
+function markPaid(ctx, { code, paymentRef = null, method = 'direct', book = true }) {
   const inv = getInvoice(ctx, code);
   if (!inv) throw new InvoiceError('not_found', 'Invoice not found.', 404);
   if (inv.status === 'paid') return inv;
 
   const now = nowMs(ctx);
-  ctx.db.prepare("UPDATE invoices SET status = 'paid', payment_ref = ?, paid_at = ?, updated_at = ? WHERE id = ?")
-    .run(paymentRef ? String(paymentRef) : 'manual', now, now, inv.id);
-
+  const won = ctx.db.prepare("UPDATE invoices SET status = 'paid', payment_ref = ?, settled_via = ?, paid_at = ?, updated_at = ? WHERE id = ? AND status <> 'paid'")
+    .run(paymentRef ? String(paymentRef) : 'manual', String(method).slice(0, 20), now, now, inv.id);
+  if (book && Number(won.changes)) {
+    ledger.tryBook(ctx, 'invoice paid', () => ledger.bookInvoicePaid(ctx, { userId: inv.userId, ref: inv.code, amountMicro: Number(inv.amountMicro) }));
+  }
   return getInvoice(ctx, inv.id);
 }
 

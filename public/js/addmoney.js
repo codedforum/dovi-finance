@@ -1,7 +1,7 @@
-import { api } from './api.js?v=dev';
-import { esc, usd, validAmount } from './format.js?v=dev';
-import { sheet, busy, errorText, toast } from './ui.js?v=dev';
-import { nairaOptions, openNairaBuy } from './naira.js?v=dev';
+import { api } from './api.js?v=f817fc4cb5';
+import { esc, usd, validAmount } from './format.js?v=f817fc4cb5';
+import { sheet, busy, errorText, toast } from './ui.js?v=f817fc4cb5';
+import { nairaOptions, openNairaBuy } from './naira.js?v=f817fc4cb5';
 
 const PRESETS = ['10', '25', '50'];
 const SUPPORT = { coinbase: 'https://help.coinbase.com/', transak: 'https://support.transak.com/', faucet: 'https://faucet.circle.com/' };

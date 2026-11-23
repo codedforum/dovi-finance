@@ -1,8 +1,8 @@
-import { api } from './api.js?v=dev';
-import { esc, usd, fmtDateTime, validAmount } from './format.js?v=dev';
-import { busy, copy, errorText, toast, sheet } from './ui.js?v=dev';
-import { nairaOptions, openNairaSell } from './naira.js?v=dev';
-import { backBar, linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=dev';
+import { api } from './api.js?v=f817fc4cb5';
+import { esc, usd, fmtDateTime, validAmount } from './format.js?v=f817fc4cb5';
+import { busy, copy, errorText, toast, sheet } from './ui.js?v=f817fc4cb5';
+import { nairaOptions, openNairaSell } from './naira.js?v=f817fc4cb5';
+import { backBar, linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=f817fc4cb5';
 
 const short = (a) => a.slice(0, 6) + '…' + a.slice(-4);
 

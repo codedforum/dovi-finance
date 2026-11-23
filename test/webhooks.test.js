@@ -93,3 +93,84 @@ test('webhooks: endpoint lifecycle and dispatching', async () => {
   assert.equal(del.deleted, true);
   assert.equal(webhooks.listEndpoints(ctx, u.id).length, 0);
 });
+
+test('webhooks: a failed delivery is queued with backoff and the worker settles it later', async () => {
+  const ctx = makeCtx();
+  const u = user(ctx, 'whoutbox');
+  const ep = webhooks.registerEndpoint(ctx, { userId: u.id, url: 'https://example.com/hook', events: ['*'] });
+
+  let calls = 0;
+  ctx.fetch = async () => { calls++; return { status: calls === 1 ? 503 : 200 }; };
+
+  const first = await webhooks.dispatchWebhook(ctx, { userId: u.id, eventType: 'invoice.paid', data: { code: 'abc' } });
+  assert.equal(first[0].status, 'failed');
+  assert.equal(first[0].statusCode, 503);
+  const queued = ctx.db.prepare('SELECT * FROM webhook_deliveries WHERE id = ?').get(first[0].deliveryId);
+  assert.equal(queued.status, 'failed');
+  assert.ok(queued.next_attempt_at > ctx.now(), 'the retry is scheduled in the future');
+
+  assert.deepEqual(await webhooks.tick(ctx), [], 'nothing is due yet');
+  ctx.clock.t = queued.next_attempt_at + 1;
+  const settled = await webhooks.tick(ctx);
+  assert.equal(settled.length, 1);
+  assert.equal(settled[0].status, 'delivered');
+  assert.equal(webhooks.deliveries(ctx, u.id)[0].status, 'delivered');
+
+  const detail = webhooks.deliveryDetail(ctx, u.id, first[0].deliveryId);
+  assert.equal(detail.attempts.length, 2);
+  assert.equal(detail.attempts[0].statusCode, 503);
+  assert.equal(detail.attempts[1].statusCode, 200);
+
+  const rotated = webhooks.rotateSecret(ctx, { userId: u.id, id: ep.id });
+  assert.notEqual(rotated.secret, ep.secret);
+  assert.ok(rotated.secret.startsWith('whsec_'));
+});
+
+test('webhooks: a ping is its own event, a replay resends, and too many failures switch the endpoint off', async () => {
+  const ctx = makeCtx();
+  const u = user(ctx, 'whping');
+  const ep = webhooks.registerEndpoint(ctx, { userId: u.id, url: 'https://example.com/ping', events: ['invoice.paid'] });
+  ctx.fetch = async () => ({ status: 200 });
+
+  const ping = await webhooks.testPing(ctx, { userId: u.id, endpointId: ep.id });
+  assert.equal(ping.status, 'delivered');
+  assert.equal(webhooks.deliveries(ctx, u.id)[0].event, 'endpoint.test');
+
+  const sent = await webhooks.dispatchWebhook(ctx, { userId: u.id, eventType: 'invoice.paid', data: { code: 'z' } });
+  const replay = await webhooks.replay(ctx, { userId: u.id, deliveryId: sent[0].deliveryId });
+  assert.equal(replay.status, 'delivered');
+
+  ctx.fetch = async () => ({ status: 500 });
+  for (let round = 0; round < 2; round++) {
+    await webhooks.dispatchWebhook(ctx, { userId: u.id, eventType: 'invoice.paid', data: { round } });
+    for (let i = 0; i < 6; i++) {
+      ctx.clock.t += 10 * 3600 * 1000;
+      ctx.db.prepare('UPDATE webhook_deliveries SET next_attempt_at = ?').run(ctx.clock.t);
+      await webhooks.tick(ctx);
+    }
+  }
+  const row = ctx.db.prepare('SELECT * FROM webhook_endpoints WHERE id = ?').get(ep.id);
+  assert.ok(row.consecutive_failures >= 10);
+  assert.ok(row.disabled_at, 'the endpoint is switched off after repeated failures');
+  assert.equal(webhooks.listEndpoints(ctx, u.id)[0].active, false);
+
+  const back = webhooks.setEndpointActive(ctx, { userId: u.id, id: ep.id, active: true });
+  assert.equal(back.active, true);
+  assert.equal(back.consecutiveFailures, 0);
+});
+
+test('webhooks: an event is matched by name, by wildcard and by family', async () => {
+  const ctx = makeCtx();
+  const u = user(ctx, 'whmatch');
+  const ep = webhooks.registerEndpoint(ctx, { userId: u.id, url: 'https://example.com/m', events: ['invoice.*'] });
+  const seen = [];
+  ctx.fetch = async (url, opts) => { seen.push(JSON.parse(opts.body).event); return { status: 200 }; };
+
+  await webhooks.dispatchWebhook(ctx, { userId: u.id, eventType: 'invoice.paid', data: {} });
+  await webhooks.dispatchWebhook(ctx, { userId: u.id, eventType: 'payout.paid', data: {} });
+  await webhooks.dispatchWebhook(ctx, { userId: u.id, eventType: 'invoice.cancelled', data: {} });
+  assert.deepEqual(seen, ['invoice.paid', 'invoice.cancelled']);
+
+  await webhooks.deleteEndpoint(ctx, { userId: u.id, id: ep.id });
+  assert.equal((await webhooks.dispatchWebhook(ctx, { userId: u.id, eventType: 'invoice.paid', data: {} })).length, 0);
+});

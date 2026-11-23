@@ -1,7 +1,7 @@
-import { api, idem } from './api.js?v=dev';
-import { esc, usd, fmtDateTime } from './format.js?v=dev';
-import { busy, copy, errorText, toast, sheet } from './ui.js?v=dev';
-import { backBar, linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=dev';
+import { api, idem } from './api.js?v=f817fc4cb5';
+import { esc, usd, fmtDateTime } from './format.js?v=f817fc4cb5';
+import { busy, copy, errorText, toast, sheet } from './ui.js?v=f817fc4cb5';
+import { backBar, linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=f817fc4cb5';
 
 const AMOUNT = /^\$?\d+(\.\d{1,6})?$/;
 const HANDLE = /^@?[A-Za-z0-9_]{1,15}$/;

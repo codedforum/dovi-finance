@@ -1,12 +1,12 @@
-import { api, idem, until } from './api.js?v=dev';
-import * as wallet from './wallet.js?v=dev';
-import { esc, usd, validAmount } from './format.js?v=dev';
-import { busy, copy, errorText, toast, sheet } from './ui.js?v=dev';
-import { recipientCard, wireAvatars, avatarHtml } from './people.js?v=dev';
-import { particles } from './fx.js?v=dev';
-import { downloadReceipt } from './receipt.js?v=dev';
-import { openAddMoney, roundUpCents } from './addmoney.js?v=dev';
-import { mountSendPicker } from './tokens.js?v=dev';
+import { api, idem, until } from './api.js?v=f817fc4cb5';
+import * as wallet from './wallet.js?v=f817fc4cb5';
+import { esc, usd, validAmount } from './format.js?v=f817fc4cb5';
+import { busy, copy, errorText, toast, sheet } from './ui.js?v=f817fc4cb5';
+import { recipientCard, wireAvatars, avatarHtml } from './people.js?v=f817fc4cb5';
+import { particles } from './fx.js?v=f817fc4cb5';
+import { downloadReceipt } from './receipt.js?v=f817fc4cb5';
+import { openAddMoney, roundUpCents } from './addmoney.js?v=f817fc4cb5';
+import { mountSendPicker } from './tokens.js?v=f817fc4cb5';
 
 export function microToDecimal(micro) {
   const m = BigInt(micro); const w = m / 1000000n; const f = String(m % 1000000n).padStart(6, '0').replace(/0+$/, '');

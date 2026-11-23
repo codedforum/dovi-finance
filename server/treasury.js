@@ -4,6 +4,7 @@
 
 const { randomBytes } = require('node:crypto');
 const naira = require('./naira');
+const ledger = require('./ledger');
 const { getAddress: userAddress } = require('./identity');
 const { audit } = require('./audit');
 const { formatUsd } = require('./money');
@@ -32,7 +33,7 @@ function parseThresholdKobo(val) {
   }
 }
 
-async function configureAutoSweep(ctx, { userId, sourceCurrency = 'NGN', thresholdAmount, enabled = 1 }) {
+async function configureAutoSweep(ctx, { userId, sourceCurrency = 'NGN', thresholdAmount, enabled = 1, auto = null, shield = null, shieldPct = null }) {
   if (!userId) throw new TreasuryError('unauthorized', 'User authentication required.', 401);
 
   const curr = String(sourceCurrency || 'NGN').toUpperCase();
@@ -59,18 +60,21 @@ async function configureAutoSweep(ctx, { userId, sourceCurrency = 'NGN', thresho
       SET threshold_amount_kobo = ?,
           enabled = ?,
           destination_address = ?,
+          auto_enabled = ?,
+          shield_enabled = ?,
+          shield_pct = ?,
           updated_at = ?
       WHERE user_id = ?
-    `).run(Number(thresholdKobo), isEnabled, baseAddr, t, userId);
+    `).run(Number(thresholdKobo), isEnabled, baseAddr, auto == null ? 1 : (auto ? 1 : 0), shield == null ? 1 : (shield ? 1 : 0), Math.max(0, Math.min(50, Number(shieldPct) || 3)), t, userId);
   } else {
     sweepId = newId();
     ctx.db.prepare(`
       INSERT INTO treasury_sweeps (
         id, user_id, source_currency, threshold_amount_kobo, destination_asset,
-        target_chain, destination_address, enabled, total_swept_kobo, total_usdc_micro,
-        created_at, updated_at
-      ) VALUES (?, ?, ?, ?, 'USDC', 'Base', ?, ?, 0, 0, ?, ?)
-    `).run(sweepId, userId, curr, Number(thresholdKobo), baseAddr, isEnabled, t, t);
+        target_chain, destination_address, enabled, auto_enabled, shield_enabled, shield_pct,
+        total_swept_kobo, total_usdc_micro, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, 'USDC', 'Base', ?, ?, ?, ?, ?, 0, 0, ?, ?)
+    `).run(sweepId, userId, curr, Number(thresholdKobo), baseAddr, isEnabled, auto == null ? 1 : (auto ? 1 : 0), shield == null ? 1 : (shield ? 1 : 0), Math.max(0, Math.min(50, Number(shieldPct) || 3)), t, t);
   }
 
   audit(ctx.db, {
@@ -101,6 +105,9 @@ function getAutoSweep(ctx, userId) {
         targetChain: 'Base',
         destinationAddress: baseAddr,
         enabled: false,
+        auto: false,
+        shield: { enabled: true, pct: 3, lastRateMilli: null },
+        availableKobo: 0,
         totalSweptKobo: 0,
         totalUsdcMicro: 0,
         lastSweptAt: null,
@@ -129,6 +136,9 @@ function getAutoSweep(ctx, userId) {
       targetChain: row.target_chain,
       destinationAddress: row.destination_address,
       enabled: row.enabled === 1,
+      auto: row.auto_enabled === 1,
+      shield: { enabled: row.shield_enabled === 1, pct: Number(row.shield_pct || 3), lastRateMilli: row.last_rate_milli || null },
+      availableKobo: ledger.balanceOf(ctx, userId, 'cash_ngn', 'NGN'),
       totalSweptKobo: row.total_swept_kobo,
       totalUsdcMicro: row.total_usdc_micro,
       lastSweptAt: row.last_swept_at || null,
@@ -183,9 +193,12 @@ async function executeSweep(ctx, { userId, amountKobo }) {
     SET total_swept_kobo = total_swept_kobo + ?,
         total_usdc_micro = total_usdc_micro + ?,
         last_swept_at = ?,
+        last_rate_milli = ?,
         updated_at = ?
     WHERE id = ?
-  `).run(Number(koboToSweep), Number(q.usdcMicro), t, t, policy.id);
+  `).run(Number(koboToSweep), Number(q.usdcMicro), t, Number(q.rateMilli), t, policy.id);
+
+  ledger.tryBook(ctx, 'sweep', () => ledger.bookSweep(ctx, { userId, ref: tx.txHash, ngnKobo: Number(koboToSweep), usdcMicro: Number(q.usdcMicro) }));
 
   ctx.db.prepare(`
     INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at)
@@ -223,9 +236,40 @@ async function executeSweep(ctx, { userId, amountKobo }) {
   };
 }
 
+/* the automatic sweep worker runs on a timer. It sweeps confirmed naira above the threshold,
+   and it also sweeps early when the naira has weakened past the shield percentage. */
+async function tick(ctx) {
+  if (!ctx.executor) return [];
+  const polices = ctx.db.prepare('SELECT * FROM treasury_sweeps WHERE enabled = 1 AND auto_enabled = 1').all();
+  const out = [];
+  for (const policy of polices) {
+    const available = ledger.balanceOf(ctx, policy.user_id, 'cash_ngn', 'NGN');
+    if (available <= 0) continue;
+    let why = null;
+    if (available >= Number(policy.threshold_amount_kobo)) why = 'threshold';
+    else if (policy.shield_enabled === 1 && policy.last_rate_milli) {
+      const fx = await require('./fx').ngnQuote(ctx);
+      if (fx.available) {
+        const nowMilli = Math.round(fx.rate * 1000);
+        const trigger = Number(policy.last_rate_milli) * (1 + Number(policy.shield_pct || 3) / 100);
+        if (nowMilli >= trigger) why = 'shield';
+      }
+    }
+    if (!why) continue;
+    try {
+      const r = await executeSweep(ctx, { userId: policy.user_id, amountKobo: available });
+      out.push({ userId: policy.user_id, why, ...r });
+    } catch (e) {
+      console.error('[dovi] treasury tick', policy.user_id, e && e.message);
+    }
+  }
+  return out;
+}
+
 module.exports = {
   TreasuryError,
   configureAutoSweep,
   getAutoSweep,
-  executeSweep
+  executeSweep,
+  tick
 };

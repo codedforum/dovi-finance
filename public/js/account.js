@@ -1,11 +1,11 @@
-import { mountRecovery } from './recovery.js?v=dev';
-import { api } from './api.js?v=dev';
-import * as wallet from './wallet.js?v=dev';
-import { esc, usd, fmtDateTime, timeAgo } from './format.js?v=dev';
-import { sheet, copy, toast, errorText, logo, busy } from './ui.js?v=dev';
-import { avatarHtml, wireAvatars, fmtCount } from './people.js?v=dev';
-import { reportSheet } from './more.js?v=dev';
-import { mountMyData } from './mydata.js?v=dev';
+import { mountRecovery } from './recovery.js?v=f817fc4cb5';
+import { api } from './api.js?v=f817fc4cb5';
+import * as wallet from './wallet.js?v=f817fc4cb5';
+import { esc, usd, fmtDateTime, timeAgo } from './format.js?v=f817fc4cb5';
+import { sheet, copy, toast, errorText, logo, busy } from './ui.js?v=f817fc4cb5';
+import { avatarHtml, wireAvatars, fmtCount } from './people.js?v=f817fc4cb5';
+import { reportSheet } from './more.js?v=f817fc4cb5';
+import { mountMyData } from './mydata.js?v=f817fc4cb5';
 
 const NAMES = { x: 'X', email: 'Email', google: 'Google', telegram: 'Telegram' };
 const KL = { topup: 'Added via', claim_funded: 'Sent to', claim_sent: 'Claimed by', claim_returned: 'Taken back from', claim_expired: 'Expired, sent to', claim_received: 'Received', send: 'Sent to', receive: 'Received', withdraw: 'Withdrew to' };

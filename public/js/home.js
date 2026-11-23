@@ -1,12 +1,12 @@
-import { openAddMoney } from './addmoney.js?v=dev';
-import { nairaOptions, openNairaSell } from './naira.js?v=dev';
-import { mountTokens } from './tokens.js?v=dev';
-import { api } from './api.js?v=dev';
-import * as wallet from './wallet.js?v=dev';
-import { esc, usd, timeAgo, safeHref } from './format.js?v=dev';
-import { sheet, copy, toast, errorText, busy, logo } from './ui.js?v=dev';
-import { chipsHtml } from './chains.js?v=dev';
-import { particles, countUp } from './fx.js?v=dev';
+import { openAddMoney } from './addmoney.js?v=f817fc4cb5';
+import { nairaOptions, openNairaSell } from './naira.js?v=f817fc4cb5';
+import { mountTokens } from './tokens.js?v=f817fc4cb5';
+import { api } from './api.js?v=f817fc4cb5';
+import * as wallet from './wallet.js?v=f817fc4cb5';
+import { esc, usd, timeAgo, safeHref } from './format.js?v=f817fc4cb5';
+import { sheet, copy, toast, errorText, busy, logo } from './ui.js?v=f817fc4cb5';
+import { chipsHtml } from './chains.js?v=f817fc4cb5';
+import { particles, countUp } from './fx.js?v=f817fc4cb5';
 
 let notifHandler = null;
 let liveTimer = null;

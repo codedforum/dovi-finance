@@ -23,7 +23,11 @@ const naira = require('./naira');
 const dynamicAccounts = require('./dynamic-accounts');
 const treasury = require('./treasury');
 const invoices = require('./invoices');
+const payouts = require('./payouts');
+const ledger = require('./ledger');
+const rates = require('./rates');
 const webhooks = require('./webhooks');
+const devkeys = require('./devkeys');
 const controls = require('./controls');
 const tokens = require('./tokens');
 const recovery = require('./recovery');
@@ -39,7 +43,7 @@ const { listActivity } = require('./activity');
 const agent = require('./agent/engine');
 const { earnings } = require('./indexer');
 
-const PAGES = { '/': '/index.html', '/app': '/app.html', '/app/': '/app.html', '/help': '/help.html', '/terms': '/terms.html', '/privacy': '/privacy.html', '/notifications': '/notifications.html', '/live': '/live.html', '/announcement': '/announcement.html', '/proof': '/proof.html' };
+const PAGES = { '/': '/index.html', '/app': '/app.html', '/app/': '/app.html', '/help': '/help.html', '/terms': '/terms.html', '/privacy': '/privacy.html', '/notifications': '/notifications.html', '/live': '/live.html', '/announcement': '/announcement.html', '/proof': '/proof.html', '/developers': '/developers.html' };
 
 const CDP_SDK_PINNED = 'https://esm.sh/@coinbase/cdp-core@0.0.128';
 /* the wallet SDK is an exact version, never a floating one. An override is accepted only if it is an exact version of the same package or a path on this site */
@@ -489,27 +493,36 @@ function createApp(ctx) {
   authed('GET', '/api/withdraw/:id', async ({ user, params }) => withdraw.get(ctx, { userId: user.id, id: params.id }), { rl: ['money', 90] });
   authed('GET', '/api/withdraw', async ({ user }) => ({ withdrawals: withdraw.list(ctx, user.id) }));
   authed('GET', '/api/naira/options', async () => naira.options(ctx), { rl: ['bal', 120] });
-  authed('POST', '/api/naira/buy', async ({ user, body }) => assertActive(user) || naira.buyStart(ctx, { userId: user.id, amountNgn: body.amountNgn }), { rl: ['money', 20] });
+  authed('POST', '/api/naira/buy', async ({ user, body }) => assertActive(user) || naira.buyStart(ctx, { userId: user.id, amountNgn: body.amountNgn, quoteId: body.quoteId || null }), { rl: ['money', 20] });
   authed('POST', '/api/naira/buy/:id/test-paid', async ({ user, params }) => naira.buyTestPaid(ctx, { userId: user.id, id: params.id }), { rl: ['money', 20] });
-  authed('POST', '/api/naira/sell/prepare', async ({ user, body }) => assertActive(user) || naira.sellPrepare(ctx, { userId: user.id, amountMicro: parseUsd(body.amount), bank: body.bank || {} }), { rl: ['money', 20] });
+  authed('POST', '/api/naira/sell/prepare', async ({ user, body }) => assertActive(user) || naira.sellPrepare(ctx, { userId: user.id, amountMicro: parseUsd(body.amount), bank: body.bank || {}, quoteId: body.quoteId || null }), { rl: ['money', 20] });
   authed('POST', '/api/naira/sell/:id/confirm', async ({ user, params, body }) => naira.sellConfirm(ctx, { userId: user.id, id: params.id, txHash: body.txHash }), { rl: ['money', 90] });
   authed('POST', '/api/naira/resolve', async ({ body }) => naira.resolveAccount(ctx, { bankCode: body.bankCode, accountNumber: body.accountNumber }), { rl: ['money', 40] });
   authed('GET', '/api/naira/orders/:id', async ({ user, params }) => naira.get(ctx, { userId: user.id, id: params.id }), { rl: ['money', 120] });
   authed('GET', '/api/naira/orders', async ({ user }) => ({ orders: naira.list(ctx, user.id) }));
-  authed('POST', '/api/v1/accounts/dynamic-session', async ({ user, body }) => assertActive(user) || dynamicAccounts.createDynamicSession(ctx, { userId: user.id, amount: body.amount || body.amountNgn, currency: body.currency, expiresInMinutes: body.expiresInMinutes, metadata: body.metadata }), { rl: ['money', 20] });
-  authed('GET', '/api/v1/accounts/dynamic-session/:id', async ({ user, params }) => dynamicAccounts.getDynamicSession(ctx, { userId: user.id, sessionId: params.id }), { rl: ['money', 120] });
-  authed('POST', '/api/v1/accounts/dynamic-session/:id/simulate-deposit', async ({ user, params }) => dynamicAccounts.simulateDeposit(ctx, { userId: user.id, sessionId: params.id }), { rl: ['money', 20] });
-  authed('GET', '/api/v1/treasury/auto-sweep', async ({ user }) => treasury.getAutoSweep(ctx, user.id));
-  authed('POST', '/api/v1/treasury/auto-sweep', async ({ user, body }) => assertActive(user) || treasury.configureAutoSweep(ctx, { userId: user.id, sourceCurrency: body.sourceCurrency, thresholdAmount: body.thresholdAmount, enabled: body.enabled !== undefined ? body.enabled : 1 }), { rl: ['money', 20] });
-  authed('POST', '/api/v1/treasury/auto-sweep/trigger', async ({ user, body }) => assertActive(user) || treasury.executeSweep(ctx, { userId: user.id, amountKobo: body.amountKobo }), { rl: ['money', 20] });
-  authed('GET', '/api/v1/invoices', async ({ user }) => ({ invoices: invoices.listInvoices(ctx, user.id) }));
-  authed('POST', '/api/v1/invoices', async ({ user, body }) => assertActive(user) || { invoice: invoices.createInvoice(ctx, { userId: user.id, title: body.title, customerName: body.customerName, customerEmail: body.customerEmail, currency: body.currency, lineItems: body.lineItems, dueDays: body.dueDays, paymentMethod: body.paymentMethod }) }, { rl: ['money', 20] });
+  authed('POST', '/api/v1/accounts/dynamic-session', async ({ user, body }) => assertActive(user) || dynamicAccounts.createDynamicSession(ctx, { userId: user.id, amount: body.amount || body.amountNgn, currency: body.currency, expiresInMinutes: body.expiresInMinutes, metadata: body.metadata }), { rl: ['money', 20], keyAuth: true });
+  authed('GET', '/api/v1/accounts/dynamic-session/:id', async ({ user, params }) => dynamicAccounts.getDynamicSession(ctx, { userId: user.id, sessionId: params.id }), { rl: ['money', 120], keyAuth: true });
+  authed('POST', '/api/v1/accounts/dynamic-session/:id/simulate-deposit', async ({ user, params }) => dynamicAccounts.simulateDeposit(ctx, { userId: user.id, sessionId: params.id }), { rl: ['money', 20], keyAuth: true });
+  authed('GET', '/api/v1/treasury/auto-sweep', async ({ user }) => treasury.getAutoSweep(ctx, user.id), { keyAuth: true });
+  authed('POST', '/api/v1/treasury/auto-sweep', async ({ user, body }) => assertActive(user) || treasury.configureAutoSweep(ctx, { userId: user.id, sourceCurrency: body.sourceCurrency, thresholdAmount: body.thresholdAmount, enabled: body.enabled !== undefined ? body.enabled : 1 }), { rl: ['money', 20], keyAuth: true });
+  authed('POST', '/api/v1/treasury/auto-sweep/trigger', async ({ user, body }) => assertActive(user) || treasury.executeSweep(ctx, { userId: user.id, amountKobo: body.amountKobo }), { rl: ['money', 20], keyAuth: true });
+  authed('GET', '/api/v1/invoices', async ({ user }) => ({ invoices: invoices.listInvoices(ctx, user.id) }), { keyAuth: true });
+  authed('POST', '/api/v1/invoices', async ({ user, body }) => assertActive(user) || { invoice: invoices.createInvoice(ctx, { userId: user.id, title: body.title, customerName: body.customerName, customerEmail: body.customerEmail, currency: body.currency, lineItems: body.lineItems, dueDays: body.dueDays, paymentMethod: body.paymentMethod }) }, { rl: ['money', 20], keyAuth: true });
   authed('GET', '/api/v1/invoices/:id', async ({ user, params }) => {
     const inv = invoices.getInvoice(ctx, params.id, user.id);
     if (!inv) throw new HttpError(404, 'not_found', 'Invoice not found.');
     return { invoice: inv };
-  });
-  authed('POST', '/api/v1/invoices/:id/cancel', async ({ user, params }) => ({ invoice: invoices.cancelInvoice(ctx, { userId: user.id, id: params.id }) }), { rl: ['money', 20] });
+  }, { keyAuth: true });
+  authed('POST', '/api/v1/invoices/:id/cancel', async ({ user, params }) => ({ invoice: invoices.cancelInvoice(ctx, { userId: user.id, id: params.id }) }), { rl: ['money', 20], keyAuth: true });
+  authed('GET', '/api/v1/invoices/:id/pdf', async ({ user, params, res }) => {
+    const inv = invoices.getInvoice(ctx, params.id, user.id);
+    if (!inv) throw new HttpError(404, 'not_found', 'Invoice not found.');
+    const pdf = require('./pdf').invoicePdf(inv);
+    audit(ctx.db, { actor: 'user:' + user.id, action: 'invoice.pdf', subject: String(params.id) });
+    res.writeHead(200, { 'content-type': 'application/pdf', 'content-disposition': 'attachment; filename="' + String(inv.invoiceNumber || 'invoice').replace(/[^A-Za-z0-9-]/g, '') + '.pdf"', 'content-length': pdf.length, 'cache-control': 'no-store', ...secHeaders() });
+    res.end(pdf);
+    return { __handled: true };
+  }, { rl: ['money', 20], keyAuth: true });
   pub('GET', '/api/v1/invoices/public/:code', async ({ params }) => {
     const inv = invoices.publicView(ctx, params.code);
     if (!inv) throw new HttpError(404, 'not_found', 'Invoice not found.');
@@ -530,7 +543,7 @@ function createApp(ctx) {
         simulated: r.simulated
       }
     };
-  }, { rl: ['money', 60] });
+  }, { rl: ['money', 60], keyAuth: true });
   authed('POST', '/api/v1/payouts/batch', async ({ req, user, body }) => {
     assertActive(user);
     const idempKey = req.headers['idempotency-key'] || body.idempotencyKey || null;
@@ -544,10 +557,69 @@ function createApp(ctx) {
       autoRelease: body.autoRelease,
       idempotencyKey: idempKey
     });
-  }, { rl: ['money', 10] });
-  authed('GET', '/api/v1/webhooks', async ({ user }) => ({ endpoints: webhooks.listEndpoints(ctx, user.id) }));
-  authed('POST', '/api/v1/webhooks', async ({ user, body }) => assertActive(user) || { endpoint: webhooks.registerEndpoint(ctx, { userId: user.id, url: body.url, events: body.events }) }, { rl: ['money', 20] });
-  authed('POST', '/api/v1/webhooks/:id/delete', async ({ user, params }) => webhooks.deleteEndpoint(ctx, { userId: user.id, id: Number(params.id) }), { rl: ['money', 20] });
+  }, { rl: ['money', 10], keyAuth: true });
+  authed('GET', '/api/v1/webhooks', async ({ user }) => ({ endpoints: webhooks.listEndpoints(ctx, user.id) }), { keyAuth: true });
+  authed('POST', '/api/v1/webhooks', async ({ user, body }) => assertActive(user) || { endpoint: webhooks.registerEndpoint(ctx, { userId: user.id, url: body.url, events: body.events }) }, { rl: ['money', 20], keyAuth: true });
+  authed('POST', '/api/v1/webhooks/:id/delete', async ({ user, params }) => webhooks.deleteEndpoint(ctx, { userId: user.id, id: Number(params.id) }), { rl: ['money', 20], keyAuth: true });
+  authed('POST', '/api/v1/webhooks/:id/test', async ({ user, params }) => ({ delivery: await webhooks.testPing(ctx, { userId: user.id, endpointId: Number(params.id) }) }), { rl: ['money', 20], keyAuth: true });
+  authed('POST', '/api/v1/webhooks/:id/secret', async ({ user, params }) => webhooks.rotateSecret(ctx, { userId: user.id, id: Number(params.id) }), { rl: ['money', 20], keyAuth: true });
+  authed('POST', '/api/v1/webhooks/:id/active', async ({ user, params, body }) => ({ endpoint: webhooks.setEndpointActive(ctx, { userId: user.id, id: Number(params.id), active: body.active !== false }) }), { rl: ['money', 30], keyAuth: true });
+  authed('GET', '/api/v1/webhooks/deliveries', async ({ user, query }) => ({ deliveries: webhooks.deliveries(ctx, user.id, { limit: query.get('limit'), endpointId: query.get('endpoint') ? Number(query.get('endpoint')) : null }) }), { keyAuth: true });
+  authed('GET', '/api/v1/webhooks/deliveries/:id', async ({ user, params }) => ({ delivery: webhooks.deliveryDetail(ctx, user.id, String(params.id)) }), { keyAuth: true });
+  authed('POST', '/api/v1/webhooks/deliveries/:id/replay', async ({ user, params }) => ({ delivery: await webhooks.replay(ctx, { userId: user.id, deliveryId: String(params.id) }) }), { rl: ['money', 20], keyAuth: true });
+
+  /* live and locked rates */
+  pub('GET', '/api/v1/rates', async () => ({ rate: await rates.live(ctx) }), { rl: ['pay', 120] });
+  authed('POST', '/api/v1/rates/quote', async ({ user, body }) => ({
+    quote: await rates.create(ctx, {
+      userId: user.id,
+      side: body.side === 'buy' ? 'buy' : 'sell',
+      amountKobo: body.amountNgn ? require('./naira').parseNgn(body.amountNgn) : null,
+      amountMicro: body.amount ? parseUsd(body.amount) : null,
+      ttlMinutes: body.ttlMinutes,
+    }),
+  }), { rl: ['money', 30], keyAuth: true });
+  authed('GET', '/api/v1/rates/quotes', async ({ user }) => ({ quotes: rates.list(ctx, user.id) }), { keyAuth: true });
+
+  /* developer keys, request log and the books */
+  authed('GET', '/api/v1/keys', async ({ user }) => ({ keys: devkeys.list(ctx, user.id), scopes: devkeys.SCOPES, max: devkeys.MAX_KEYS }));
+  authed('POST', '/api/v1/keys', async ({ user, body }) => ({ key: devkeys.create(ctx, { userId: user.id, name: body.name, scopes: body.scopes, days: body.days, mode: body.mode }) }), { rl: ['money', 10] });
+  authed('POST', '/api/v1/keys/:id/revoke', async ({ user, params }) => devkeys.revoke(ctx, { userId: user.id, id: Number(params.id) }), { rl: ['money', 20] });
+  authed('GET', '/api/v1/logs', async ({ user, query }) => ({ requests: devkeys.requestLog(ctx, user.id, { limit: query.get('limit') }) }));
+
+  authed('GET', '/api/v1/ledger/accounts', async ({ user }) => ({ accounts: ledger.balances(ctx, user.id), trial: ledger.trialBalance(ctx, user.id) }), { keyAuth: true });
+  authed('GET', '/api/v1/ledger/balance-sheet', async ({ user }) => ({ sheet: ledger.balanceSheet(ctx, user.id) }), { keyAuth: true });
+  authed('GET', '/api/v1/ledger/profit-and-loss', async ({ user, query }) => ({ statement: ledger.profitAndLoss(ctx, user.id, { from: query.get('from'), to: query.get('to') }) }), { keyAuth: true });
+  authed('GET', '/api/v1/ledger/pots', async ({ user }) => ledger.listPots(ctx, user.id), { keyAuth: true });
+  authed('POST', '/api/v1/ledger/pots', async ({ user, body }) => ({ pot: ledger.createPot(ctx, { userId: user.id, name: body.name, purpose: body.purpose, targetAmount: body.targetAmount ? Number(parseUsd(body.targetAmount)) : null, currency: body.currency }) }), { rl: ['money', 20], keyAuth: true });
+  authed('POST', '/api/v1/ledger/pots/:id/move', async ({ user, params, body }) => {
+    const amount = body.amountMicro ? BigInt(body.amountMicro) : parseUsd(body.amount);
+    const currency = String(body.currency || 'USD').toUpperCase() === 'NGN' ? 'NGN' : 'USD';
+    const out = body.direction === 'out';
+    return {
+      transaction: ledger.move(ctx, {
+        userId: user.id,
+        fromCode: out ? 'pot:' + params.id : currency === 'NGN' ? 'cash_ngn' : 'wallet_usdc',
+        toCode: out ? currency === 'NGN' ? 'cash_ngn' : 'wallet_usdc' : 'pot:' + params.id,
+        amount, currency, ref: body.ref ? String(body.ref).slice(0, 80) : null,
+        description: body.note ? String(body.note).slice(0, 120) : null,
+      }),
+      pot: ledger.potView(ctx, user.id, params.id),
+    };
+  }, { rl: ['money', 40], keyAuth: true });
+  authed('POST', '/api/v1/ledger/pots/:id/rename', async ({ user, params, body }) => ({ pot: ledger.renamePot(ctx, { userId: user.id, potId: params.id, name: body.name, purpose: body.purpose }) }), { rl: ['money', 30], keyAuth: true });
+  authed('POST', '/api/v1/ledger/pots/:id/close', async ({ user, params }) => ledger.closePot(ctx, { userId: user.id, potId: params.id }), { rl: ['money', 30], keyAuth: true });
+
+  /* bank payouts, payroll and supplier runs */
+  authed('GET', '/api/v1/payouts/runs', async ({ user }) => ({ runs: payouts.list(ctx, user.id), max: payouts.MAX_ITEMS }), { keyAuth: true });
+  authed('POST', '/api/v1/payouts/runs', async ({ req, user, body }) => {
+    assertActive(user);
+    const idemp = req.headers['idempotency-key'] || body.idempotencyKey || null;
+    return payouts.createRun(ctx, { userId: user.id, title: body.title, items: body.items, idempotencyKey: idemp, lockHours: body.lockHours });
+  }, { rl: ['money', 20], keyAuth: true });
+  authed('GET', '/api/v1/payouts/runs/:id', async ({ user, params }) => payouts.runStatus(ctx, { userId: user.id, runId: params.id }), { keyAuth: true });
+  authed('POST', '/api/v1/payouts/runs/:id/confirm', async ({ user, params, body }) => payouts.confirmRun(ctx, { userId: user.id, runId: params.id, txHash: body.txHash }), { rl: ['money', 40], keyAuth: true });
+  authed('POST', '/api/v1/payouts/runs/:id/cancel', async ({ user, params }) => payouts.cancelRun(ctx, { userId: user.id, runId: params.id }), { rl: ['money', 20], keyAuth: true });
   authed('GET', '/api/autopay', async ({ user }) => xpay.getSettings(ctx, user.id));
   authed('POST', '/api/autopay/prepare', async ({ user, body }) => xpay.prepareEnable(ctx, { userId: user.id, perPaymentMicro: parseUsd(body.perPayment), perDayMicro: parseUsd(body.perDay) }), { rl: ['money', 40] });
   authed('POST', '/api/autopay/confirm', async ({ user, body }) => xpay.confirmEnable(ctx, { userId: user.id, perPaymentMicro: parseUsd(body.perPayment), perDayMicro: parseUsd(body.perDay) }), { rl: ['money', 90] });
@@ -725,9 +797,10 @@ function createApp(ctx) {
     res.setHeader('x-request-id', rid);
     if (ctx.reqlog) res.on('finish', () => ctx.reqlog({ ts: new Date(t0).toISOString(), rid, m: req.method, p: require('./reqlog').redact(pathname), s: res.statusCode, ms: Date.now() - t0, u: req.__uid || null }));
     const fail = (e) => {
-      const known = e instanceof HttpError || e instanceof controls.ControlError || e instanceof tokens.TokenError || e instanceof recovery.RecoveryError || e instanceof swap.SwapError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof naira.NairaError || e instanceof dynamicAccounts.DynamicAccountError || e instanceof treasury.TreasuryError || e instanceof invoices.InvoiceError || e instanceof webhooks.WebhookError || e instanceof xpay.XPayError || e instanceof agentkeys.AgentKeyError || e instanceof datareq.DataRequestError || e instanceof waitlist.WaitlistError || e instanceof paylinks.PaylinkError || e instanceof receipts.ReceiptError || e instanceof giveaway.GiveawayError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
+      const known = e instanceof HttpError || e instanceof controls.ControlError || e instanceof tokens.TokenError || e instanceof recovery.RecoveryError || e instanceof swap.SwapError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof naira.NairaError || e instanceof dynamicAccounts.DynamicAccountError || e instanceof treasury.TreasuryError || e instanceof invoices.InvoiceError || e instanceof payouts.PayoutError || e instanceof rates.RateError || e instanceof ledger.LedgerError || e instanceof devkeys.ApiKeyError || e instanceof webhooks.WebhookError || e instanceof xpay.XPayError || e instanceof agentkeys.AgentKeyError || e instanceof datareq.DataRequestError || e instanceof waitlist.WaitlistError || e instanceof paylinks.PaylinkError || e instanceof receipts.ReceiptError || e instanceof giveaway.GiveawayError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
       const status = e instanceof ChainNotLive ? 503 : (e.status || (known ? 400 : 500));
       if (!known) console.error('[dovi] unhandled', e && e.stack || e);
+      if (req.__apiKey) devkeys.record(ctx, { keyId: req.__apiKey.keyId, userId: req.__apiKey.userId, method: req.method, path: pathname, status, ms: Date.now() - t0 });
       const code = e instanceof ChainNotLive ? 'chain_not_live' : (e.code || 'server_error');
       const message = e instanceof ChainNotLive ? 'DOVI is paused on this network right now. Please try again soon.' : (known ? e.message : 'Something went wrong. Please try again.');
       if (!res.headersSent) json(res, status, e && e.details ? { error: code, message, details: e.details } : { error: code, message }, secHeaders());
@@ -737,15 +810,25 @@ function createApp(ctx) {
       const m = router.match(req.method === 'HEAD' ? 'GET' : req.method, pathname);
       if (m) {
         const { route, params } = m;
-        if (req.method !== 'GET' && req.method !== 'HEAD' && !originOk(req, ctx.cfg.publicUrl) && !(pathname.startsWith('/api/waitlist/') && waitlistOriginOk(req)) && !(req.url.startsWith('/api/waitlist/x/callback')) && !(req.url.startsWith('/api/auth/x/callback')) && !(req.url.startsWith('/api/csp-report')) && pathname !== '/mcp' && pathname !== '/unsubscribe') throw new HttpError(403, 'bad_origin', 'That request was blocked.');
-        if (route.opts.rl) { const [bucket, max] = route.opts.rl; if (!hit(bucket + ':' + route.re.source + ':' + clientIp(req), max, 60000)) throw new HttpError(429, 'rate_limited', 'Too many requests. Please slow down.'); }
+        const bearer = (() => { const h = String(req.headers.authorization || ''); const b = /^Bearer\s+(\S+)$/i.exec(h); return b ? b[1] : null; })();
         const identity = sessionIdentity(ctx, req);
-        const user = identity ? userFromSession(ctx, identity) : null;
+        let user = identity ? userFromSession(ctx, identity) : null;
+        if (!user && bearer) {
+          const key = devkeys.resolve(ctx, bearer);
+          if (key) { user = ctx.db.prepare('SELECT * FROM users WHERE id = ?').get(key.userId) || null; if (user) req.__apiKey = key; }
+        }
+        if (req.__apiKey && !hit('key:' + req.__apiKey.keyId, 120, 60000)) throw new HttpError(429, 'rate_limited', 'Too many requests. Please slow down.');
+        if (req.method !== 'GET' && req.method !== 'HEAD' && !originOk(req, ctx.cfg.publicUrl) && !req.__apiKey && !(pathname.startsWith('/api/waitlist/') && waitlistOriginOk(req)) && !(req.url.startsWith('/api/waitlist/x/callback')) && !(req.url.startsWith('/api/auth/x/callback')) && !(req.url.startsWith('/api/csp-report')) && pathname !== '/mcp' && pathname !== '/unsubscribe') throw new HttpError(403, 'bad_origin', 'That request was blocked.');
+        if (route.opts.rl) { const [bucket, max] = route.opts.rl; if (!hit(bucket + ':' + route.re.source + ':' + clientIp(req), max, 60000)) throw new HttpError(429, 'rate_limited', 'Too many requests. Please slow down.'); }
         req.__uid = user ? user.id : null;
+        if (route.opts.keyAuth && req.__apiKey && !devkeys.scoped(req.__apiKey, pathname)) throw new HttpError(403, 'insufficient_scope', 'That key is not allowed to use this endpoint.');
+        if (route.opts.keyAuth && req.__apiKey && !devkeys.allows(req.__apiKey.scopes, req.method)) throw new HttpError(403, 'insufficient_scope', 'That key cannot make this kind of request.');
         if (route.opts.auth && !user) throw new HttpError(401, 'sign_in_required', 'Please sign in.');
         if (route.opts.admin && !(ctx.cfg.admins.includes(String(identity).toLowerCase()) || ctx.cfg.admins.includes('user:' + user.id))) throw new HttpError(403, 'forbidden', 'Not allowed.');
         const body = req.method === 'POST' && pathname !== '/unsubscribe' ? await readJson(req) : {};
+        const startedApi = Date.now();
         const out = await route.handler({ req, res, params, query: url.searchParams, body, identity, user });
+        if (req.__apiKey) devkeys.record(ctx, { keyId: req.__apiKey.keyId, userId: req.__apiKey.userId, method: req.method, path: pathname, status: 200, ms: Date.now() - startedApi });
         if (out && out.__handled) return;
         if (out && out.__redirect) { const h = { location: out.__redirect, 'cache-control': 'no-store' }; if (out.__cookie) h['set-cookie'] = out.__cookie; res.writeHead(302, h); return res.end(); }
         const h = { ...secHeaders() };
