@@ -1,6 +1,6 @@
-import { api } from './api.js?v=f817fc4cb5';
-import { esc, safeHref, timeAgo } from './format.js?v=f817fc4cb5';
-import { toast, sheet } from './ui.js?v=f817fc4cb5';
+import { api } from './api.js?v=a94284768e';
+import { esc, safeHref, timeAgo } from './format.js?v=a94284768e';
+import { toast, sheet } from './ui.js?v=a94284768e';
 
 const ICON = { payment_received: '↙', claim_created: '✉', claim_opened: '👀', claim_completed: '✓', claim_expiring: '⏳', claim_returned: '↩', request_received: '✋', send_confirmed: '✓', send_failed: '!', swap_completed: '⇄', cap_reached: '!', security_login: '🔒', system: 'i' };
 const TONE = { send_failed: 'bad', cap_reached: 'warn-t', claim_expiring: 'warn-t', security_login: 'warn-t' };

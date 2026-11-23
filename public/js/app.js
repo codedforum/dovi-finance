@@ -1,28 +1,32 @@
-import { api } from './api.js?v=f817fc4cb5';
-import * as wallet from './wallet.js?v=f817fc4cb5';
-import { signInSheet } from './signin.js?v=f817fc4cb5';
-import { renderHome } from './home.js?v=f817fc4cb5';
-import { openTokenClaim } from './tokens.js?v=f817fc4cb5';
-import { cancelFromLink } from './recovery.js?v=f817fc4cb5';
-import { renderSend } from './send.js?v=f817fc4cb5';
-import { renderActivity, openDetail } from './activity.js?v=f817fc4cb5';
-import { renderAgent } from './agent.js?v=f817fc4cb5';
-import { renderLinks } from './links.js?v=f817fc4cb5';
-import { renderInvite } from './invite.js?v=f817fc4cb5';
-import { renderGiveaways } from './giveaways.js?v=f817fc4cb5';
-import { renderStatements } from './statements.js?v=f817fc4cb5';
-import { renderBatch } from './batch.js?v=f817fc4cb5';
-import { renderWithdraw } from './withdraw.js?v=f817fc4cb5';
-import { renderAutopay } from './autopay.js?v=f817fc4cb5';
-import { renderAgentKeys } from './agentkeys.js?v=f817fc4cb5';
-import { renderAccount, openAccountSheet, loadAccount, setTopAvatar } from './account.js?v=f817fc4cb5';
-import { startNotifications, openPanel } from './notify.js?v=f817fc4cb5';
-import { $, $$, toast, errorText } from './ui.js?v=f817fc4cb5';
+import { api } from './api.js?v=a94284768e';
+import * as wallet from './wallet.js?v=a94284768e';
+import { signInSheet } from './signin.js?v=a94284768e';
+import { renderHome } from './home.js?v=a94284768e';
+import { openTokenClaim } from './tokens.js?v=a94284768e';
+import { cancelFromLink } from './recovery.js?v=a94284768e';
+import { renderSend } from './send.js?v=a94284768e';
+import { renderActivity, openDetail } from './activity.js?v=a94284768e';
+import { renderAgent } from './agent.js?v=a94284768e';
+import { renderLinks } from './links.js?v=a94284768e';
+import { renderInvite } from './invite.js?v=a94284768e';
+import { renderGiveaways } from './giveaways.js?v=a94284768e';
+import { renderStatements } from './statements.js?v=a94284768e';
+import { renderBatch } from './batch.js?v=a94284768e';
+import { renderWithdraw } from './withdraw.js?v=a94284768e';
+import { renderAutopay } from './autopay.js?v=a94284768e';
+import { renderAgentKeys } from './agentkeys.js?v=a94284768e';
+import { renderAccount, openAccountSheet, loadAccount, setTopAvatar } from './account.js?v=a94284768e';
+import { renderPayroll } from './payroll.js?v=a94284768e';
+import { renderInvoices } from './invoices.js?v=a94284768e';
+import { renderPots } from './pots.js?v=a94284768e';
+import { loadWorkspace } from './workspace.js?v=a94284768e';
+import { startNotifications, openPanel } from './notify.js?v=a94284768e';
+import { $, $$, toast, errorText } from './ui.js?v=a94284768e';
 
-const SCREENS = { home: renderHome, send: renderSend, activity: renderActivity, agent: renderAgent, account: renderAccount, batch: renderBatch, withdraw: renderWithdraw, autopay: renderAutopay, keys: renderAgentKeys, links: renderLinks, invite: renderInvite, giveaways: renderGiveaways, statements: renderStatements };
+const SCREENS = { home: renderHome, send: renderSend, activity: renderActivity, agent: renderAgent, account: renderAccount, batch: renderBatch, withdraw: renderWithdraw, autopay: renderAutopay, keys: renderAgentKeys, links: renderLinks, invite: renderInvite, giveaways: renderGiveaways, statements: renderStatements, payroll: renderPayroll, invoices: renderInvoices, pots: renderPots };
 const session = { address: null, user: null };
 
-const TITLES = { home: 'Home', send: 'Send dollars', activity: 'Activity', agent: 'Ask DOVI', account: 'Account', batch: 'Pay many people', withdraw: 'Withdraw', autopay: 'Pay from X', links: 'Payment links', invite: 'Invite friends', giveaways: 'Giveaways', statements: 'Statements', keys: 'Agent keys' };
+const TITLES = { home: 'Home', send: 'Send dollars', activity: 'Activity', agent: 'Ask DOVI', account: 'Account', batch: 'Pay many people', withdraw: 'Withdraw', autopay: 'Pay from X', links: 'Payment links', invite: 'Invite friends', giveaways: 'Giveaways', statements: 'Statements', keys: 'Agent keys', payroll: 'Payroll', invoices: 'Invoices', pots: 'Pots' };
 const escHtml = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function current() { const h = (location.hash || '#home').slice(1); return SCREENS[h] ? h : 'home'; }
@@ -88,6 +92,7 @@ async function boot() {
     session.user = me.user;
     if (me.user.address !== session.address) await api('/api/me/address', { method: 'POST', body: { address: session.address } });
   } catch (e) { $('#view').innerHTML = '<div class="empty"><div class="big" aria-hidden="true">!</div><h3>Your wallet is not ready</h3><p>' + escHtml(errorText(e)) + '</p><button class="btn" id="rt" type="button">Try again</button></div>'; $('#rt').addEventListener('click', boot); return; }
+  await loadWorkspace().catch(() => {});
   startNotifications($('#bell'));
   const frozenBanner = (on) => {
     let el = document.getElementById('fzb');

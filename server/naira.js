@@ -253,6 +253,8 @@ async function sellPrepare(ctx, { userId, amountMicro, bank, quoteId = null }) {
   guardLimits(ctx, userId);
   const locked = quoteId ? require('./rates').consume(ctx, { userId, quoteId, side: 'sell' }) : null;
   const q = await quoteFor(ctx, 'sell', amount, locked ? locked.rateMilli : null);
+  try { await require('./rails').checkLimits(ctx, { totalKobo: q.ngnKobo, userId }); }
+  catch (e) { if (e instanceof NairaError) throw e; throw new NairaError(e.code || 'rail_limits', e.message || 'That amount is outside the rail limits.', e.status || 409); }
   if (q.ngnKobo < MIN_KOBO || q.ngnKobo > MAX_KOBO) throw new NairaError('amount_range', 'That converts to ' + ngnText(q.ngnKobo) + '. Cash out between ' + ngnText(MIN_KOBO).replace('.00', '') + ' and ' + ngnText(MAX_KOBO).replace('.00', '') + ' per order.');
   const bal = await (ctx.chain || ctx.reader).usdcBalance(from);
   if (BigInt(bal) < amount) throw new NairaError('insufficient', 'You have ' + formatUsd(bal) + ' available.', 409);
@@ -358,6 +360,14 @@ async function refresh(ctx, o) {
   return load(ctx, o.id);
 }
 
+/* the webhook path: settle whatever order a rail reference points at, without a user in the room */
+async function refreshByRef(ctx, reference) {
+  const o = ctx.db.prepare('SELECT * FROM naira_orders WHERE provider_ref = ?').get(String(reference || ''));
+  if (!o) return null;
+  const fresh = await refresh(ctx, o);
+  return view(fresh);
+}
+
 async function get(ctx, { userId, id }) {
   let o = load(ctx, id);
   if (!o || o.user_id !== userId) throw new NairaError('not_found', 'That order was not found.', 404);
@@ -376,4 +386,4 @@ async function tick(ctx) {
   for (const o of rows) { try { await refresh(ctx, o); } catch (e) { console.error('[dovi] naira tick', o.id, e.message); } }
 }
 
-module.exports = { refundFailedPayout, NairaError, FEE_BPS, MIN_KOBO, MIN_USDC_MICRO, BANKS, options, resolveAccount, buyStart, buyTestPaid, sellPrepare, sellConfirm, get, list, tick, quoteFor, parseNgn, ngnText, rail, activeRailProvider, getRailById };
+module.exports = { refundFailedPayout, refreshByRef, NairaError, FEE_BPS, MIN_KOBO, MIN_USDC_MICRO, BANKS, options, resolveAccount, buyStart, buyTestPaid, sellPrepare, sellConfirm, get, list, tick, quoteFor, parseNgn, ngnText, rail, activeRailProvider, getRailById };

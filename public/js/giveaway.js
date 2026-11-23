@@ -1,6 +1,6 @@
-import { api } from './api.js?v=f817fc4cb5';
-import { esc, usd, fmtDateTime } from './format.js?v=f817fc4cb5';
-import { $ } from './ui.js?v=f817fc4cb5';
+import { api } from './api.js?v=a94284768e';
+import { esc, usd, fmtDateTime } from './format.js?v=a94284768e';
+import { $ } from './ui.js?v=a94284768e';
 
 const view = $('#view');
 const id = (location.pathname.match(/^\/g\/(\d{1,10})$/) || [])[1];

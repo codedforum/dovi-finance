@@ -63,8 +63,12 @@ test('ledger: pots hold money, move it and refuse to close while funded', () => 
 
   assert.throws(() => ledger.closePot(ctx, { userId: u.id, potId: pot.id }), { code: 'pot_not_empty' });
   assert.throws(() => ledger.move(ctx, { userId: u.id, fromCode: 'pot:' + pot.id, toCode: 'wallet_usdc', amount: 900000, currency: 'USD' }), { code: 'insufficient_pot' });
-  assert.throws(() => ledger.move(ctx, { userId: u.id, fromCode: 'wallet_usdc', toCode: 'pot:' + pot.id, amount: 900000, currency: 'USD' }), { code: 'insufficient_balance' });
-  ledger.move(ctx, { userId: u.id, fromCode: 'pot:' + pot.id, toCode: 'wallet_usdc', amount: 200000, currency: 'USD' });
+  const fromOutside = ledger.move(ctx, { userId: u.id, fromCode: 'wallet_usdc', toCode: 'pot:' + pot.id, amount: 900000, currency: 'USD' });
+  assert.equal(fromOutside.lines.find((l) => l.side === 'credit').code, 'external', 'money that arrived outside DOVI is booked as external funding');
+  assert.equal(ledger.potView(ctx, u.id, pot.id).balance, 1100000);
+  assert.equal(ledger.balanceOf(ctx, u.id, 'wallet_usdc', 'USD'), 800000, 'the wallet label is untouched');
+  assert.deepEqual(ledger.trialBalance(ctx, u.id), { balanced: true, drift: [] });
+  ledger.move(ctx, { userId: u.id, fromCode: 'pot:' + pot.id, toCode: 'wallet_usdc', amount: 1100000, currency: 'USD' });
   assert.equal(ledger.potView(ctx, u.id, pot.id).balance, 0);
   assert.equal(ledger.closePot(ctx, { userId: u.id, potId: pot.id }).closed, true);
   assert.equal(ledger.listPots(ctx, u.id).pots.length, 0);

@@ -281,15 +281,17 @@ function move(ctx, { userId, fromCode, toCode, amount, currency = 'USD', ref = n
   if (String(fromCode).startsWith('pot:') && balanceOf(ctx, userId, fromCode, currency) < units) {
     throw new LedgerError('insufficient_pot', 'That pot does not hold enough.', 409);
   }
+  /* a pot is a label on money the person holds, and some of that money arrived outside DOVI.
+     When the wallet account cannot cover the move, the source is booked as external funding so the
+     label still works and the books still balance. */
   const isPot = String(fromCode).startsWith('pot:') || String(toCode).startsWith('pot:');
-  if (isPot && !String(fromCode).startsWith('pot:') && balanceOf(ctx, userId, fromCode, currency) < units) {
-    throw new LedgerError('insufficient_balance', 'That account does not hold enough.', 409);
-  }
+  let source = fromCode;
+  if (isPot && !String(fromCode).startsWith('pot:') && balanceOf(ctx, userId, fromCode, currency) < units) source = 'external';
   return post(ctx, {
     userId, kind, description, ref,
     postings: [
       { code: toCode, currency, side: 'debit', amount: units },
-      { code: fromCode, currency, side: 'credit', amount: units },
+      { code: source, currency, side: 'credit', amount: units },
     ],
   });
 }

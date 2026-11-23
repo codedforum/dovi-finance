@@ -1,6 +1,6 @@
-import { api } from './api.js?v=f817fc4cb5';
-import { esc, usd, fmtDateTime, validAmount } from './format.js?v=f817fc4cb5';
-import { busy, copy, errorText, toast } from './ui.js?v=f817fc4cb5';
+import { api } from './api.js?v=a94284768e';
+import { esc, usd, fmtDateTime, validAmount } from './format.js?v=a94284768e';
+import { busy, copy, errorText, toast } from './ui.js?v=a94284768e';
 
 function left(ms) { if (ms <= 0) return 'ending now'; const m = Math.round(ms / 60000); if (m < 60) return m + ' min left'; const h = Math.round(m / 6) / 10; return h < 48 ? h + ' h left' : Math.round(h / 24) + ' days left'; }
 

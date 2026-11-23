@@ -1,4 +1,4 @@
-import { esc } from './format.js?v=f817fc4cb5';
+import { esc } from './format.js?v=a94284768e';
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];

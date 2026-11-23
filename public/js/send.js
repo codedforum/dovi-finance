@@ -1,12 +1,12 @@
-import { api, idem, until } from './api.js?v=f817fc4cb5';
-import * as wallet from './wallet.js?v=f817fc4cb5';
-import { esc, usd, validAmount } from './format.js?v=f817fc4cb5';
-import { busy, copy, errorText, toast, sheet } from './ui.js?v=f817fc4cb5';
-import { recipientCard, wireAvatars, avatarHtml } from './people.js?v=f817fc4cb5';
-import { particles } from './fx.js?v=f817fc4cb5';
-import { downloadReceipt } from './receipt.js?v=f817fc4cb5';
-import { openAddMoney, roundUpCents } from './addmoney.js?v=f817fc4cb5';
-import { mountSendPicker } from './tokens.js?v=f817fc4cb5';
+import { api, idem, until } from './api.js?v=a94284768e';
+import * as wallet from './wallet.js?v=a94284768e';
+import { esc, usd, validAmount } from './format.js?v=a94284768e';
+import { busy, copy, errorText, toast, sheet } from './ui.js?v=a94284768e';
+import { recipientCard, wireAvatars, avatarHtml } from './people.js?v=a94284768e';
+import { particles } from './fx.js?v=a94284768e';
+import { downloadReceipt } from './receipt.js?v=a94284768e';
+import { openAddMoney, roundUpCents } from './addmoney.js?v=a94284768e';
+import { mountSendPicker } from './tokens.js?v=a94284768e';
 
 export function microToDecimal(micro) {
   const m = BigInt(micro); const w = m / 1000000n; const f = String(m % 1000000n).padStart(6, '0').replace(/0+$/, '');

@@ -88,6 +88,9 @@ async function createRun(ctx, { userId, title, items, idempotencyKey = null, loc
   const parsed = parseItems(items);
   const named = await resolveNames(ctx, parsed);
   const totalKobo = named.reduce((a, i) => a + i.amountKobo, 0n);
+  const biggest = named.reduce((a, i) => (i.amountKobo > a ? i.amountKobo : a), 0n);
+  try { await require('./rails').checkLimits(ctx, { totalKobo, itemKobo: biggest, userId }); }
+  catch (e) { throw new PayoutError(e.code || 'rail_limits', e.message || 'That run is outside the rail limits.', e.status || 409); }
   const q = await naira.quoteFor(ctx, 'sell', totalKobo);
   if (q.usdcMicro < naira.MIN_USDC_MICRO) throw new PayoutError('below_minimum', 'The run must be at least ' + formatUsd(naira.MIN_USDC_MICRO) + '.');
   const totalMicro = q.usdcMicro;
@@ -302,28 +305,40 @@ async function settleRun(ctx, run) {
   else setRun(ctx, run.id, 'needs_attention', 'No bank transfer completed.');
 }
 
+async function refreshRun(ctx, run) {
+  const provider = naira.getRailById(ctx, run.rail) || naira.activeRailProvider(ctx);
+  const items = itemRows(ctx, run.id).filter((i) => i.status === 'disbursing');
+  for (const item of items) {
+    if (run.rail === 'sim') { setItem(ctx, item.id, 'paid', { paidAt: nowMs(ctx) }); continue; }
+    if (!provider) continue;
+    let payout;
+    try { payout = await provider.getPayout(item.provider_ref); } catch (e) {
+      if (!e.unknown && item.detail === 'payout_unconfirmed' && nowMs(ctx) - item.updated_at > 10 * 60 * 1000) setItem(ctx, item.id, 'needs_attention', { detail: 'payout_unknown' });
+      continue;
+    }
+    if (payout.status === 'success') {
+      setItem(ctx, item.id, 'paid', { paidAt: nowMs(ctx) });
+      ledger.tryBook(ctx, 'payout item', () => ledger.bookPayout(ctx, { userId: run.user_id, ref: item.provider_ref, amountMicro: item.usdc_micro }));
+    } else if (payout.status === 'failed') {
+      await refundItem(ctx, run, item);
+    }
+  }
+  await settleRun(ctx, run);
+}
+
 async function tick(ctx) {
   const runs = ctx.db.prepare("SELECT * FROM payout_runs WHERE status = 'processing' AND created_at > ? ORDER BY updated_at LIMIT 10").all(nowMs(ctx) - 2 * 86400000);
-  for (const run of runs) {
-    const provider = naira.getRailById(ctx, run.rail) || naira.activeRailProvider(ctx);
-    const items = itemRows(ctx, run.id).filter((i) => i.status === 'disbursing');
-    for (const item of items) {
-      if (run.rail === 'sim') { setItem(ctx, item.id, 'paid', { paidAt: nowMs(ctx) }); continue; }
-      if (!provider) continue;
-      let payout;
-      try { payout = await provider.getPayout(item.provider_ref); } catch (e) {
-        if (!e.unknown && item.detail === 'payout_unconfirmed' && nowMs(ctx) - item.updated_at > 10 * 60 * 1000) setItem(ctx, item.id, 'needs_attention', { detail: 'payout_unknown' });
-        continue;
-      }
-      if (payout.status === 'success') {
-        setItem(ctx, item.id, 'paid', { paidAt: nowMs(ctx) });
-        ledger.tryBook(ctx, 'payout item', () => ledger.bookPayout(ctx, { userId: run.user_id, ref: item.provider_ref, amountMicro: item.usdc_micro }));
-      } else if (payout.status === 'failed') {
-        await refundItem(ctx, run, item);
-      }
-    }
-    await settleRun(ctx, run);
-  }
+  for (const run of runs) await refreshRun(ctx, run);
+}
+
+/* the webhook path: settle one item by the reference the rail knows, without waiting for a poll */
+async function refreshByRef(ctx, reference) {
+  const item = ctx.db.prepare('SELECT * FROM payout_run_items WHERE provider_ref = ?').get(String(reference || ''));
+  if (!item) return null;
+  const run = ctx.db.prepare('SELECT * FROM payout_runs WHERE id = ?').get(item.run_id);
+  if (!run) return null;
+  await refreshRun(ctx, run);
+  return detail(ctx, { runId: run.id, userId: run.user_id });
 }
 
 async function cancelRun(ctx, { userId, runId }) {
@@ -341,5 +356,5 @@ async function runStatus(ctx, { userId, runId }) {
 
 module.exports = {
   PayoutError, MAX_ITEMS,
-  createRun, confirmRun, detail, list, tick, cancelRun, runStatus,
+  createRun, confirmRun, detail, list, tick, refreshByRef, cancelRun, runStatus,
 };

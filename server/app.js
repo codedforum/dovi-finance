@@ -1,6 +1,6 @@
 'use strict';
 const path = require('node:path');
-const { HttpError, makeRouter, json, readJson, clientIp, makeLimiter, originOk, secHeaders, serveStatic } = require('./http');
+const { HttpError, makeRouter, json, readJson, readRaw, clientIp, makeLimiter, originOk, secHeaders, serveStatic } = require('./http');
 const { sessionIdentity, sessionInfo, issueSession, cookieFor, clearCookie, COOKIE } = require('./auth/session');
 const { loginWithIdentity, userFromSession } = require('./auth/login');
 const { startXLogin, finishXLogin, XLoginError } = require('./auth/xlogin');
@@ -26,6 +26,7 @@ const invoices = require('./invoices');
 const payouts = require('./payouts');
 const ledger = require('./ledger');
 const rates = require('./rates');
+const rails = require('./rails');
 const webhooks = require('./webhooks');
 const devkeys = require('./devkeys');
 const controls = require('./controls');
@@ -213,6 +214,15 @@ function createApp(ctx) {
     user: { id: user.id, frozen: !!user.frozen_at, held: !!user.admin_frozen_at, name: user.display_name, identities: userIdentities(ctx.db, user.id).map((i) => ({ kind: i.kind, label: i.label || i.provider_id })), address: getAddress(ctx.db, user.id, 'base') },
     unread: notifications.unreadCount(ctx.db, user.id),
   }));
+  authed('GET', '/api/me/workspace', async ({ user }) => {
+    const row = ctx.db.prepare('SELECT v FROM kv WHERE k = ?').get('ws:' + user.id);
+    return { mode: row && row.v === 'business' ? 'business' : 'personal' };
+  });
+  authed('POST', '/api/me/workspace', async ({ user, body }) => {
+    const mode = body.mode === 'business' ? 'business' : 'personal';
+    ctx.db.prepare('INSERT INTO kv (k, v, updated_at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at').run('ws:' + user.id, mode, ctx.now());
+    return { mode };
+  }, { rl: ['money', 30] });
   authed('GET', '/api/me/summary', async ({ user }) => {
     const out = require('./me').summary(ctx, user);
     const x = userIdentities(ctx.db, user.id).find((i) => i.kind === 'x');
@@ -568,6 +578,15 @@ function createApp(ctx) {
   authed('GET', '/api/v1/webhooks/deliveries/:id', async ({ user, params }) => ({ delivery: webhooks.deliveryDetail(ctx, user.id, String(params.id)) }), { keyAuth: true });
   authed('POST', '/api/v1/webhooks/deliveries/:id/replay', async ({ user, params }) => ({ delivery: await webhooks.replay(ctx, { userId: user.id, deliveryId: String(params.id) }) }), { rl: ['money', 20], keyAuth: true });
 
+  /* the payout rail: banks it can pay, its limits, its events */
+  pub('GET', '/api/v1/banks', async ({ query }) => {
+    const out = await rails.banks(ctx, { refresh: query.get('refresh') === '1' });
+    return { banks: out.banks.map((b) => ({ code: b.code, name: b.name })), source: out.source, rail: out.rail, fetchedAt: out.fetchedAt, error: out.error || null };
+  }, { rl: ['pay', 60] });
+  authed('GET', '/api/v1/rails/limits', async () => ({ limits: await rails.limits(ctx) }), { keyAuth: true });
+  admin('GET', '/api/admin/rails', async () => ({ health: await rails.health(ctx), events: rails.events(ctx, { limit: 30 }) }));
+  pub('POST', '/api/bankrail/webhook', async ({ rawBody, req }) => rails.inbound(ctx, { raw: rawBody || '', headers: req.headers }), { rl: ['public', 600], rawBody: true });
+
   /* live and locked rates */
   pub('GET', '/api/v1/rates', async () => ({ rate: await rates.live(ctx) }), { rl: ['pay', 120] });
   authed('POST', '/api/v1/rates/quote', async ({ user, body }) => ({
@@ -802,7 +821,7 @@ function createApp(ctx) {
     res.setHeader('x-request-id', rid);
     if (ctx.reqlog) res.on('finish', () => ctx.reqlog({ ts: new Date(t0).toISOString(), rid, m: req.method, p: require('./reqlog').redact(pathname), s: res.statusCode, ms: Date.now() - t0, u: req.__uid || null }));
     const fail = (e) => {
-      const known = e instanceof HttpError || e instanceof controls.ControlError || e instanceof tokens.TokenError || e instanceof recovery.RecoveryError || e instanceof swap.SwapError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof naira.NairaError || e instanceof dynamicAccounts.DynamicAccountError || e instanceof treasury.TreasuryError || e instanceof invoices.InvoiceError || e instanceof payouts.PayoutError || e instanceof rates.RateError || e instanceof ledger.LedgerError || e instanceof devkeys.ApiKeyError || e instanceof webhooks.WebhookError || e instanceof xpay.XPayError || e instanceof agentkeys.AgentKeyError || e instanceof datareq.DataRequestError || e instanceof waitlist.WaitlistError || e instanceof paylinks.PaylinkError || e instanceof receipts.ReceiptError || e instanceof giveaway.GiveawayError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
+      const known = e instanceof HttpError || e instanceof controls.ControlError || e instanceof tokens.TokenError || e instanceof recovery.RecoveryError || e instanceof swap.SwapError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof naira.NairaError || e instanceof dynamicAccounts.DynamicAccountError || e instanceof treasury.TreasuryError || e instanceof invoices.InvoiceError || e instanceof payouts.PayoutError || e instanceof rails.RailError || e instanceof rates.RateError || e instanceof ledger.LedgerError || e instanceof devkeys.ApiKeyError || e instanceof webhooks.WebhookError || e instanceof xpay.XPayError || e instanceof agentkeys.AgentKeyError || e instanceof datareq.DataRequestError || e instanceof waitlist.WaitlistError || e instanceof paylinks.PaylinkError || e instanceof receipts.ReceiptError || e instanceof giveaway.GiveawayError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
       const status = e instanceof ChainNotLive ? 503 : (e.status || (known ? 400 : 500));
       if (!known) console.error('[dovi] unhandled', e && e.stack || e);
       if (req.__apiKey) devkeys.record(ctx, { keyId: req.__apiKey.keyId, userId: req.__apiKey.userId, method: req.method, path: pathname, status, ms: Date.now() - t0 });
@@ -823,16 +842,23 @@ function createApp(ctx) {
           if (key) { user = ctx.db.prepare('SELECT * FROM users WHERE id = ?').get(key.userId) || null; if (user) req.__apiKey = key; }
         }
         if (req.__apiKey && !hit('key:' + req.__apiKey.keyId, 120, 60000)) throw new HttpError(429, 'rate_limited', 'Too many requests. Please slow down.');
-        if (req.method !== 'GET' && req.method !== 'HEAD' && !originOk(req, ctx.cfg.publicUrl) && !req.__apiKey && !(pathname.startsWith('/api/waitlist/') && waitlistOriginOk(req)) && !(req.url.startsWith('/api/waitlist/x/callback')) && !(req.url.startsWith('/api/auth/x/callback')) && !(req.url.startsWith('/api/csp-report')) && pathname !== '/mcp' && pathname !== '/unsubscribe') throw new HttpError(403, 'bad_origin', 'That request was blocked.');
+        if (req.method !== 'GET' && req.method !== 'HEAD' && !originOk(req, ctx.cfg.publicUrl) && !req.__apiKey && !(pathname.startsWith('/api/waitlist/') && waitlistOriginOk(req)) && !(req.url.startsWith('/api/waitlist/x/callback')) && !(req.url.startsWith('/api/auth/x/callback')) && !(req.url.startsWith('/api/csp-report')) && pathname !== '/mcp' && pathname !== '/unsubscribe' && pathname !== '/api/bankrail/webhook') throw new HttpError(403, 'bad_origin', 'That request was blocked.');
         if (route.opts.rl) { const [bucket, max] = route.opts.rl; if (!hit(bucket + ':' + route.re.source + ':' + clientIp(req), max, 60000)) throw new HttpError(429, 'rate_limited', 'Too many requests. Please slow down.'); }
         req.__uid = user ? user.id : null;
         if (route.opts.keyAuth && req.__apiKey && !devkeys.scoped(req.__apiKey, pathname)) throw new HttpError(403, 'insufficient_scope', 'That key is not allowed to use this endpoint.');
         if (route.opts.keyAuth && req.__apiKey && !devkeys.allows(req.__apiKey.scopes, req.method)) throw new HttpError(403, 'insufficient_scope', 'That key cannot make this kind of request.');
         if (route.opts.auth && !user) throw new HttpError(401, 'sign_in_required', 'Please sign in.');
         if (route.opts.admin && !(ctx.cfg.admins.includes(String(identity).toLowerCase()) || ctx.cfg.admins.includes('user:' + user.id))) throw new HttpError(403, 'forbidden', 'Not allowed.');
-        const body = req.method === 'POST' && pathname !== '/unsubscribe' ? await readJson(req) : {};
+        let rawBody = null;
+        let body = {};
+        if (req.method === 'POST' && pathname !== '/unsubscribe') {
+          if (route.opts.rawBody) {
+            rawBody = await readRaw(req);
+            try { body = JSON.parse(rawBody || '{}'); } catch { body = {}; }
+          } else body = await readJson(req);
+        }
         const startedApi = Date.now();
-        const out = await route.handler({ req, res, params, query: url.searchParams, body, identity, user });
+        const out = await route.handler({ req, res, params, query: url.searchParams, body, rawBody, identity, user });
         if (req.__apiKey) devkeys.record(ctx, { keyId: req.__apiKey.keyId, userId: req.__apiKey.userId, method: req.method, path: pathname, status: 200, ms: Date.now() - startedApi });
         if (out && out.__handled) return;
         if (out && out.__redirect) { const h = { location: out.__redirect, 'cache-control': 'no-store' }; if (out.__cookie) h['set-cookie'] = out.__cookie; res.writeHead(302, h); return res.end(); }

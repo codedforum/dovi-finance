@@ -1,12 +1,12 @@
-import { openAddMoney } from './addmoney.js?v=f817fc4cb5';
-import { nairaOptions, openNairaSell } from './naira.js?v=f817fc4cb5';
-import { mountTokens } from './tokens.js?v=f817fc4cb5';
-import { api } from './api.js?v=f817fc4cb5';
-import * as wallet from './wallet.js?v=f817fc4cb5';
-import { esc, usd, timeAgo, safeHref } from './format.js?v=f817fc4cb5';
-import { sheet, copy, toast, errorText, busy, logo } from './ui.js?v=f817fc4cb5';
-import { chipsHtml } from './chains.js?v=f817fc4cb5';
-import { particles, countUp } from './fx.js?v=f817fc4cb5';
+import { openAddMoney } from './addmoney.js?v=a94284768e';
+import { nairaOptions, openNairaSell } from './naira.js?v=a94284768e';
+import { mountTokens } from './tokens.js?v=a94284768e';
+import { api } from './api.js?v=a94284768e';
+import * as wallet from './wallet.js?v=a94284768e';
+import { esc, usd, timeAgo, safeHref } from './format.js?v=a94284768e';
+import { sheet, copy, toast, errorText, busy, logo } from './ui.js?v=a94284768e';
+import { chipsHtml } from './chains.js?v=a94284768e';
+import { particles, countUp } from './fx.js?v=a94284768e';
 
 let notifHandler = null;
 let liveTimer = null;

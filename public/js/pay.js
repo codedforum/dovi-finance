@@ -1,7 +1,7 @@
-import { api } from './api.js?v=f817fc4cb5';
-import { esc, usd, validAmount } from './format.js?v=f817fc4cb5';
-import { $, errorText, toast, copy } from './ui.js?v=f817fc4cb5';
-import { avatarHtml, wireAvatars, fmtCount } from './people.js?v=f817fc4cb5';
+import { api } from './api.js?v=a94284768e';
+import { esc, usd, validAmount } from './format.js?v=a94284768e';
+import { $, errorText, toast, copy } from './ui.js?v=a94284768e';
+import { avatarHtml, wireAvatars, fmtCount } from './people.js?v=a94284768e';
 
 const view = $('#view');
 const byHandle = location.pathname.match(/^\/pay\/@?([A-Za-z0-9_]{1,15})$/);

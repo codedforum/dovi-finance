@@ -47,6 +47,15 @@ function readJson(req, limit = 65536) {
   });
 }
 
+function readRaw(req, limit = 262144) {
+  return new Promise((resolve, reject) => {
+    const chunks = []; let n = 0;
+    req.on('data', (c) => { n += c.length; if (n > limit) { reject(new HttpError(413, 'body_too_large', 'That request is too large.')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
 function clientIp(req) {
   const remote = req.socket && req.socket.remoteAddress || '';
   if (/^(::1|127\.0\.0\.1|::ffff:127\.0\.0\.1)$/.test(remote)) {
@@ -122,4 +131,4 @@ function serveStatic(publicDir, urlPath, req, res, aliases = {}) {
   return true;
 }
 
-module.exports = { HttpError, makeRouter, json, readJson, clientIp, makeLimiter, originOk, secHeaders, serveStatic, CSP, TYPES };
+module.exports = { HttpError, makeRouter, json, readJson, readRaw, clientIp, makeLimiter, originOk, secHeaders, serveStatic, CSP, TYPES };

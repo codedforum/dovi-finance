@@ -1,7 +1,7 @@
-import { api } from './api.js?v=f817fc4cb5';
-import { esc, usd, validAmount } from './format.js?v=f817fc4cb5';
-import { busy, copy, errorText, toast, sheet } from './ui.js?v=f817fc4cb5';
-import { backBar, linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=f817fc4cb5';
+import { api } from './api.js?v=a94284768e';
+import { esc, usd, validAmount } from './format.js?v=a94284768e';
+import { busy, copy, errorText, toast, sheet } from './ui.js?v=a94284768e';
+import { backBar, linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=a94284768e';
 
 const tweetUrl = (t) => 'https://x.com/intent/tweet?text=' + encodeURIComponent(t);
 
