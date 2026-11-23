@@ -689,6 +689,11 @@ function createApp(ctx) {
 
   /* admin */
   admin('GET', '/api/admin/earnings', async () => earnings(ctx));
+  admin('POST', '/api/admin/ledger-backfill', async ({ user, body }) => {
+    const out = require('./backfill').run(ctx, { dryRun: body && body.dryRun !== false });
+    audit(ctx.db, { actor: 'admin:' + user.id, action: 'ledger.backfill', data: { dryRun: out.dryRun, totalPosted: out.totalPosted } });
+    return out;
+  });
   admin('GET', '/api/admin/claims', async () => ({
     byStatus: ctx.db.prepare('SELECT status, COUNT(*) AS n FROM claims GROUP BY status').all(),
     recent: ctx.db.prepare('SELECT id, status, amount_micro, fee_micro, recipient_label, expiry, created_at FROM claims ORDER BY created_at DESC LIMIT 25').all(),

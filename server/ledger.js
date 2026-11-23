@@ -16,6 +16,7 @@ class LedgerError extends Error {
 
 const CHART = {
   wallet_usdc: { kind: 'asset', name: 'USDC wallet' },
+  escrow_usdc: { kind: 'asset', name: 'USDC in escrow' },
   cash_ngn: { kind: 'asset', name: 'Naira collected' },
   receivable: { kind: 'asset', name: 'Receivable' },
   payable: { kind: 'liability', name: 'Payable' },
@@ -347,16 +348,66 @@ function bookInvoicePaid(ctx, { userId, ref, amountMicro }) {
   });
 }
 
-/* an invoice settled by a rail that keeps a fee. The gross sale is revenue, the difference is fee income. */
+/* an invoice settled by a rail that keeps a fee. The gross sale is revenue, the fee is an expense,
+   and the wallet only gains what actually landed. */
 function bookInvoiceSettled(ctx, { userId, ref, grossMicro, netMicro }) {
   if (!userId) return null;
   const gross = Number(grossMicro); const net = Number(netMicro);
   const fee = gross - net;
   const postings = [{ code: 'wallet_usdc', currency: 'USD', side: 'debit', amount: net }];
   postings.push({ code: 'revenue_sales', currency: 'USD', side: 'credit', amount: gross });
-  if (fee > 0) postings.push({ code: 'revenue_fees', currency: 'USD', side: 'debit', amount: fee });
-  if (fee < 0) postings.push({ code: 'revenue_fees', currency: 'USD', side: 'credit', amount: -fee });
+  if (fee > 0) postings.push({ code: 'expense_fees', currency: 'USD', side: 'debit', amount: fee });
+  if (fee < 0) postings.push({ code: 'expense_fees', currency: 'USD', side: 'credit', amount: -fee });
   return post(ctx, { userId, kind: 'invoice_paid', description: 'Invoice settled with a rail fee', ref, postings });
+}
+
+/* claim escrow: funding holds the sender's USDC in the contract, a claim spends it, a return puts it back */
+function bookClaimFunded(ctx, { userId, ref, amountMicro, feeMicro }) {
+  if (!userId) return null;
+  const amount = Number(amountMicro); const fee = Number(feeMicro) || 0;
+  const postings = [
+    { code: 'escrow_usdc', currency: 'USD', side: 'debit', amount: amount },
+    { code: 'wallet_usdc', currency: 'USD', side: 'credit', amount: amount + fee },
+  ];
+  if (fee > 0) postings.push({ code: 'expense_fees', currency: 'USD', side: 'debit', amount: fee });
+  return post(ctx, { userId, kind: 'claim_funded', description: 'Payment locked in escrow', ref, postings });
+}
+
+function bookClaimSpent(ctx, { userId, ref, amountMicro }) {
+  if (!userId) return null;
+  const amount = Number(amountMicro);
+  return post(ctx, {
+    userId, kind: 'claim_spent', description: 'Escrow paid to the recipient', ref,
+    postings: [
+      { code: 'external', currency: 'USD', side: 'debit', amount },
+      { code: 'escrow_usdc', currency: 'USD', side: 'credit', amount },
+    ],
+  });
+}
+
+function bookClaimReturned(ctx, { userId, ref, amountMicro, feeMicro }) {
+  if (!userId) return null;
+  const amount = Number(amountMicro); const fee = Number(feeMicro) || 0;
+  return post(ctx, {
+    userId, kind: 'claim_returned', description: 'Payment taken back', ref,
+    postings: [
+      { code: 'wallet_usdc', currency: 'USD', side: 'debit', amount: amount + fee },
+      { code: 'escrow_usdc', currency: 'USD', side: 'credit', amount },
+      { code: 'expense_fees', currency: 'USD', side: 'credit', amount: fee },
+    ],
+  });
+}
+
+function bookClaimReceived(ctx, { userId, ref, amountMicro }) {
+  if (!userId) return null;
+  const amount = Number(amountMicro);
+  return post(ctx, {
+    userId, kind: 'claim_received', description: 'Payment claimed', ref,
+    postings: [
+      { code: 'wallet_usdc', currency: 'USD', side: 'debit', amount },
+      { code: 'external', currency: 'USD', side: 'credit', amount },
+    ],
+  });
 }
 
 function bookPayout(ctx, { userId, ref, amountMicro }) {
@@ -395,5 +446,5 @@ module.exports = {
   LedgerError, CHART, KINDS, KINDS_LABEL,
   ensureAccount, post, tryBook, balances, balanceOf, trialBalance, balanceSheet, profitAndLoss,
   createPot, listPots, potView, renamePot, closePot, move,
-  bookNairaBuy, bookNairaSell, bookNairaCollected, bookInvoicePaid, bookInvoiceSettled, bookPayout, bookSweep, bookFee,
+  bookNairaBuy, bookNairaSell, bookNairaCollected, bookInvoicePaid, bookInvoiceSettled, bookClaimFunded, bookClaimSpent, bookClaimReturned, bookClaimReceived, bookPayout, bookSweep, bookFee,
 };
