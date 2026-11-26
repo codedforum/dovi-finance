@@ -1,834 +1,905 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>DOVI finance: Send USDC to an X handle or email</title>
-  <meta name="description" content="Send USDC to any X handle or email on Base. Claim with one login. Cash out USDC to Nigerian naira with low fees and no seed phrase.">
-  <meta name="application-name" content="DOVI">
-  <meta name="theme-color" content="#07130f">
-  <link rel="canonical" href="https://dovi.finance/">
-  <link rel="manifest" href="/manifest.json">
-  <meta property="og:type" content="website">
-  <meta property="og:site_name" content="DOVI">
-  <meta property="og:url" content="https://dovi.finance/">
-  <meta property="og:title" content="DOVI finance: Send USDC to an X handle or email">
-  <meta property="og:description" content="Send USDC to any X handle or email on Base. Claim with one login, or cash out USDC to Nigerian naira.">
-  <meta property="og:image" content="https://dovi.finance/brand/og.jpg">
-  <meta property="og:image:width" content="1200">
-  <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="DOVI: Send USDC to an X handle or email on Base">
-  <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:site" content="@DoviFinance">
-  <meta name="twitter:title" content="DOVI finance: Send USDC to an X handle or email">
-  <meta name="twitter:description" content="Send USDC to any X handle or email on Base. Claim with one login, or cash out USDC to Nigerian naira.">
-  <meta name="twitter:image" content="https://dovi.finance/brand/og.jpg">
-  <meta name="twitter:image:alt" content="DOVI: Send USDC to an X handle or email on Base">
-  <script type="application/ld+json">
-  {
-    "@context": "https://schema.org",
-    "@graph": [
-      {
-        "@type": "Organization",
-        "@id": "https://dovi.finance/#organization",
-        "name": "DOVI",
-        "url": "https://dovi.finance/",
-        "logo": "https://dovi.finance/brand/dovi-app-icon-192.png",
-        "sameAs": [
-          "https://x.com/DoviFinance",
-          "https://github.com/codedforum/dovi-finance"
-        ],
-        "description": "DOVI lets you send USDC dollars to any X handle or email on Base. Recipients claim with one login."
-      },
-      {
-        "@type": "WebSite",
-        "@id": "https://dovi.finance/#website",
-        "url": "https://dovi.finance/",
-        "name": "DOVI",
-        "publisher": {
-          "@id": "https://dovi.finance/#organization"
-        },
-        "inLanguage": "en"
-      },
-      {
-        "@type": "SoftwareApplication",
-        "@id": "https://dovi.finance/#app",
-        "name": "DOVI",
-        "applicationCategory": "FinanceApplication",
-        "operatingSystem": "Web",
-        "url": "https://dovi.finance/app",
-        "publisher": {
-          "@id": "https://dovi.finance/#organization"
-        },
-        "description": "A walletless dollar payments application on Base. Send USDC to an X handle or email, claim with one login, or cash out to Nigerian naira.",
-        "offers": {
-          "@type": "Offer",
-          "price": "0",
-          "priceCurrency": "USD"
-        }
-      },
-      {
-        "@type": "FinancialProduct",
-        "@id": "https://dovi.finance/#service",
-        "name": "DOVI P2P Payments",
-        "provider": {
-          "@id": "https://dovi.finance/#organization"
-        },
-        "url": "https://dovi.finance/",
-        "description": "Peer to peer USDC payments to X handles and email addresses on Base with smart contract escrow protection and Nigerian naira off-ramp.",
-        "feesAndCommissionsSpecification": "Free for existing users. 1% with $0.10 minimum for new recipients, charged only when claimed."
-      },
-      {
-        "@type": "FAQPage",
-        "@id": "https://dovi.finance/#faq",
-        "mainEntity": [
-          {
-            "@type": "Question",
-            "name": "What if they never claim it?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "The claim expires after 7 days and the money returns to you in full, with no fee. You can also reclaim it yourself at any time before it is claimed."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "What does it cost?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Sending to someone already on DOVI has no DOVI fee. Sending to a new handle or email costs 1 percent, minimum $0.10, paid by you on top, and only if they claim. The review screen shows the exact total before you approve."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Do I need a crypto wallet?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "No. You sign in with email, Google or X and DOVI creates the account. There is no seed phrase and nothing to install. The person you pay does not need one either."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Can DOVI move my money without me?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Only inside limits you set yourself. A normal send needs your approval. If you turn on Pay from X or create an agent key, DOVI sends within the per payment and daily limits you chose, and you can switch them off or revoke a key at any time."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Is my balance insured?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "No. Balances are dollar stablecoins on Base, not bank deposits, and they are not insured. The beta has low limits."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Which chains and currencies?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "During the beta, test USDC on the Base Sepolia test network. Other chains and local currencies appear only after a real small send is proven."
-            }
-          }
-        ]
-      }
-    ]
-  }
-  </script>
-  <link rel="icon" href="/brand/dovi-app-icon-192.png">
-  <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
-  <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="/fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin>
-  <style id="fonts">/*fonts*/@font-face{font-family:"Inter";font-style:normal;font-weight:400 900;font-display:swap;src:url(/fonts/inter.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"Fraunces";font-style:normal;font-weight:400 700;font-display:swap;src:url(/fonts/fraunces.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"Inter Fallback";src:local("Arial");size-adjust:107.4%;ascent-override:90.4%;descent-override:22.5%;line-gap-override:0%}@font-face{font-family:"Fraunces Fallback";src:local("Georgia");size-adjust:102%;ascent-override:90%;descent-override:23%;line-gap-override:0%}/*/fonts*/</style>
-  <style>
-    :root{
-      --ink:#07130f;--ink-2:#0c1c16;--ink-3:#12241c;
-      --mint:#24e47d;--mint-2:#5cf0a0;--mint-dark:#0c6f45;
-      --paper:#f3f1e9;--paper-2:#ece7db;--white:#fff;
-      --gold:#ffe59b;--lilac:#ded5ff;--blue:#cde9ff;
-      --line:rgba(7,19,15,.12);--line-2:rgba(255,255,255,.14);
-      --muted:#55615b;--muted-d:#9fb0a8;
-      --shadow:0 30px 80px rgba(5,25,16,.16);--radius:26px;
-      --display:"Fraunces","Fraunces Fallback",Georgia,"Times New Roman",serif;
-      --body:"Inter","Inter Fallback",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
-    }
-    *{box-sizing:border-box}
-    html{scroll-behavior:smooth}
-    body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--body);-webkit-font-smoothing:antialiased;overflow-x:hidden}
-    a{color:inherit;text-decoration:none}
-    .skip{position:absolute;left:8px;top:-60px;z-index:100;background:#07130f;color:#f3f1e9;padding:10px 16px;border-radius:10px;font-weight:700}
-    .skip:focus{top:8px}
-    a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible{outline:3px solid #0052ff;outline-offset:2px;border-radius:6px}
-    img{max-width:100%;display:block}
-    .wrap{width:100%;max-width:1180px;margin:0 auto;padding:0 24px}
-    .grain{position:fixed;inset:0;pointer-events:none;opacity:.04;z-index:60;mix-blend-mode:overlay;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#07110d">
+<title>DOVI finance: Send USDC to an X handle or email</title>
+<meta name="description" content="Send USDC to any X handle or email on Base. Claim with one login, withdraw to a Base wallet, or cash out to a Nigerian bank in test mode.">
+<link rel="canonical" href="https://dovi.finance/">
+<meta name="twitter:site" content="@DoviFinance">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://dovi.finance/#organization","name":"DOVI","url":"https://dovi.finance/","logo":"https://dovi.finance/brand/dovi-app-icon-192.png","sameAs":["https://x.com/DoviFinance","https://github.com/codedforum/dovi-finance"],"description":"DOVI lets you send USDC to an X handle or an email on Base. They claim it with one login."},{"@type":"WebSite","@id":"https://dovi.finance/#website","url":"https://dovi.finance/","name":"DOVI","publisher":{"@id":"https://dovi.finance/#organization"},"inLanguage":"en"},{"@type":"SoftwareApplication","@id":"https://dovi.finance/#app","name":"DOVI","applicationCategory":"FinanceApplication","operatingSystem":"Web","url":"https://dovi.finance/app","publisher":{"@id":"https://dovi.finance/#organization"},"description":"Send USDC to an X handle or an email on Base, claim with one login, withdraw to a Base wallet or cash out in naira. Test network beta.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}},{"@type":"FinancialProduct","@id":"https://dovi.finance/#product","name":"DOVI Escrow Payments","description":"Send USDC to an X handle or email on Base. Funds wait in smart contract escrow until claimed, or can be reclaimed by the sender.","provider":{"@id":"https://dovi.finance/#organization"},"feesAndCommissionsSpecification":"1 percent for new recipient claims, minimum $0.10, and zero fee when sending to an existing DOVI account."},{"@type":"FAQPage","@id":"https://dovi.finance/#faq","mainEntity":[{"@type":"Question","name":"What if they never claim it?","acceptedAnswer":{"@type":"Answer","text":"The claim expires after 7 days. You can take the money back in full, with no fee, and you can also take it back yourself at any time before it is claimed."}},{"@type":"Question","name":"What does it cost?","acceptedAnswer":{"@type":"Answer","text":"Sending to someone already on DOVI has no DOVI fee. Sending to a new handle or email costs 1 percent, minimum $0.10, paid by you on top, and only if they claim. The review screen shows the exact total before you approve."}},{"@type":"Question","name":"Do I need a crypto wallet?","acceptedAnswer":{"@type":"Answer","text":"No. You sign in with email, Google or X and DOVI creates the account. There is no seed phrase and nothing to install. The person you pay does not need one either."}},{"@type":"Question","name":"Can DOVI move my money without me?","acceptedAnswer":{"@type":"Answer","text":"Only inside limits you set yourself. A normal send needs your approval. If you turn on Pay from X or create an agent key, DOVI sends within the per payment and daily limits you chose, and you can switch them off or revoke a key at any time."}},{"@type":"Question","name":"Is my balance insured?","acceptedAnswer":{"@type":"Answer","text":"No. Balances are dollar stablecoins on Base, not bank deposits, and they are not insured. The beta has low limits."}},{"@type":"Question","name":"Which chains and currencies?","acceptedAnswer":{"@type":"Answer","text":"During the beta, test USDC on the Base Sepolia test network. Naira cash out to Nigerian banks runs in test mode, so no real naira moves. Other chains and real local currencies appear only after a real small send is proven."}}]}]}</script>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="DOVI">
+<meta property="og:url" content="https://dovi.finance/">
+<meta property="og:title" content="DOVI finance: Send USDC to an X handle or email">
+<meta property="og:description" content="Pay anyone by X handle or email on Base. Withdraw to your own Base wallet, or cash out to a Nigerian bank in naira, in test mode for now. Live on the Base test network.">
+<meta property="og:image" content="https://dovi.finance/assets/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="DOVI: Send USDC to an X handle or email on Base">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="DOVI finance: Send USDC to an X handle or email">
+<meta name="twitter:description" content="Pay anyone by X handle or email on Base. Withdraw to your own Base wallet, or cash out to a Nigerian bank in naira, in test mode for now. Live on the Base test network.">
+<meta name="twitter:image" content="https://dovi.finance/assets/og.jpg">
+<meta name="twitter:image:alt" content="DOVI: Send USDC to an X handle or email on Base">
+<link rel="icon" href="/brand/dovi-app-icon-192.png">
+<link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.json">
+<link rel="preload" href="/fonts/bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/brand/art-hero.webp" as="image" type="image/webp" fetchpriority="high">
+<style>
+@font-face{font-family:"Bricolage Grotesque";font-style:normal;font-weight:500 700;font-display:swap;src:url(/fonts/bricolage-grotesque.woff2) format("woff2")}
+@font-face{font-family:"DM Sans";font-style:normal;font-weight:400 700;font-display:swap;src:url(/fonts/dm-sans.woff2) format("woff2")}
+@font-face{font-family:"JetBrains Mono";font-style:normal;font-weight:400 600;font-display:swap;src:url(/fonts/jetbrains-mono.woff2) format("woff2")}
 
-    /* top bar sits over the ink hero */
-    .nav{position:absolute;top:0;left:0;right:0;z-index:50}
-    .nav .wrap{display:flex;align-items:center;justify-content:space-between;height:74px}
-    .logo{display:flex;align-items:center;gap:11px;color:var(--paper);font-weight:900;letter-spacing:.16em;font-size:15px}
-    .logo svg{width:34px;height:34px;border-radius:11px}
-    .nav-links{display:flex;gap:30px;color:var(--muted-d);font-size:14px;font-weight:600}
-    .nav-links a:hover{color:var(--paper)}
-    .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;cursor:pointer;font-family:var(--body);font-weight:800;border-radius:99px;padding:13px 22px;font-size:14px;transition:transform .18s ease,box-shadow .18s ease}
-    .btn-mint{background:var(--mint);color:var(--ink);box-shadow:0 10px 30px rgba(36,228,125,.32)}
-    .btn-mint:hover{transform:translateY(-2px);box-shadow:0 16px 40px rgba(36,228,125,.42)}
-    .btn-ghost{background:transparent;color:var(--paper);border:1px solid var(--line-2)}
-    .btn-ghost:hover{background:rgba(255,255,255,.06)}
-    .btn-dark{background:var(--ink);color:var(--paper)}
-    .btn-dark:hover{transform:translateY(-2px)}
-    @media(max-width:860px){.nav-links{display:none}}
+:root{
+  --obsidian:#07110d;
+  --obsidian-2:#0d1c16;
+  --obsidian-3:#142820;
+  --canvas:#f7f9f8;
+  --surface:#ffffff;
+  --surface-soft:#eef2ef;
+  --emerald:#24e47d;
+  --emerald-soft:#68f2a7;
+  --emerald-ink:#086940;
+  --emerald-tint:rgba(36,228,125,.14);
+  --ink:#07110d;
+  --ink-muted:#44544c;
+  --ink-light:#f4f7f5;
+  --ink-light-muted:#a4b8ae;
+  --line-dark:rgba(255,255,255,.12);
+  --line-light:rgba(7,17,13,.11);
+  --line-light-strong:rgba(7,17,13,.22);
+  --warn:#b91c1c;
+  --warn-light:#fca5a5;
+  --elev-1:0 2px 6px rgba(7,17,13,.04),0 18px 42px -20px rgba(7,17,13,.10);
+  --elev-dark:0 24px 56px -18px rgba(0,0,0,.48);
+  --r-lg:24px;
+  --r-md:16px;
+  --r-sm:12px;
+  --display:"Bricolage Grotesque",ui-sans-serif,system-ui,-apple-system,sans-serif;
+  --body:"DM Sans",ui-sans-serif,system-ui,-apple-system,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
 
-    /* hero, fits one screen */
-    .hero{position:relative;min-height:100svh;display:flex;align-items:center;background:var(--ink);color:var(--paper);overflow:hidden;isolation:isolate;padding:96px 0 48px}
-    .aurora{position:absolute;border-radius:50%;filter:blur(72px);opacity:.5;z-index:-1;animation:drift 18s ease-in-out infinite}
-    .a1{width:520px;height:520px;background:radial-gradient(circle,var(--mint),transparent 66%);top:-150px;right:-70px}
-    .a2{width:460px;height:460px;background:radial-gradient(circle,#1f6d8f,transparent 66%);bottom:-180px;left:-130px;animation-delay:-6s}
-    .a3{width:360px;height:360px;background:radial-gradient(circle,var(--mint-dark),transparent 66%);top:44%;left:40%;opacity:.32;animation-delay:-11s}
-    @keyframes drift{0%,100%{transform:translate(0,0) scale(1)}50%{transform:translate(26px,-22px) scale(1.08)}}
-    .hero-grid{display:grid;grid-template-columns:1.02fr .98fr;gap:44px;align-items:center;width:100%}
-    h1.title{font-family:var(--display);font-weight:600;font-size:clamp(44px,6.2vw,80px);line-height:.98;letter-spacing:-.022em;margin:0;text-wrap:balance}
-    h1.title .g{color:var(--mint);font-style:italic}
-    .lead{color:var(--muted-d);font-size:clamp(16px,1.7vw,19px);line-height:1.6;max-width:29em;margin:24px 0 34px}
-    .cta-row{display:flex;gap:12px;flex-wrap:wrap}
-    .assur{display:flex;gap:22px;margin-top:34px;color:var(--muted-d);font-size:13px;flex-wrap:wrap}
-    .assur b{color:var(--paper);font-weight:700}
+*{box-sizing:border-box}
+html{color-scheme:light;scroll-behavior:smooth}
+body{margin:0;background:var(--canvas);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:inherit}
+img{display:block;max-width:100%;height:auto}
+button,input,select{font:inherit}
+::selection{background:var(--emerald);color:var(--obsidian)}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:var(--canvas)}
+::-webkit-scrollbar-thumb{background:#b8c6be;border-radius:999px;border:2px solid var(--canvas)}
 
-    /* phone device */
-    .stage{display:grid;place-items:center;perspective:1400px}
-    .phone{position:relative;transform-style:preserve-3d;transition:transform .25s ease;will-change:transform;animation:floaty 7s ease-in-out infinite}
-    @keyframes floaty{0%,100%{transform:translateY(0)}50%{transform:translateY(-13px)}}
-    .frame{position:relative;width:300px;height:min(614px,76svh);min-height:520px;background:linear-gradient(160deg,#141414,#050505);border-radius:46px;padding:12px;box-shadow:0 60px 130px rgba(0,0,0,.6),inset 0 0 0 1.5px rgba(255,255,255,.08),inset 0 2px 3px rgba(255,255,255,.14);}
-    .frame:before{content:"";position:absolute;top:15px;left:50%;transform:translateX(-50%);width:104px;height:28px;background:#000;border-radius:99px;z-index:3}
-    .screen{position:relative;width:100%;height:100%;background:var(--paper);border-radius:35px;overflow:hidden;display:flex;flex-direction:column;padding:40px 16px 16px}
-    .s-top{display:flex;align-items:center;justify-content:space-between;padding:0 4px 12px}
-    .s-brand{display:flex;align-items:center;gap:7px;font-weight:900;letter-spacing:.14em;font-size:11px;color:var(--ink)}
-    .s-brand svg{width:22px;height:22px;border-radius:7px}
-    .s-ava{width:26px;height:26px;border-radius:50%;background:var(--lilac)}
-    .bal{position:relative;background:var(--ink);border-radius:22px;padding:18px 18px 20px;color:var(--paper);overflow:hidden}
-    .bal:after{content:"";position:absolute;width:180px;height:180px;border-radius:50%;right:-90px;top:-80px;background:radial-gradient(circle,var(--mint),transparent 66%);opacity:.4}
-    .bal .lbl{font-size:11px;color:var(--muted-d);font-weight:600;position:relative;z-index:1}
-    .bal .amt{font-size:38px;font-weight:800;letter-spacing:-.04em;line-height:1.05;margin-top:4px;position:relative;z-index:1;font-variant-numeric:tabular-nums}
-    .bal .amt span{color:var(--muted-d);font-weight:700}
-    .bal .chg{font-size:11px;color:var(--mint-2);font-weight:700;margin-top:5px;position:relative;z-index:1}
-    .acts{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin:13px 0}
-    .acts button{border:0;background:var(--white);border-radius:15px;padding:12px 4px 9px;font-size:10px;font-weight:700;color:var(--ink);box-shadow:0 5px 14px rgba(5,25,16,.06);display:flex;flex-direction:column;align-items:center;gap:5px}
-    .acts .ai{width:30px;height:30px;border-radius:10px;background:rgba(36,228,125,.16);color:var(--mint-dark);display:grid;place-items:center;font-size:15px;font-weight:900}
-    .s-chains{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:12px}
-    .s-chains span{font-size:9.5px;font-weight:700;color:var(--muted);background:var(--white);border:1px solid var(--line);border-radius:99px;padding:5px 9px;display:flex;align-items:center;gap:5px}
-    .s-chains i{width:6px;height:6px;border-radius:50%}
-    .s-list{background:var(--white);border-radius:18px;padding:6px;flex:1;overflow:hidden}
-    .row{display:flex;align-items:center;gap:10px;padding:10px 8px}
-    .row+.row{border-top:1px solid var(--line)}
-    .r-ic{width:32px;height:32px;border-radius:11px;display:grid;place-items:center;font-weight:900;font-size:14px;flex:0 0 auto}
-    .r-ic.ok{background:rgba(36,228,125,.16);color:var(--mint-dark)}
-    .r-ic.inb{background:rgba(205,233,255,.7);color:#1c6fa8}
-    .r-body{flex:1;min-width:0}
-    .r-body b{display:block;font-size:12px;color:var(--ink)}
-    .r-body small{font-size:10px;color:var(--muted)}
-    .r-amt{font-size:12.5px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--ink)}
-    .r-amt.pos{color:var(--mint-dark)}
-    .chip-float{position:absolute;background:rgba(255,255,255,.96);color:var(--ink);border-radius:15px;padding:9px 13px;font-weight:800;font-size:12px;box-shadow:0 20px 44px rgba(0,0,0,.32);display:flex;align-items:center;gap:8px;z-index:4}
-    .chip-float .dot{width:9px;height:9px;border-radius:50%}
-    .cf1{top:14%;left:-30px;animation:floaty 6s ease-in-out infinite}
-    .cf2{bottom:15%;right:-34px;animation:floaty 8s ease-in-out infinite;animation-delay:-3s}
+.wrap{width:min(1160px,100%);margin-inline:auto}
 
-    /* chains band */
-    .band{background:var(--ink-2);color:var(--paper);padding:32px 0;border-top:1px solid var(--line-2)}
-    .band .wrap{display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap}
-    .band h4{font-family:var(--display);font-weight:600;font-size:22px;margin:0;letter-spacing:-.01em}
-    .chains{display:flex;gap:10px;flex-wrap:wrap}
-    .chain{display:flex;align-items:center;gap:9px;background:rgba(255,255,255,.06);border:1px solid var(--line-2);border-radius:99px;padding:10px 16px;font-weight:700;font-size:14px}
-    .chain .dot{width:10px;height:10px;border-radius:50%}
+/* Header */
+.top-band{background:var(--obsidian);color:var(--ink-light);padding:0 20px 64px}
+header.nav{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:22px 0;border-bottom:1px solid var(--line-dark)}
+.brand{display:inline-flex;align-items:center;gap:12px;text-decoration:none;font-family:var(--display);font-weight:700;font-size:17px;letter-spacing:.16em;color:var(--ink-light)}
+.brand svg{width:34px;height:34px;flex:none}
+.nav-links{display:flex;align-items:center;gap:26px}
+.nav-links a{text-decoration:none;font-size:14px;font-weight:500;color:var(--ink-light-muted);padding:8px 2px;transition:color .15s}
+.nav-links a:hover,.nav-links a:focus-visible{color:var(--ink-light)}
+.nav-right{display:flex;align-items:center;gap:12px}
+.net-tag{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:500;color:var(--ink-light-muted);padding:8px 14px;border:1px solid var(--line-dark);border-radius:999px;background:rgba(255,255,255,.03)}
+.net-dot{width:7px;height:7px;border-radius:50%;background:var(--emerald);flex:none}
 
-    section.block{padding:96px 0}
-    .kicker{font-size:12px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--mint-dark)}
-    h2.head{font-family:var(--display);font-weight:600;font-size:clamp(32px,4.4vw,52px);line-height:1.02;letter-spacing:-.02em;margin:12px 0 0;max-width:16em;text-wrap:balance}
-    .sub{color:var(--muted);font-size:17px;line-height:1.6;max-width:34em;margin:18px 0 0}
+/* Buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;appearance:none;border:1px solid transparent;border-radius:999px;padding:13px 24px;min-height:46px;font-weight:700;font-size:15px;text-decoration:none;cursor:pointer;background:var(--emerald);color:var(--obsidian);transition:transform .16s cubic-bezier(.16,1,.3,1),background-color .16s,border-color .16s}
+.btn:hover{background:var(--emerald-soft);transform:translateY(-1px)}
+.btn:active{transform:translateY(0)}
+.btn.sm{min-height:40px;padding:9px 18px;font-size:14px}
+.btn.ghost-dark{background:transparent;color:var(--ink-light);border-color:rgba(255,255,255,.22)}
+.btn.ghost-dark:hover{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.4);color:var(--ink-light)}
+.btn.ghost-light{background:var(--surface);color:var(--ink);border-color:var(--line-light-strong)}
+.btn.ghost-light:hover{background:var(--surface-soft);border-color:var(--ink)}
+.btn.ink{background:var(--obsidian);color:var(--ink-light)}
+.btn.ink:hover{background:var(--obsidian-3)}
+:is(a,button,input,select,summary):focus-visible{outline:2px solid var(--emerald);outline-offset:3px}
 
-    .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:52px}
-    .step{background:var(--white);border:1px solid var(--line);border-radius:var(--radius);padding:30px;box-shadow:0 18px 50px rgba(5,25,16,.06);transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s ease}
-    .step:hover{transform:translateY(-8px);box-shadow:0 40px 80px rgba(5,25,16,.14)}
-    .step .n{font-family:var(--display);font-weight:600;font-size:44px;color:var(--mint-dark);line-height:1}
-    .step h3{font-size:21px;margin:18px 0 8px;letter-spacing:-.01em}
-    .step p{color:var(--muted);line-height:1.55;font-size:15px;margin:0}
-    .step .ic{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;font-size:24px;margin-bottom:8px}
+/* Hero */
+.hero-grid{display:grid;grid-template-columns:1.08fr .92fr;gap:48px;align-items:center;padding:52px 0 8px}
+.hero h1{font-family:var(--display);font-weight:700;font-size:clamp(40px,5.3vw,66px);line-height:1.02;letter-spacing:-.03em;margin:0 0 22px;color:var(--ink-light);text-wrap:balance}
+.hero h1 span{color:var(--emerald-soft)}
+.hero .lede{font-size:clamp(17px,1.7vw,20px);line-height:1.55;color:var(--ink-light-muted);max-width:34em;margin:0 0 30px}
+.hero-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.hero-link{appearance:none;background:none;border:0;color:var(--ink-light);font-weight:600;font-size:15px;padding:12px 10px;cursor:pointer;text-decoration:underline;text-underline-offset:5px;text-decoration-color:rgba(255,255,255,.35)}
+.hero-link:hover{color:var(--emerald-soft);text-decoration-color:var(--emerald-soft)}
+.hero-note{margin:20px 0 0;font-size:14px;color:#8ea69a;max-width:38em}
 
-    .split{display:grid;grid-template-columns:1fr 1fr;gap:48px;align-items:center}
-    .imgframe{border-radius:var(--radius);overflow:hidden;border:1px solid var(--line);box-shadow:var(--shadow)}
-    .feature-list{list-style:none;padding:0;margin:26px 0 0}
-    .feature-list li{display:flex;gap:13px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.5}
-    .feature-list li:first-child{border-top:0}
-    .feature-list .tick{flex:0 0 auto;width:24px;height:24px;border-radius:50%;background:rgba(36,228,125,.16);color:var(--mint-dark);display:grid;place-items:center;font-weight:900;font-size:13px;margin-top:1px}
-    .feature-list b{display:block;margin-bottom:2px}
-    .feature-list span{color:var(--muted)}
+.hero-stage{display:flex;flex-direction:column;align-items:center}
+.hero-art-box{position:relative;width:min(100%,440px);aspect-ratio:1/1;display:grid;place-items:center}
+.hero-art-box img{width:100%;height:100%;object-fit:contain;-webkit-mask-image:radial-gradient(circle closest-side,#000 72%,transparent 100%);mask-image:radial-gradient(circle closest-side,#000 72%,transparent 100%)}
+.hero-telemetry{width:100%;max-width:440px;margin-top:10px;padding:16px 20px;border:1px solid var(--line-dark);border-radius:var(--r-md);background:rgba(255,255,255,.03);display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.ht-item{display:flex;flex-direction:column;gap:3px}
+.ht-item b{font-family:var(--mono);font-weight:600;font-size:16px;color:var(--ink-light);font-variant-numeric:tabular-nums}
+.ht-item span{font-size:12px;color:var(--ink-light-muted)}
 
-    .raise{background:var(--ink);color:var(--paper)}
-    .raise .sub{color:var(--muted-d)}
-    .raise .kicker{color:var(--gold)}
-    .raise .imgframe{border-color:var(--line-2)}
+/* Main Paper Surface Sections */
+.sec{padding:84px 20px}
+.sec-tight{padding:64px 20px}
+.sec-head{max-width:680px;margin:0 0 36px}
+.sec-head h2{font-family:var(--display);font-weight:700;font-size:clamp(30px,4vw,46px);line-height:1.06;letter-spacing:-.025em;margin:0 0 12px;color:var(--ink)}
+.sec-head p{margin:0;color:var(--ink-muted);font-size:17px;line-height:1.58}
 
-    .secure{background:var(--paper-2);padding:70px 0}
-    .secure-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:16px}
-    .secure-card{background:var(--white);border:1px solid var(--line);border-radius:20px;padding:26px}
-    .secure-card .ic{font-size:26px}
-    .secure-card h3{font-size:17px;margin:14px 0 6px}
-    .secure-card p{color:var(--muted);font-size:14px;line-height:1.5;margin:0}
+/* Interactive Studio */
+.studio-card{display:grid;grid-template-columns:1.05fr .95fr;gap:40px;align-items:start}
+.seg{display:inline-flex;flex-wrap:wrap;gap:4px;padding:4px;background:var(--surface-soft);border:1px solid var(--line-light);border-radius:999px;margin-bottom:24px}
+.seg-btn{appearance:none;border:0;background:transparent;color:var(--ink-muted);font-weight:600;font-size:14px;padding:10px 18px;min-height:40px;border-radius:999px;cursor:pointer;transition:background-color .16s,color .16s}
+.seg-btn:hover{color:var(--ink)}
+.seg-btn[aria-selected=true]{background:var(--obsidian);color:var(--ink-light)}
 
-    .closing{background:var(--mint);color:var(--ink);text-align:center;padding:100px 0}
-    .closing h2{font-family:var(--display);font-weight:600;font-size:clamp(34px,5vw,60px);letter-spacing:-.02em;margin:0 0 10px}
-    .closing p{font-size:18px;margin:0 0 30px;color:rgba(7,19,15,.7)}
+.ctrl-panel[hidden]{display:none}
+.field-lbl{display:block;font-size:13px;font-weight:700;color:var(--ink);margin:0 0 8px}
+.inp-row{display:flex;gap:8px;align-items:center;margin-bottom:12px}
+.inp{width:100%;min-height:48px;padding:12px 16px;border-radius:12px;border:1px solid var(--line-light-strong);background:var(--surface);color:var(--ink);font-size:16px;font-family:var(--body);transition:border-color .15s}
+.inp:hover{border-color:var(--ink)}
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}
+.chip{appearance:none;background:var(--surface-soft);color:var(--ink);border:1px solid var(--line-light);border-radius:999px;padding:7px 14px;min-height:36px;font-size:13.5px;font-weight:600;cursor:pointer;transition:background-color .14s,border-color .14s,color .14s}
+.chip:hover{border-color:var(--ink)}
+.chip[aria-pressed=true]{background:var(--obsidian);color:var(--ink-light);border-color:var(--obsidian)}
 
-    footer{background:var(--ink);color:var(--muted-d);padding:56px 0 40px}
-    .foot-top{display:flex;justify-content:space-between;gap:30px;flex-wrap:wrap;align-items:flex-start}
-    .foot-top .logo{margin-bottom:12px}
-    .foot-links{display:flex;gap:44px;flex-wrap:wrap}
-    .foot-col b{color:var(--paper);display:block;font-size:13px;margin-bottom:12px;letter-spacing:.04em}
-    .foot-col a{display:block;font-size:14px;margin:9px 0;color:var(--muted-d)}
-    .foot-col a:hover{color:var(--mint-2)}
-    .fineprint{margin-top:40px;padding-top:22px;border-top:1px solid var(--line-2);font-size:12px;line-height:1.6;color:#a9b9b1;max-width:60em}
+.math-box{background:var(--surface);border:1px solid var(--line-light);border-radius:var(--r-md);padding:16px 18px;margin:16px 0 18px;display:grid;gap:10px}
+.math-row{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:14px;color:var(--ink-muted)}
+.math-row strong{color:var(--ink);font-family:var(--mono);font-size:14px;font-variant-numeric:tabular-nums}
+.math-row.total{padding-top:10px;border-top:1px solid var(--line-light);color:var(--ink);font-weight:700}
+.math-row.total strong{color:var(--emerald-ink);font-size:15px}
+.sim-err{min-height:22px;font-size:13.5px;font-weight:600;color:var(--warn);margin:6px 0 10px}
 
-    .reveal{opacity:0;transform:translateY(26px);transition:opacity .7s ease,transform .7s cubic-bezier(.2,.8,.2,1)}
-    .reveal.in{opacity:1;transform:none}
+.device-stage{background:var(--obsidian-2);color:var(--ink-light);border-radius:20px;padding:24px;display:flex;flex-direction:column;justify-content:space-between;min-height:430px;box-shadow:var(--elev-dark);border:1px solid rgba(255,255,255,.08)}
+.dev-top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:14px;border-bottom:1px solid var(--line-dark);font-size:13px;color:var(--ink-light-muted)}
+.dev-badge{font-family:var(--mono);font-size:12px;padding:4px 10px;border-radius:999px;background:rgba(36,228,125,.14);color:var(--emerald-soft)}
+.dev-body{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px 10px;gap:10px}
+.dev-av{width:68px;height:68px;border-radius:50%;background:var(--obsidian-3);border:2px solid rgba(94,240,162,.45);display:grid;place-items:center;font-family:var(--display);font-weight:700;font-size:26px;color:var(--emerald-soft);object-fit:cover}
+.dev-name{font-weight:700;font-size:17px;color:var(--ink-light)}
+.dev-handle{font-family:var(--mono);font-size:13.5px;color:var(--ink-light-muted)}
+.dev-amt{font-family:var(--display);font-weight:700;font-size:46px;line-height:1.04;letter-spacing:-.03em;color:var(--ink-light);margin:4px 0;font-variant-numeric:tabular-nums}
+.dev-sub{font-size:14px;color:var(--ink-light-muted);max-width:26em;margin:0}
+.dev-ok{width:58px;height:58px;border-radius:50%;background:var(--emerald);color:var(--obsidian);display:grid;place-items:center;margin-bottom:4px}
+.dev-ok svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.dev-foot{padding-top:14px;border-top:1px solid var(--line-dark);font-size:12.5px;color:#8fa69c;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
 
-    @media(max-width:860px){
-      .hero{padding:88px 0 40px;min-height:auto}
-      .hero-grid{grid-template-columns:1fr;gap:24px;text-align:center}
-      h1.title{font-size:clamp(38px,9vw,54px)}
-      .lead{font-size:15px;margin:14px auto 22px;max-width:32em}
-      .cta-row,.assur{justify-content:center}
-      .assur{margin-top:18px;gap:16px;font-size:12px}
-      .split,.steps,.secure-grid{grid-template-columns:1fr}
-      section.block{padding:62px 0}
-      .band .wrap{justify-content:flex-start}
-      .frame{width:244px;height:min(486px,56svh);min-height:440px}
-      .bal .amt{font-size:33px}
-    }
-    @media(max-width:400px){
-      h1.title{font-size:40px}
-      .frame{width:230px;height:min(452px,52svh);min-height:420px}
-      .bal .amt{font-size:27px}
-    }
-    @media(prefers-reduced-motion:reduce){
-      .aurora,.phone,.chip-float{animation:none}
-      .reveal{opacity:1;transform:none;transition:none}
-      .phone{transition:none}
-    }
-  /* status chips, demo, roadmap */
-    .st{display:inline-flex;align-items:center;font-style:normal;font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;border-radius:99px;padding:3px 9px;margin-left:8px;vertical-align:middle}
-    .chain .st{margin:0 2px 0 0}
-    .st-now{background:rgba(36,228,125,.2);color:var(--mint-dark)}
-    .st-next{background:rgba(255,229,155,.55);color:#7a5b00}
-    .st-later{background:rgba(222,213,255,.6);color:#4b3a99}
-    .band .st-now{color:var(--mint-2);background:rgba(36,228,125,.16)}
-    .band .st-next{color:var(--gold);background:rgba(255,229,155,.14)}
-    .band .st-later{color:var(--lilac);background:rgba(222,213,255,.14)}
-    .tick.st-dot-next{background:rgba(255,229,155,.55);color:#7a5b00}
-    .tick.st-dot-later{background:rgba(222,213,255,.6);color:#4b3a99}
-    .dark-img img{width:100%;height:auto;background:var(--ink)}
-    .demo{background:var(--paper-2)}
-    .demo-form{display:grid;gap:14px;margin-top:26px;max-width:26em}
-    .demo-form label{display:grid;gap:6px;font-size:13px;font-weight:700;color:var(--muted)}
-    .demo-form input{font:inherit;font-size:17px;font-weight:600;color:var(--ink);background:var(--white);border:1.5px solid var(--line);border-radius:14px;padding:14px 16px;min-height:48px}
-    .demo-form input:focus{outline:3px solid rgba(36,228,125,.4);border-color:var(--mint-dark)}
-    .hint{min-height:1.4em;margin:10px 0 0;font-size:13px;color:#9a3412}
-    .claimcard{background:var(--ink);color:var(--paper);border-radius:var(--radius);padding:26px;box-shadow:var(--shadow);position:relative;overflow:hidden}
-    .claimcard:after{content:"";position:absolute;width:260px;height:260px;border-radius:50%;right:-110px;top:-120px;background:radial-gradient(circle,var(--mint),transparent 66%);opacity:.3;pointer-events:none}
-    .cc-top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;position:relative;z-index:1}
-    .cc-tag{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--gold)}
-    .cc-chain{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--muted-d)}
-    .cc-to{margin-top:22px;color:var(--muted-d);font-size:15px;position:relative;z-index:1;overflow-wrap:anywhere}
-    .cc-to b{color:var(--paper)}
-    .cc-amt{font-size:52px;font-weight:800;letter-spacing:-.04em;margin:4px 0 14px;font-variant-numeric:tabular-nums;position:relative;z-index:1;overflow-wrap:anywhere}
-    .cc-rows{margin:0;position:relative;z-index:1}
-    .cc-rows div{display:flex;justify-content:space-between;gap:16px;padding:11px 0;border-top:1px solid var(--line-2);font-size:14px}
-    .cc-rows dt{color:var(--muted-d)}
-    .cc-rows dd{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin:0;font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
-    .cc-btn{margin-top:18px;background:var(--mint);color:var(--ink);font-weight:800;text-align:center;border-radius:99px;padding:14px;font-size:14px;position:relative;z-index:1}
-    .road{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:48px}
-    .lane{background:var(--white);border:1px solid var(--line);border-radius:var(--radius);padding:26px}
-    .lane-h{display:flex;align-items:center;gap:12px;margin-bottom:12px}
-    .lane-h .st{margin:0}
-    .lane h3{margin:0;font-size:19px;letter-spacing:-.01em}
-    .lane ul{list-style:none;margin:0;padding:0}
-    .lane li{display:flex;gap:10px;align-items:flex-start;padding:11px 0;border-top:1px solid var(--line);font-size:14.5px;line-height:1.5;color:var(--muted)}
-    .lane li:first-child{border-top:0}
-    .raise .feature-list li{border-color:var(--line-2)}
-    .raise .feature-list span{color:var(--muted-d)}
-    .raise .feature-list b{color:var(--paper)}
-    .raise .tick{background:rgba(36,228,125,.2);color:var(--mint-2)}
-    .raise .imgframe{box-shadow:0 30px 80px rgba(0,0,0,.4)}
-    .faq{margin-top:40px;max-width:46em}
-    .faq details{border-top:1px solid var(--line);padding:4px 0}
-    .faq details:last-child{border-bottom:1px solid var(--line)}
-    .faq summary{cursor:pointer;list-style:none;font-weight:700;font-size:17px;padding:18px 34px 18px 0;position:relative;min-height:48px}
-    .faq summary::-webkit-details-marker{display:none}
-    .faq summary:after{content:"+";position:absolute;right:4px;top:14px;font-size:24px;font-weight:500;color:var(--mint-dark);transition:transform .2s}
-    .faq details[open] summary:after{transform:rotate(45deg)}
-    .faq summary:focus-visible{outline:3px solid rgba(36,228,125,.5);outline-offset:2px;border-radius:8px}
-    .faq p{margin:0 0 18px;color:var(--muted);line-height:1.6;font-size:15px;max-width:38em}
-    /* people + engine motion */
-    .people{background:var(--paper)}
-    .pfig{position:relative;border-radius:var(--radius);overflow:hidden;background:#f7f3e6;box-shadow:var(--shadow);max-width:420px;justify-self:center;width:100%}
-    .pfig img{width:100%;height:auto;display:block;animation:sway 9s ease-in-out infinite;will-change:transform}
-    @keyframes sway{0%,100%{transform:translateY(0) scale(1.02)}50%{transform:translateY(-10px) scale(1.045)}}
-    .orb{position:absolute;border-radius:50%;animation:odrift 10s ease-in-out infinite;transition:transform .3s ease-out}
-    .o1{width:46px;height:46px;right:10%;top:24%;background:radial-gradient(circle at 30% 30%,#fff,#9be8c0 60%,#4fcf93)}
-    .o2{width:30px;height:30px;right:28%;top:58%;background:radial-gradient(circle at 30% 30%,#fff,#d9ccff 60%,#a58df0);animation-delay:-3s}
-    .o3{width:24px;height:24px;right:8%;top:72%;background:radial-gradient(circle at 30% 30%,#fff,#ffe59b 60%,#f1c24b);animation-delay:-6s}
-    .o4{width:20px;height:20px;left:10%;top:18%;background:radial-gradient(circle at 30% 30%,#fff,#cde9ff 60%,#78b9ee);animation-delay:-8s}
-    @keyframes odrift{0%,100%{translate:0 0}33%{translate:-12px -16px}66%{translate:8px -6px}}
-    .engine{background:var(--ink);padding:0}
-    .enginestage{position:relative;overflow:hidden;min-height:min(78vh,620px);display:flex;align-items:flex-end}
-    .enginestage>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;animation:kb 28s ease-in-out infinite alternate;transform-origin:50% 55%}
-    @keyframes kb{from{transform:scale(1)}to{transform:scale(1.09) translate(-1.2%,-1%)}}
-    .enginestage:before{content:"";position:absolute;inset:0;z-index:2;background:linear-gradient(to top,rgba(7,19,15,.92),rgba(7,19,15,.35) 55%,transparent)}
-    .pulse{position:absolute;left:50%;top:52%;width:22%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,rgba(36,228,125,.6),transparent 65%);mix-blend-mode:screen;animation:epulse 4.2s ease-in-out infinite;z-index:1}
-    @keyframes epulse{0%,100%{opacity:.25;transform:translate(-50%,-50%) scale(.8)}50%{opacity:.95;transform:translate(-50%,-50%) scale(1.2)}}
-    .sheen{position:absolute;inset:0;z-index:1;background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.12) 50%,transparent 65%);background-size:250% 100%;mix-blend-mode:screen;animation:esheen 8s ease-in-out infinite}
-    @keyframes esheen{0%{background-position:150% 0}60%,100%{background-position:-60% 0}}
-    .fxp{position:absolute;inset:0;z-index:1;pointer-events:none}
-    .pt{position:absolute;bottom:-10px;left:var(--x);width:var(--s);height:var(--s);border-radius:50%;background:var(--c);opacity:0;box-shadow:0 0 10px var(--c);animation:ptrise var(--d) linear var(--l) infinite}
-    @keyframes ptrise{0%{opacity:0;transform:translateY(0)}12%{opacity:.9}85%{opacity:.6}100%{opacity:0;transform:translateY(-420px) translateX(16px)}}
-    .engine-copy{position:relative;z-index:3;padding:0 24px 56px;max-width:1180px;margin:0 auto;width:100%}
-    .engine-copy .head{max-width:15em}
-    @media(max-width:860px){.pfig{max-width:320px}.enginestage{min-height:520px}.enginestage>img{object-position:50% 40%}}
-    @media(prefers-reduced-motion:reduce){.pfig img,.orb,.enginestage>img,.pulse,.sheen,.pt{animation:none!important}}
-    @media(max-width:860px){.road{grid-template-columns:1fr}.cc-amt{font-size:42px}.band .chains{gap:8px}}
-  .lane li .clogo{margin-top:2px;flex:none}.feature-list b .clogo{display:inline-block;vertical-align:-2px;margin-right:2px}
-  .clogo{width:19px;height:19px;flex:0 0 auto;display:block}.clogo.sm{width:13px;height:13px}
-.mobile-bar{display:none}
-@media(max-width:860px){
-  .nav{position:fixed;background:rgba(7,19,15,.82);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-bottom:1px solid var(--line-2);box-shadow:0 12px 34px rgba(0,0,0,.3)}
-  .nav .wrap{height:60px}
-  body{padding-bottom:82px}
-  .mobile-bar{display:flex;position:fixed;left:12px;right:12px;bottom:12px;z-index:56;align-items:center;justify-content:space-between;gap:12px;background:rgba(7,19,15,.92);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);border:1px solid var(--line-2);border-radius:22px;padding:9px 9px 9px 18px;box-shadow:0 22px 55px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.09)}
-  .mobile-bar .mb-brand{display:flex;align-items:center;gap:9px;color:var(--paper);font-weight:800;font-size:12px;letter-spacing:.14em}
-  .mobile-bar .mb-brand svg{width:24px;height:24px;border-radius:7px}
-  .mobile-bar .btn{padding:10px 20px}
-  .mobile-bar{padding:6px 6px 6px 14px;border-radius:18px;transform:translateY(140%);opacity:0;pointer-events:none;transition:transform .25s ease,opacity .25s ease}
-  body.past-hero .mobile-bar{transform:none;opacity:1;pointer-events:auto}
+.ledger-preview{width:100%;text-align:left;background:var(--obsidian);border:1px solid var(--line-dark);border-radius:14px;padding:16px}
+.lp-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line-dark);font-size:14px}
+.lp-row:first-child{border-top:0;padding-top:0}
+.lp-row:last-child{padding-bottom:0}
+.lp-k{color:var(--ink-light-muted)}
+.lp-v{font-family:var(--mono);font-size:13px;color:var(--ink-light)}
+.lp-v.masked{color:var(--emerald-soft)}
+
+/* How it works: editorial alternating showcase */
+.beats{display:grid;gap:56px}
+.beat{display:grid;grid-template-columns:1fr 1.08fr;gap:48px;align-items:center}
+.beat.rev .beat-art{order:-1}
+.beat-num{font-family:var(--mono);font-size:13px;font-weight:600;color:var(--emerald-ink);margin:0 0 10px}
+.beat h3{font-family:var(--display);font-weight:700;font-size:clamp(24px,2.8vw,34px);line-height:1.12;letter-spacing:-.02em;margin:0 0 14px;color:var(--ink)}
+.beat p{margin:0 0 16px;color:var(--ink-muted);font-size:16.5px;line-height:1.62}
+.beat-points{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.beat-points li{display:flex;align-items:flex-start;gap:10px;font-size:15px;color:var(--ink)}
+.beat-points svg{width:18px;height:18px;flex:none;margin-top:4px;color:var(--emerald-ink)}
+.beat-art{background:var(--surface-soft);border:1px solid var(--line-light);border-radius:var(--r-lg);overflow:hidden;box-shadow:var(--elev-1)}
+.beat-art img{width:100%;aspect-ratio:4/3;object-fit:cover}
+
+/* Proof, Custody & Roadmap architectural surface */
+.white-band{background:var(--surface);border-top:1px solid var(--line-light);border-bottom:1px solid var(--line-light)}
+.metrics-strip{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line-light);border-radius:var(--r-md);background:var(--canvas);overflow:hidden;margin-bottom:22px}
+.metric{padding:24px;border-right:1px solid var(--line-light)}
+.metric:last-child{border-right:0}
+.metric b{display:block;font-family:var(--display);font-weight:700;font-size:clamp(30px,3.6vw,44px);line-height:1;letter-spacing:-.03em;color:var(--ink);font-variant-numeric:tabular-nums}
+.metric span{display:block;margin-top:8px;font-size:14px;color:var(--ink-muted)}
+
+.proof-links{display:flex;flex-wrap:wrap;gap:18px 28px;margin-bottom:48px}
+.proof-links a{font-size:14.5px;font-weight:600;color:var(--ink);text-decoration:underline;text-underline-offset:5px;text-decoration-color:var(--line-light-strong);padding:6px 0}
+.proof-links a:hover{color:var(--emerald-ink);text-decoration-color:var(--emerald-ink)}
+
+.custody-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;padding-top:36px;border-top:1px solid var(--line-light)}
+.custody-item h3{font-family:var(--display);font-weight:700;font-size:20px;margin:0 0 8px;color:var(--ink)}
+.custody-item p{margin:0;color:var(--ink-muted);font-size:15.5px;line-height:1.58}
+
+/* Roadmap table tabs */
+.rm-wrap{padding-top:44px;margin-top:44px;border-top:1px solid var(--line-light)}
+.rm-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:16px 28px;margin-bottom:24px}
+.rm-head h3{font-family:var(--display);font-weight:700;font-size:clamp(24px,3vw,32px);margin:0;color:var(--ink)}
+.rm-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,1fr);gap:0 40px}
+.rm-list li{display:grid;grid-template-columns:1fr auto;gap:4px 16px;padding:16px 0;border-bottom:1px solid var(--line-light);align-items:start}
+.rm-list b{font-size:16px;font-weight:700;color:var(--ink)}
+.rm-list span{grid-column:1;font-size:14.5px;color:var(--ink-muted);line-height:1.52}
+.rm-state{grid-column:2;grid-row:1/3;align-self:center;font-family:var(--mono);font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:var(--surface-soft);color:var(--ink-muted)}
+.rm-state.live{background:var(--emerald-tint);color:var(--emerald-ink)}
+
+/* FAQ */
+.faq-wrap{max-width:820px;margin-inline:auto}
+.faq-list{border-top:1px solid var(--line-light);padding-top:6px}
+.faq-list details{border-bottom:1px solid var(--line-light)}
+.faq-list summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:20px;padding:22px 4px;font-weight:700;font-size:17.5px;color:var(--ink);transition:color .14s}
+.faq-list summary::-webkit-details-marker{display:none}
+.faq-list summary::after{content:"+";font-family:var(--mono);font-weight:500;font-size:22px;line-height:1;color:var(--ink-muted);flex:none}
+.faq-list details[open] summary::after{content:"-"}
+.faq-list summary:hover{color:var(--emerald-ink)}
+.faq-list details p{margin:0 0 22px;padding:0 36px 0 4px;color:var(--ink-muted);line-height:1.62;font-size:15.5px}
+
+/* Final CTA */
+.end-cta{padding:64px 20px 84px;text-align:center}
+.end-cta-box{background:var(--surface);border:1px solid var(--line-light);border-radius:var(--r-lg);padding:48px 28px;box-shadow:var(--elev-1)}
+.end-cta h2{font-family:var(--display);font-weight:700;font-size:clamp(28px,4vw,44px);line-height:1.08;letter-spacing:-.025em;margin:0 0 12px;color:var(--ink)}
+.end-cta p{margin:0 0 26px;color:var(--ink-muted);font-size:17px}
+.end-actions{display:flex;justify-content:center;flex-wrap:wrap;gap:12px}
+
+/* Footer */
+.foot-band{background:var(--obsidian);color:var(--ink-light);padding:56px 20px 64px}
+.foot-grid{display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:36px 48px}
+.foot-brand{display:flex;flex-direction:column;gap:12px}
+.foot-brand p{margin:0;color:var(--ink-light-muted);font-size:14.5px;line-height:1.58;max-width:34em}
+.foot-col h3{font-family:var(--mono);font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#8fa69c;margin:0 0 14px}
+.foot-col ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.foot-col a{text-decoration:none;font-size:14.5px;color:var(--ink-light-muted);padding:2px 0;display:inline-block}
+.foot-col a:hover{color:var(--ink-light);text-decoration:underline;text-underline-offset:4px}
+
+/* Film modal */
+dialog{border:1px solid var(--line-dark);border-radius:20px;background:#050b08;color:var(--ink-light);padding:0;width:min(960px,calc(100% - 24px));max-height:calc(100svh - 24px);overflow:hidden;box-shadow:var(--elev-dark)}
+dialog::backdrop{background:rgba(4,10,7,.78);backdrop-filter:blur(6px)}
+#filmdlg video{display:block;width:100%;height:auto;aspect-ratio:16/9;background:#000}
+.dlg-close{position:absolute;top:14px;right:14px;z-index:2;width:42px;height:42px;border-radius:50%;border:1px solid rgba(255,255,255,.22);background:rgba(7,17,13,.78);color:var(--ink-light);font-size:22px;line-height:1;cursor:pointer;display:grid;place-items:center}
+.dlg-close:hover{background:var(--obsidian-3)}
+
+/* Harmonize runtime cookie banner */
+body #cookie-notice{bottom:16px!important;background:var(--obsidian-2)!important;border-color:var(--line-dark)!important;color:var(--ink-light)!important;font-family:var(--body)!important}
+
+/* Responsive */
+@media(max-width:980px){
+  .hero-grid{grid-template-columns:1fr;gap:36px;padding-top:36px}
+  .hero-art-box{width:min(100%,340px)}
+  .studio-card{grid-template-columns:1fr;gap:28px}
+  .beat{grid-template-columns:1fr;gap:24px}
+  .beat.rev .beat-art{order:0}
+  .metrics-strip{grid-template-columns:1fr 1fr}
+  .metric{border-bottom:1px solid var(--line-light)}
+  .metric:nth-child(2n){border-right:0}
+  .metric:nth-last-child(-n+2){border-bottom:0}
+  .custody-grid{grid-template-columns:1fr;gap:22px}
+  .rm-list{grid-template-columns:1fr}
+  .foot-grid{grid-template-columns:1fr 1fr}
+}
+@media(max-width:720px){
+  .top-band{padding:0 14px 44px}
+  .nav-links,.net-tag{display:none}
+  .sec{padding:56px 14px}
+  .sec-tight{padding:48px 14px}
+  .end-cta{padding:48px 14px 64px}
+  .foot-band{padding:48px 14px 56px}
+  .hero-telemetry{grid-template-columns:1fr 1fr 1fr;padding:12px 14px;gap:10px}
+  .ht-item b{font-size:14.5px}
+  .device-stage{min-height:360px;padding:18px}
+  .dev-amt{font-size:38px}
+  .seg{width:100%}
+  .seg-btn{flex:1 1 auto;text-align:center;padding:9px 12px;font-size:13.5px}
+  .foot-grid{grid-template-columns:1fr;gap:28px}
+}
+@media(max-width:440px){
+  .metrics-strip{grid-template-columns:1fr}
+  .metric{border-right:0!important;border-bottom:1px solid var(--line-light)!important}
+  .metric:last-child{border-bottom:0!important}
+  .hero-telemetry{grid-template-columns:1fr;gap:8px}
+}
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *{transition:none!important}
 }
 </style>
-<link rel="stylesheet" href="/depth.css?v=a94284768e">
 </head>
 <body>
-<a class="skip" href="#how">Skip to content</a>
-  
 
-
-  <header class="hero">
-    <div class="aurora a1"></div><div class="aurora a2"></div>
-    <nav class="nav">
-      <div class="wrap">
-        <a class="logo" href="/">
-          <svg viewBox="0 0 128 128" aria-hidden="true"><rect width="128" height="128" rx="36" fill="#0c1c16"/><path d="M35 27h28c24 0 40 14 40 37s-16 37-40 37H35V27Zm27 55c13 0 20-6 20-18s-7-18-20-18h-6v36h6Z" fill="#24e47d"/><path d="M42 35v58" stroke="#f3f1e9" stroke-width="3" stroke-linecap="round" opacity=".82"/><circle cx="42" cy="35" r="4" fill="#ffe59b"/><circle cx="42" cy="93" r="4" fill="#ded5ff"/></svg>
-          DOVI
-        </a>
-        <div class="nav-links">
-          <a href="#how">How it works</a>
-          <a href="#demo">Try it</a>
-          <a href="#engine">Platform</a>
-          <a href="#roadmap">Roadmap</a>
-          <a href="#faq">FAQ</a>
-        </div>
-        <a class="btn btn-mint" href="/app">Open DOVI</a>
+<div class="top-band">
+  <div class="wrap">
+    <header class="nav">
+      <a class="brand" href="/" aria-label="DOVI home">
+        <svg viewBox="0 0 128 128" aria-hidden="true">
+          <rect width="128" height="128" rx="32" fill="#0d1c16" stroke="rgba(255,255,255,.16)" stroke-width="2"/>
+          <path d="M36 28h27c24 0 40 14 40 36s-16 36-40 36H36V28Zm26 53c13 0 20-6 20-17s-7-17-20-17h-6v34h6Z" fill="#24e47d"/>
+          <path d="M43 35v58" stroke="#f7f9f8" stroke-width="3" stroke-linecap="round" opacity=".88"/>
+        </svg>
+        DOVI
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#simulator">Try it</a>
+        <a href="#how">How it works</a>
+        <a href="#proof">Escrow proof</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+      <div class="nav-right">
+        <span class="net-tag"><span class="net-dot" aria-hidden="true"></span>Base Sepolia</span>
+        <a class="btn sm" href="/app">Open DOVI</a>
       </div>
-    </nav>
+    </header>
 
-    <div class="wrap hero-grid">
-      <div>
-        <h1 class="title">Send dollars to <span class="g">anyone</span>.<br>They claim with <span class="g">one login</span>.</h1>
-        <p class="lead">Your X handle is your payment address. Send dollars to a handle or an email on Base, and they claim with one login. No seed phrase, no wallet extension, you approve every move, and unclaimed money comes back to you.</p>
-        <div class="cta-row">
-          <a class="btn btn-mint" href="/app">Open DOVI</a>
-          <a class="btn btn-ghost" href="#demo">Try the demo</a>
+    <section class="hero">
+      <div class="hero-grid">
+        <div>
+          <h1>Send USDC to <span>any X handle or email.</span></h1>
+          <p class="lede">Recipients claim with one login and zero wallet setup, then withdraw to any Base address or cash out in naira to 253 Nigerian banks.</p>
+          <div class="hero-actions">
+            <a class="btn" href="/app">Open DOVI</a>
+            <a class="btn ghost-dark" href="#simulator">Try interactive demo</a>
+            <button class="hero-link" id="film" type="button">Watch 2m film</button>
+          </div>
+          <p class="hero-note">Live on Base Sepolia testnet using test USDC. Naira bank payouts run in test mode while mainnet readiness completes.</p>
         </div>
-        <div class="assur">
-          <span><b>No</b> seed phrase</span>
-          <span><b>Live</b> on Base</span>
-          <span><b>You</b> approve every move</span>
+        <div class="hero-stage">
+          <div class="hero-art-box">
+            <img src="/brand/art-hero.webp" alt="DOVI brushed titanium ring framing a frosted emerald letter D vault centerpiece" width="1024" height="1024" decoding="async" fetchpriority="high">
+          </div>
+          <div class="hero-telemetry" aria-label="Live Base Sepolia contract metrics">
+            <div class="ht-item"><b id="ht-sent">50</b><span>payments sent</span></div>
+            <div class="ht-item"><b id="ht-vol">$133</b><span>test USDC volume</span></div>
+            <div class="ht-item"><b id="ht-blk">#64,052,285</b><span>indexed block</span></div>
+          </div>
         </div>
       </div>
+    </section>
+  </div>
+</div>
 
-      <div class="stage">
-        <div class="phone" id="phone">
-          <div class="chip-float cf1"><span class="dot" style="background:#0052ff"></span>USDC sent</div>
-          <div class="chip-float cf2"><span class="dot" style="background:#24e47d"></span>Confirmed</div>
-          <div class="frame">
-            <div class="screen">
-              <div class="s-top">
-                <span class="s-brand"><svg viewBox="0 0 128 128" aria-hidden="true"><rect width="128" height="128" rx="36" fill="#07130f"/><path d="M35 27h28c24 0 40 14 40 37s-16 37-40 37H35V27Zm27 55c13 0 20-6 20-18s-7-18-20-18h-6v36h6Z" fill="#24e47d"/></svg>DOVI</span>
-                <span class="s-ava"></span>
+<main>
+  <section class="sec" id="simulator" aria-labelledby="sim-h">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2 id="sim-h">Preview every payment before a dollar moves.</h2>
+        <p>Test a handle transfer, check Nigerian bank cashout math, or compare what onlookers see on Base.</p>
+      </div>
+
+      <div class="studio-card">
+        <div>
+          <div class="seg" role="tablist" aria-label="Interactive mode" data-sim-tabs>
+            <button class="seg-btn" role="tab" id="sm-send" aria-controls="sp-send" aria-selected="true" type="button">Send by @handle</button>
+            <button class="seg-btn" role="tab" id="sm-naira" aria-controls="sp-naira" aria-selected="false" tabindex="-1" type="button">Naira cashout</button>
+            <button class="seg-btn" role="tab" id="sm-priv" aria-controls="sp-priv" aria-selected="false" tabindex="-1" type="button">Privacy check</button>
+          </div>
+
+          <div class="ctrl-panel" role="tabpanel" id="sp-send" aria-labelledby="sm-send">
+            <form id="dmf" novalidate>
+              <label class="field-lbl" for="dmh">Recipient X handle</label>
+              <div class="inp-row">
+                <input class="inp" id="dmh" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@smartcoded" value="@smartcoded" maxlength="16">
               </div>
-              <div class="bal">
-                <div class="lbl">Total balance</div>
-                <div class="amt">$2,480<span>.00</span></div>
-                <div class="chg">Example screen, not real data</div>
+              <div class="presets" aria-label="Example handles">
+                <button type="button" class="chip" data-handle="@smartcoded" aria-pressed="true">@smartcoded</button>
+                <button type="button" class="chip" data-handle="@DoviFinance" aria-pressed="false">@DoviFinance</button>
+                <button type="button" class="chip" data-handle="@ada" aria-pressed="false">@ada</button>
               </div>
-              <div class="acts">
-                <button><span class="ai">&#8599;</span>Send</button>
-                <button><span class="ai">&#8600;</span>Request</button>
-                <button><span class="ai">&#9638;</span>Receive</button>
+
+              <label class="field-lbl" for="dma">USDC amount</label>
+              <div class="presets" id="dmc" role="group" aria-label="Preset amounts">
+                <button type="button" class="chip" data-v="5" aria-pressed="false">$5</button>
+                <button type="button" class="chip" data-v="25" aria-pressed="true">$25</button>
+                <button type="button" class="chip" data-v="100" aria-pressed="false">$100</button>
               </div>
-              <div class="s-chains">
-                <span><svg class="clogo sm"><use href="/brand/logos.svg#lg-base"/></svg>Base</span>
-                <span style="color:var(--muted)">More chains soon</span>
+              <div class="inp-row">
+                <input class="inp" id="dma" type="number" min="1" max="500" step="1" value="25" aria-label="Custom USDC amount">
               </div>
-              <div class="s-list">
-                <div class="row">
-                  <span class="r-ic ok">&#10003;</span>
-                  <span class="r-body"><b>Sent to Amara</b><small>Base</small></span>
-                  <span class="r-amt">-50.00</span>
-                </div>
-                <div class="row">
-                  <span class="r-ic inb">&#8600;</span>
-                  <span class="r-body"><b>Received</b><small>Base</small></span>
-                  <span class="r-amt pos">+120.00</span>
-                </div>
-                <div class="row">
-                  <span class="r-ic ok">&#10003;</span>
-                  <span class="r-body"><b>Sent to Kwame</b><small>Base</small></span>
-                  <span class="r-amt">-35.00</span>
-                </div>
+
+              <label class="field-lbl">Recipient account status</label>
+              <div class="presets" id="dm-rstatus" role="group" aria-label="Recipient status">
+                <button type="button" class="chip" data-existing="0" aria-pressed="true">New handle claim (1%, min $0.10)</button>
+                <button type="button" class="chip" data-existing="1" aria-pressed="false">Existing DOVI user ($0.00 fee)</button>
               </div>
+
+              <div class="math-box" aria-live="polite">
+                <div class="math-row"><span>Recipient receives</span><strong id="m-rec">$25.00 USDC</strong></div>
+                <div class="math-row"><span>DOVI escrow fee</span><strong id="m-fee">$0.25 (paid on claim)</strong></div>
+                <div class="math-row total"><span>Total authorized</span><strong id="m-tot">$25.25 USDC</strong></div>
+              </div>
+
+              <div class="sim-err" id="dme" role="alert"></div>
+              <button class="btn ink" type="submit" id="dmb">Lookup handle &amp; preview claim</button>
+            </form>
+          </div>
+
+          <div class="ctrl-panel" role="tabpanel" id="sp-naira" aria-labelledby="sm-naira" hidden>
+            <label class="field-lbl" for="ng-amt">USDC to cash out</label>
+            <div class="presets" id="ng-chips" role="group" aria-label="Naira simulation amount">
+              <button type="button" class="chip" data-ng="10" aria-pressed="false">$10</button>
+              <button type="button" class="chip" data-ng="50" aria-pressed="true">$50</button>
+              <button type="button" class="chip" data-ng="200" aria-pressed="false">$200</button>
             </div>
+            <div class="inp-row">
+              <input class="inp" id="ng-amt" type="number" min="5" max="1000" step="5" value="50" aria-label="USDC cashout amount">
+            </div>
+
+            <label class="field-lbl" for="ng-bank">Nigerian destination bank (253 supported)</label>
+            <div class="inp-row">
+              <select class="inp" id="ng-bank">
+                <option value="OPay">OPay (Paycom)</option>
+                <option value="GTBank">Guaranty Trust Bank (GTBank)</option>
+                <option value="Access Bank">Access Bank</option>
+                <option value="Kuda Microfinance Bank">Kuda Microfinance Bank</option>
+                <option value="Zenith Bank">Zenith Bank</option>
+              </select>
+            </div>
+
+            <div class="math-box">
+              <div class="math-row"><span>Test payout rail</span><strong>253 Nigerian banks</strong></div>
+              <div class="math-row"><span>Failed bank transfer</span><strong>Auto-reverts to USDC</strong></div>
+              <div class="math-row total"><span>Settlement mode</span><strong>Test mode on Base Sepolia</strong></div>
+            </div>
+            <p style="margin:0;font-size:14px;color:var(--ink-muted)">No real naira moves during beta. Real bank liquidity unlocks alongside mainnet rollout.</p>
+          </div>
+
+          <div class="ctrl-panel" role="tabpanel" id="sp-priv" aria-labelledby="sm-priv" hidden>
+            <label class="field-lbl">Select payment route</label>
+            <div class="presets" id="pr-chips" role="group" aria-label="Privacy route">
+              <button type="button" class="chip" data-pr="pub" aria-pressed="true">Public transfer (Live now)</button>
+              <button type="button" class="chip" data-pr="priv" aria-pressed="false">Confidential route (Launch)</button>
+            </div>
+            <div class="math-box" id="pr-copy">
+              <div class="math-row"><span>Recipient identity</span><strong>Visible on Base explorer</strong></div>
+              <div class="math-row"><span>Settlement speed</span><strong>Under 2 seconds</strong></div>
+              <div class="math-row total"><span>Status</span><strong>Active for all beta sends</strong></div>
+            </div>
+            <p style="margin:0;font-size:14px;color:var(--ink-muted)">Even in Confidential launch mode, amounts and timing remain visible on chain, and DOVI records the transfer operationally.</p>
+          </div>
+        </div>
+
+        <div class="device-stage" id="dmp" aria-live="polite">
+          <div class="dev-top">
+            <span>DOVI Claim Preview</span>
+            <span class="dev-badge" id="dev-badge">Live X lookup</span>
+          </div>
+          <div class="dev-body" id="dev-body">
+            <div class="dev-av" aria-hidden="true">S</div>
+            <div class="dev-name">@smartcoded</div>
+            <div class="dev-amt">$25.00</div>
+            <p class="dev-sub">Press "Lookup handle &amp; preview claim" to load real profile details and simulate a one-login claim.</p>
+          </div>
+          <div class="dev-foot">
+            <span>Demo only, zero test funds spent</span>
+            <span>7-day auto reclaim</span>
           </div>
         </div>
       </div>
     </div>
-  </header>
+  </section>
 
-  <div class="band">
+  <section class="sec" id="how" aria-labelledby="how-h">
     <div class="wrap">
-      <h4>What is live, and what is coming.</h4>
-      <div class="chains">
-        <span class="chain"><span class="st st-now">Now</span><svg class="clogo" aria-hidden="true"><use href="/brand/logos.svg#lg-base"/></svg>Claim links on Base</span>
-        <span class="chain"><span class="st st-now">Now</span>Money agent</span>
-        <span class="chain"><span class="st st-now">Now</span><svg class="clogo" style="color:#f3f1e9" aria-hidden="true"><use href="/brand/logos.svg#lg-xmark"/></svg>Reply on X</span>
-        <span class="chain"><span class="st st-now">Test</span><svg class="clogo" aria-hidden="true"><use href="/brand/logos.svg#lg-ngn"/></svg>Naira</span>
-        <span class="chain"><span class="st st-later">Later</span><svg class="clogo" aria-hidden="true"><use href="/brand/logos.svg#lg-telegram"/></svg>Telegram</span>
+      <div class="sec-head">
+        <h2 id="how-h">Three quiet steps from send to bank or wallet.</h2>
+        <p>Built on Base smart contract escrow with Coinbase embedded accounts so neither sender nor recipient handles seed phrases.</p>
+      </div>
+
+      <div class="beats">
+        <article class="beat">
+          <div>
+            <p class="beat-num">STEP 01</p>
+            <h3>Type an X handle or email, never a wallet address.</h3>
+            <p>Enter any X handle or email and pick a dollar amount. You review the exact total upfront before approving.</p>
+            <ul class="beat-points">
+              <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg><span>0% fee when paying an existing DOVI account.</span></li>
+              <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg><span>1% fee (minimum $0.10) on new handles, charged only when claimed.</span></li>
+              <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg><span>Supports batch payouts, payment links, QR codes, and scoped Pay from X limits.</span></li>
+            </ul>
+          </div>
+          <div class="beat-art">
+            <img src="/brand/art-send.webp" alt="Minimal 3D render of a dark graphite @ token bridged by emerald glass to a brushed titanium dollar coin" width="1200" height="896" loading="lazy" decoding="async">
+          </div>
+        </article>
+
+        <article class="beat rev">
+          <div>
+            <p class="beat-num">STEP 02</p>
+            <h3>One-login claim, with 7-day escrow reclaim protection.</h3>
+            <p>Funds wait inside the DOVI escrow contract on Base until the recipient verifies ownership with email, Google, or X.</p>
+            <ul class="beat-points">
+              <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg><span>Coinbase creates and secures their account with zero extension downloads.</span></li>
+              <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg><span>Take money back in full anytime before claim, or automatically after 7 days.</span></li>
+              <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg><span>Canceled and expired claims incur zero DOVI fee.</span></li>
+            </ul>
+          </div>
+          <div class="beat-art">
+            <img src="/brand/art-claim.webp" alt="Minimal 3D render of a titanium circular escrow vault ring beside an emerald sapphire keycap and calibrated timer arc" width="1200" height="896" loading="lazy" decoding="async">
+          </div>
+        </article>
+
+        <article class="beat">
+          <div>
+            <p class="beat-num">STEP 03</p>
+            <h3>Move to your Base wallet or cash out to Nigerian banks.</h3>
+            <p>Claimed USDC belongs to you immediately. Withdraw on chain to an external wallet or route to local bank rails.</p>
+            <ul class="beat-points">
+              <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg><span>Withdraw publicly to any self-custody Base wallet today.</span></li>
+              <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg><span>Cash out to 253 Nigerian banks including OPay in beta test mode.</span></li>
+              <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg><span>If a simulated bank payout fails, USDC stays safely credited to your DOVI balance.</span></li>
+            </ul>
+          </div>
+          <div class="beat-art">
+            <img src="/brand/art-withdraw.webp" alt="Minimal 3D render of a frosted emerald glass prism routed along twin aluminum rails to a bank card monolith and titanium vault" width="1200" height="896" loading="lazy" decoding="async">
+          </div>
+        </article>
       </div>
     </div>
+  </section>
+
+  <section class="sec white-band" id="proof" aria-labelledby="proof-h">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2 id="proof-h">Verified straight from the Base Sepolia escrow contract.</h2>
+        <p>Every counter below updates from indexed on-chain contract events. Test USDC is used across the beta, so no real money is at risk.</p>
+      </div>
+
+      <div class="metrics-strip" id="metrics-strip">
+        <div class="metric"><b id="st-sent">50</b><span>payments indexed on contract</span></div>
+        <div class="metric"><b id="st-handles">5</b><span>unique handles claimed</span></div>
+        <div class="metric"><b id="st-claimed">16</b><span>settled claims executed</span></div>
+        <div class="metric"><b id="st-returned">13</b><span>taken back in full by senders</span></div>
+      </div>
+
+      <div class="proof-links">
+        <a href="https://base-sepolia.blockscout.com/address/0x07e5bE5687b739024f28bf8c85faf1d6E14fDbd4" target="_blank" rel="noopener">Escrow contract on Blockscout</a>
+        <a href="/live">Live network numbers</a>
+        <a href="/proof">Proof of escrow</a>
+        <a href="/judges">Try it in 60 seconds</a>
+        <a href="/assets/video/dovi-demo.mp4" target="_blank" rel="noopener">Demo video (5m)</a>
+        <a href="https://github.com/codedforum/dovi-finance" target="_blank" rel="noopener">Source code on GitHub</a>
+      </div>
+
+      <div class="custody-grid">
+        <div class="custody-item">
+          <h3>Keys stay with Coinbase</h3>
+          <p>Your embedded wallet is created and protected inside Coinbase infrastructure. DOVI never sees, requests, or stores private keys.</p>
+        </div>
+        <div class="custody-item">
+          <h3>Strict approval &amp; agent caps</h3>
+          <p>Standard sends wait for explicit approval. Pay from X and AI agent keys stay bound inside per-payment and daily dollar limits you set.</p>
+        </div>
+        <div class="custody-item">
+          <h3>Transparent risk boundary</h3>
+          <p>DOVI holds stablecoin balances on Base rather than insured bank deposits, and beta limits remain capped during testnet hardening.</p>
+        </div>
+      </div>
+
+      <div class="rm-wrap" id="roadmap">
+        <div class="rm-head">
+          <h3>Release horizon</h3>
+          <div class="seg" role="tablist" aria-label="Roadmap stage" data-rm-tabs>
+            <button class="seg-btn" role="tab" id="rb-now" aria-controls="rp-now" aria-selected="true" type="button">Now (Testnet)</button>
+            <button class="seg-btn" role="tab" id="rb-next" aria-controls="rp-next" aria-selected="false" tabindex="-1" type="button">Next (Mainnet)</button>
+            <button class="seg-btn" role="tab" id="rb-later" aria-controls="rp-later" aria-selected="false" tabindex="-1" type="button">Later</button>
+          </div>
+        </div>
+
+        <div class="ctrl-panel" role="tabpanel" id="rp-now" aria-labelledby="rb-now">
+          <ul class="rm-list">
+            <li><b>Send, claim, and full reclaim</b><span>Escrow payouts to X handles or emails with 7-day expiry.</span><em class="rm-state live">Live</em></li>
+            <li><b>Money agent &amp; plain-English previews</b><span>Parse natural instructions into exact fee previews before approval.</span><em class="rm-state live">Live</em></li>
+            <li><b>Batch giveaways &amp; bounties</b><span>Paste recipient lists, audit every fee, and approve once.</span><em class="rm-state live">Live</em></li>
+            <li><b>Pay from X &amp; scoped AI agent keys</b><span>Automated sends strictly inside per-tx and daily caps you control.</span><em class="rm-state live">Live</em></li>
+            <li><b>Base wallet withdrawals &amp; receipts</b><span>Direct USDC withdrawal, payment links, QR codes, and monthly statements.</span><em class="rm-state live">Live</em></li>
+            <li><b>Naira bank cashout simulation</b><span>End-to-end quote and refund safety across 253 Nigerian banks.</span><em class="rm-state">Test mode</em></li>
+          </ul>
+        </div>
+
+        <div class="ctrl-panel" role="tabpanel" id="rp-next" aria-labelledby="rb-next" hidden>
+          <ul class="rm-list">
+            <li><b>Base Mainnet settlement</b><span>Real USDC with multisig governance and upgrade timelock prior to opening.</span><em class="rm-state">Planned</em></li>
+            <li><b>Live Naira &amp; local bank rails</b><span>Licensed partner liquidity replacing testnet bank simulation.</span><em class="rm-state">Planned</em></li>
+            <li><b>Confidential route at launch</b><span>Keeps recipient handles off the public chain and routes to fresh addresses.</span><em class="rm-state">Planned</em></li>
+            <li><b>Creator payouts by X handle</b><span>Instant creator distribution using the identical claim experience.</span><em class="rm-state">Planned</em></li>
+          </ul>
+        </div>
+
+        <div class="ctrl-panel" role="tabpanel" id="rp-later" aria-labelledby="rb-later" hidden>
+          <ul class="rm-list">
+            <li><b>Telegram companion bot</b><span>Send, claim, and inspect receipts inside chat.</span><em class="rm-state">Later</em></li>
+            <li><b>Additional chains</b><span>Expanded strictly after end-to-end verification on real small sends.</span><em class="rm-state">Later</em></li>
+            <li><b>Scheduled recurring payouts</b><span>Automated payroll and recurring recipient disbursements.</span><em class="rm-state">Later</em></li>
+            <li><b>Direct bank funding</b><span>On-ramp through licensed local financial partners.</span><em class="rm-state">Later</em></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec-tight" id="faq" aria-labelledby="faq-h">
+    <div class="wrap faq-wrap">
+      <div class="sec-head">
+        <h2 id="faq-h">Frequently asked questions</h2>
+      </div>
+      <div class="faq-list">
+        <details><summary>What if they never claim it?</summary><p>The claim expires after 7 days. You can take the money back in full, with no fee, and you can also take it back yourself at any time before it is claimed.</p></details>
+        <details><summary>What does it cost?</summary><p>Sending to someone already on DOVI has no DOVI fee. Sending to a new handle or email costs 1 percent, minimum $0.10, paid by you on top, and only if they claim. The review screen shows the exact total before you approve.</p></details>
+        <details><summary>Do I need a crypto wallet?</summary><p>No. You sign in with email, Google or X and DOVI creates the account. There is no seed phrase and nothing to install. The person you pay does not need one either.</p></details>
+        <details><summary>Can DOVI move my money without me?</summary><p>Only inside limits you set yourself. A normal send needs your approval. If you turn on Pay from X or create an agent key, DOVI sends within the per payment and daily limits you chose, and you can switch them off or revoke a key at any time.</p></details>
+        <details><summary>Is my balance insured?</summary><p>No. Balances are dollar stablecoins on Base, not bank deposits, and they are not insured. The beta has low limits.</p></details>
+        <details><summary>Which chains and currencies?</summary><p>During the beta, test USDC on the Base Sepolia test network. Naira cash out to Nigerian banks runs in test mode, so no real naira moves. Other chains and real local currencies appear only after a real small send is proven.</p></details>
+      </div>
+    </div>
+  </section>
+
+  <section class="end-cta" aria-label="Get started">
+    <div class="wrap">
+      <div class="end-cta-box">
+        <h2>Try a test USDC transfer in under a minute.</h2>
+        <p>Sign in with X, Google, or email. Pick any handle and watch how escrow claims work live.</p>
+        <div class="end-actions">
+          <a class="btn" href="/app">Open DOVI</a>
+          <a class="btn ghost-light" href="/judges">Try it in 60 seconds</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="foot-band">
+  <div class="wrap">
+    <footer class="foot-grid">
+      <div class="foot-brand">
+        <a class="brand" href="/" aria-label="DOVI home">
+          <svg viewBox="0 0 128 128" aria-hidden="true">
+            <rect width="128" height="128" rx="32" fill="#0d1c16" stroke="rgba(255,255,255,.16)" stroke-width="2"/>
+            <path d="M36 28h27c24 0 40 14 40 36s-16 36-40 36H36V28Zm26 53c13 0 20-6 20-17s-7-17-20-17h-6v34h6Z" fill="#24e47d"/>
+            <path d="M43 35v58" stroke="#f7f9f8" stroke-width="3" stroke-linecap="round" opacity=".88"/>
+          </svg>
+          DOVI
+        </a>
+        <p>Walletless USDC escrow payments to any X handle or email on Base. Built for simple claims, self-custody withdrawals, and Nigerian bank payouts.</p>
+        <p style="font-size:13px">Testnet beta on Base Sepolia. Use Report a problem in the app or open an issue on GitHub to reach the team.</p>
+      </div>
+      <div class="foot-col">
+        <h3>Product</h3>
+        <ul>
+          <li><a href="/app">Open DOVI app</a></li>
+          <li><a href="/live">Live network numbers</a></li>
+          <li><a href="/proof">Proof of escrow</a></li>
+          <li><a href="/judges">Try in 60 seconds</a></li>
+          <li><a href="/brand/">Brand kit</a></li>
+        </ul>
+      </div>
+      <div class="foot-col">
+        <h3>Docs &amp; Legal</h3>
+        <ul>
+          <li><a href="/help">Help and safety guide</a></li>
+          <li><a href="/terms">Terms of service</a></li>
+          <li><a href="/privacy">Privacy policy</a></li>
+          <li><a href="/refunds">Refund policy</a></li>
+          <li><a href="/cookies">Cookie policy</a></li>
+          <li><a href="/data-request">Delete or export data</a></li>
+          <li><a href="https://x.com/DoviFinance" target="_blank" rel="noopener">DOVI on X</a></li>
+          <li><a href="https://github.com/codedforum/dovi-finance" target="_blank" rel="noopener">Public code on GitHub</a></li>
+        </ul>
+      </div>
+    </footer>
   </div>
+</div>
 
-  <section class="block" id="how">
-    <div class="wrap">
-      <div class="reveal">
-        <span class="kicker">How it works</span>
-        <h2 class="head">From a handle to dollars in hand.</h2>
-        <p class="sub">DOVI turns a login you already have into a self custodial dollar account. The blockchain work stays invisible and you stay in control.</p>
-      </div>
-      <div class="steps">
-        <div class="step reveal">
-          <div class="n">1</div>
-          <h3>Sign in, get a wallet</h3>
-          <p>Continue with a login you already have. DOVI creates a walletless account behind it. There is no seed phrase to write down and nothing to install.</p>
-        </div>
-        <div class="step reveal">
-          <div class="n">2</div>
-          <h3>Send to a handle</h3>
-          <p>Type an X handle or an email, review the amount and the fee, and approve. The money waits safely until they claim it, and you can take it back.</p>
-        </div>
-        <div class="step reveal">
-          <div class="n">3</div>
-          <h3>They claim with one login</h3>
-          <p>They open your link, sign in with X or email, and the dollars land in their new DOVI account. They never need a wallet first.</p>
-        </div>
-      </div>
-    </div>
-  </section>
+<dialog id="filmdlg" aria-label="DOVI overview film">
+  <button class="dlg-close" id="filmclose" type="button" aria-label="Close">&times;</button>
+  <video id="filmv" controls playsinline preload="none" data-poster="/brand/dovi-claim-20261025.jpg"></video>
+</dialog>
 
-  <section class="block people" id="people">
-    <div class="wrap split">
-      <div class="pfig reveal" id="pfig">
-        <img src="/brand/dovi-person-20261025-1024.webp" srcset="/brand/dovi-person-20261025-480.webp 480w, /brand/dovi-person-20261025-720.webp 720w, /brand/dovi-person-20261025-1024.webp 1024w" sizes="(max-width:860px) 92vw, 420px" alt="A person walking out of a glowing doorway, phone in hand" loading="lazy" decoding="async" width="1024" height="1536">
-        <span class="orb o1"></span><span class="orb o2"></span><span class="orb o3"></span><span class="orb o4"></span>
-      </div>
-      <div class="reveal">
-        <span class="kicker">Made for people, not wallets</span>
-        <h2 class="head">Money that feels like sending a message.</h2>
-        <p class="sub">No extension and no seed phrase. You sign in the way you already do and DOVI handles the chain work out of sight.</p>
-        <ul class="feature-list">
-          <li><span class="tick">&#10003;</span><span><b>One login for both sides</b>The sender and the person claiming use the same simple sign in.</span></li>
-          <li><span class="tick">&#10003;</span><span><b>Built for no gas</b>DOVI is built so a new account does not need ETH to send or claim.</span></li>
-          <li><span class="tick">&#10003;</span><span><b>Reversible until claimed</b>See the status live and take it back if plans change, unless you chose to lock the payment.</span></li>
-        </ul>
-      </div>
-    </div>
-  </section>
+<script type="module" src="/js/consent.js"></script>
+<script>
+(function(){
+  function esc(t){return String(t==null?'':t).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 
-  <section class="block" id="send" style="background:var(--white)">
-    <div class="wrap split">
-      <div class="imgframe reveal dark-img"><img src="/brand/dovi-claim-20261025-800.webp" srcset="/brand/dovi-claim-20261025-480.webp 480w, /brand/dovi-claim-20261025-800.webp 800w" sizes="(max-width:860px) 92vw, 520px" alt="A glass envelope with a coin dropping in" loading="lazy" decoding="async" width="800" height="602"></div>
-      <div class="reveal">
-        <span class="kicker">Send</span>
-        <h2 class="head">Review everything before it moves.</h2>
-        <p class="sub">Enter a handle and an amount. DOVI shows exactly what they receive and what you pay, fee included, before you approve.</p>
-        <ul class="feature-list">
-          <li><span class="tick">&#10003;</span><span><b>Confirm before you commit</b>Every transfer opens a clear review with the amount, network and recipient.</span></li>
-          <li><span class="tick">&#10003;</span><span><b>A small, clear fee</b>Sending to someone new costs 1 percent, minimum $0.10, and only if they claim it. Sending to someone already on DOVI has no DOVI fee.</span></li>
-          <li><span class="tick">&#10003;</span><span><b>DOVI never holds your keys</b>Your wallet is created and protected by Coinbase, and signing happens in its wallet service.</span></li>
-        </ul>
-        <div class="cta-row" style="margin-top:28px"><a class="btn btn-dark" href="/app">Try a transfer</a></div>
-      </div>
-    </div>
-  </section>
-
-  <section class="block demo" id="demo">
-    <div class="wrap split">
-      <div class="reveal">
-        <span class="kicker">Try it</span>
-        <h2 class="head">Type a handle. See the claim.</h2>
-        <p class="sub">This is a preview on this page only. Nothing is sent and nothing is stored. The fee shown is the real one.</p>
-        <form class="demo-form" id="demoForm" autocomplete="off">
-          <label>Send to<input id="dHandle" type="text" inputmode="email" placeholder="@handle or name@email.com" maxlength="60" value="@amara"></label>
-          <label>Amount in dollars<input id="dAmt" type="number" min="1" max="10000" step="1" value="50"></label>
-        </form>
-        <p class="hint" id="dErr" role="status" aria-live="polite"></p>
-      </div>
-      <div class="claimcard reveal" aria-live="polite">
-        <div class="cc-top"><span class="cc-tag">Preview, nothing is sent</span><span class="cc-chain"><svg class="clogo sm"><use href="/brand/logos.svg#lg-base"/></svg>Base</span></div>
-        <div class="cc-to">Claim link for <b id="cTo">@amara</b></div>
-        <div class="cc-amt" id="cAmt">$50.00</div>
-        <dl class="cc-rows">
-          <div><dt>They receive</dt><dd><svg class="clogo sm" aria-hidden="true"><use href="/brand/logos.svg#lg-usdc"/></svg><span id="cGet">$50.00</span></dd></div>
-          <div><dt>DOVI fee, only if claimed</dt><dd id="cFee">$0.50</dd></div>
-          <div><dt>You pay in total</dt><dd id="cTot">$50.50</dd></div>
-          <div><dt>Expires</dt><dd>7 days, you can reclaim any time</dd></div>
-        </dl>
-        <div class="cc-btn">They sign in with X or email to claim</div>
-      </div>
-    </div>
-  </section>
-
-  <section class="block" id="surfaces" style="background:var(--white)">
-    <div class="wrap split">
-      <div class="imgframe reveal dark-img"><img src="/brand/dovi-social-20261025-800.webp" srcset="/brand/dovi-social-20261025-480.webp 480w, /brand/dovi-social-20261025-800.webp 800w" sizes="(max-width:860px) 92vw, 520px" alt="Two chat bubbles linked through a coin" loading="lazy" decoding="async" width="800" height="602"></div>
-      <div class="reveal">
-        <span class="kicker">Anywhere you talk</span>
-        <h2 class="head">Pay from the app, the agent, or a reply.</h2>
-        <p class="sub">One money engine behind every surface. You approve in DOVI, or set limits once and DOVI sends what you tweet, inside those limits.</p>
-        <ul class="feature-list">
-          <li><span class="tick">&#10003;</span><span><b>Money agent <em class="st st-now">Now</em></b>Say what you want in plain words. DOVI shows an exact preview and waits for your approval. Money never depends on a model being online.</span></li>
-          <li><span class="tick">&#10003;</span><span><b>Requests and receipts <em class="st st-now">Now</em></b>Ask a handle for money, follow every payment in one activity feed, and get a live bell and toast the moment something moves.</span></li>
-          <li><span class="tick st-dot-next">&#8250;</span><span><b><svg class="clogo sm" aria-hidden="true"><use href="/brand/logos.svg#lg-x"/></svg> Pay from X <em class="st st-next">Next</em></b>Tweet send @name 5 usdc. DOVI sends it from your account inside limits you set, replies with the claim link, and you can cancel until it is claimed.</span></li>
-          <li><span class="tick">&#10003;</span><span><b>Pay many people <em class="st st-now">Now</em></b>Giveaways, bounties and campaign payouts. Paste a list, approve once, get a claim link for each person.</span></li>
-          <li><span class="tick">&#10003;</span><span><b>Withdraw <em class="st st-now">Now</em></b>Move your USDC to your own Base wallet, or cash out to naira on the test network. A private route comes next.</span></li>
-          <li><span class="tick">&#10003;</span><span><b>Send from your AI chat <em class="st st-now">Now</em></b>A connector for AI assistants with a hard dollar cap per payment and per day that you set, and a key you can revoke.</span></li>
-          <li><span class="tick st-dot-later">&#8250;</span><span><b><svg class="clogo sm" aria-hidden="true"><use href="/brand/logos.svg#lg-telegram"/></svg> Telegram and pay links <em class="st st-later">Later</em></b>The same actions in a bot, plus links and QR codes to get paid.</span></li>
-        </ul>
-      </div>
-    </div>
-  </section>
-
-  <section class="engine" id="engine" aria-labelledby="engh">
-    <div class="enginestage" id="estage">
-      <img src="/brand/dovi-platform-20261025-1659.webp" srcset="/brand/dovi-platform-20261025-800.webp 800w, /brand/dovi-platform-20261025-1200.webp 1200w, /brand/dovi-platform-20261025-1659.webp 1659w" sizes="100vw" alt="Glass platforms for the app, agent, X, chat and AI connectors, all feeding one protected core" loading="lazy" decoding="async" width="1659" height="948">
-      <span class="pulse"></span><span class="sheen"></span><span class="fxp"></span>
-      <div class="engine-copy reveal">
-        <span class="kicker" style="color:var(--gold)">One engine</span>
-        <h2 class="head" id="engh" style="color:var(--paper)">All surfaces run through one protected core.</h2>
-        <p class="sub" style="color:var(--muted-d)">The app, the agent, replies on X and chat connectors all prepare the action. Approval and signing happen in one place, on DOVI.</p>
-      </div>
-    </div>
-  </section>
-
-  <section class="block" id="roadmap">
-    <div class="wrap">
-      <div class="reveal">
-        <span class="kicker">Roadmap</span>
-        <h2 class="head">Built in the open, in this order.</h2>
-        <p class="sub">We finish one stage before starting the next. Dates move, the order does not.</p>
-      </div>
-      <div class="road">
-        <div class="lane reveal">
-          <div class="lane-h"><span class="st st-now">Now</span><h3>The spine</h3></div>
-          <ul>
-            <li><svg class="clogo sm" aria-hidden="true"><use href="/brand/logos.svg#lg-base"/></svg>Send USDC to a handle or email on Base, they claim with one login</li>
-            <li>Expiry and reclaim, nothing is lost if unclaimed</li>
-            <li><svg class="clogo sm" aria-hidden="true"><use href="/brand/logos.svg#lg-x"/></svg>Sign in with X to prove a handle</li>
-            <li>Requests, activity feed and live notifications</li>
-            <li>Typed money agent with approval</li>
-            <li>Pay many people from one list</li>
-            <li>Withdraw to your own Base wallet</li>
-            <li>Invite codes for the beta</li><li>Send from AI chat with a hard cap</li>
-          </ul>
-        </div>
-        <div class="lane reveal">
-          <div class="lane-h"><span class="st st-next">Next</span><h3>More ways in and out</h3></div>
-          <ul>
-            <li><svg class="clogo sm" aria-hidden="true"><use href="/brand/logos.svg#lg-x"/></svg>Pay from X: tweet a payment inside your limits</li>
-            <li><svg class="clogo sm" aria-hidden="true"><use href="/brand/logos.svg#lg-ngn"/></svg>Naira value and a naira dollar swap, subject to liquidity</li>
-            <li>One simple savings pot with a goal</li>
-            
-            <li>Creator fees paid to an X handle</li>
-            <li>Passkey claim, where the wallet supports it</li>
-            <li>Optional private send, see below</li>
-          </ul>
-        </div>
-        <div class="lane reveal">
-          <div class="lane-h"><span class="st st-later">Later</span><h3>Wider reach</h3></div>
-          <ul>
-            <li><svg class="clogo sm" aria-hidden="true"><use href="/brand/logos.svg#lg-telegram"/></svg>Telegram bot</li>
-            <li>Pay links and QR codes</li>
-            <li>More chains, each only after a real mainnet send is proven</li>
-            <li>Bank funding and cash out through a licensed partner</li>
-            <li>Statements, recurring payments, business tools</li>
-          </ul>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="block raise" id="private">
-    <div class="wrap split">
-      <div class="reveal">
-        <span class="kicker">Next, optional</span>
-        <h2 class="head">Private send, when you want it.</h2>
-        <p class="sub">Plain claims are public on chain, simple to audit, and show the fee up front. For people who do not want a wallet linked to a balance, we are adding an optional private send. It is off by default and only ships after we test what an outside observer can and cannot see.</p>
-        <ul class="feature-list">
-          <li><span class="tick">&#10003;</span><span><b>Hidden on chain, never claimed as untraceable</b>We will say exactly what is hidden and what is not.</span></li>
-          <li><span class="tick">&#10003;</span><span><b>Separate switch and lower limits</b>It can never slow down or break normal claims.</span></li>
-        </ul>
-      </div>
-      <div class="imgframe reveal dark-img"><img src="/brand/dovi-private-20261025-800.webp" srcset="/brand/dovi-private-20261025-480.webp 480w, /brand/dovi-private-20261025-800.webp 800w" sizes="(max-width:860px) 92vw, 520px" alt="A frosted glass shield with a keyhole" loading="lazy" decoding="async" width="800" height="602"></div>
-    </div>
-  </section>
-
-  <section class="secure" id="security">
-    <div class="wrap">
-      <div class="reveal">
-        <span class="kicker">Security</span>
-        <h2 class="head">Custody you can feel, control you can see.</h2>
-      </div>
-      <div class="secure-grid">
-        <div class="secure-card reveal"><h3>Walletless by design</h3><p>Your account is created from a familiar login. There is no seed phrase to lose and no extension to install.</p></div>
-        <div class="secure-card reveal"><h3>You stay in control</h3><p>You review and approve every send. If you turn on Pay from X or make an agent key, DOVI sends only inside the limits you set, and you can switch it off at any time.</p></div>
-        <div class="secure-card reveal"><h3>Keys stay with Coinbase</h3><p>Your wallet is created and protected by Coinbase's embedded wallet service. DOVI never sees or stores a private key.</p></div>
-      </div>
-    </div>
-  </section>
-
-  <section class="block" id="faq" style="background:var(--white)">
-    <div class="wrap">
-      <div class="reveal">
-        <span class="kicker">Questions</span>
-        <h2 class="head">What people ask first.</h2>
-      </div>
-      <div class="faq">
-        <details class="reveal"><summary>What if they never claim it?</summary><p>The claim expires after 7 days and the money returns to you in full, with no fee. You can also reclaim it yourself at any time before it is claimed.</p></details>
-        <details class="reveal"><summary>What does it cost?</summary><p>Sending to someone already on DOVI has no DOVI fee. Sending to a new handle or email costs 1 percent, minimum $0.10, paid by you on top, and only if they claim. The review screen shows the exact total before you approve.</p></details>
-        <details class="reveal"><summary>Do I need a crypto wallet?</summary><p>No. You sign in with email, Google or X and DOVI creates the account. There is no seed phrase and nothing to install. The person you pay does not need one either.</p></details>
-        <details class="reveal"><summary>Can DOVI move my money without me?</summary><p>Only inside limits you set yourself. A normal send needs your approval. If you turn on Pay from X or create an agent key, DOVI sends within the per payment and daily limits you chose, and you can switch them off or revoke a key at any time.</p></details>
-        <details class="reveal"><summary>Is my balance insured?</summary><p>No. Balances are dollar stablecoins on Base, not bank deposits, and they are not insured. The beta has low limits.</p></details>
-        <details class="reveal"><summary>Which chains and currencies?</summary><p>During the beta, test USDC on the Base Sepolia test network. Other chains and local currencies appear only after a real small send is proven.</p></details>
-      </div>
-    </div>
-  </section>
-
-  <section class="closing">
-    <div class="wrap reveal">
-      <h2>Send your first dollars in under a minute.</h2>
-      <p>Sign in, pick a handle, and send. They claim it with one login.</p>
-      <a class="btn btn-dark" href="/app" style="padding:16px 30px;font-size:16px">Open DOVI</a>
-    </div>
-  </section>
-
-  <footer>
-    <div class="wrap">
-      <div class="foot-top">
-        <div>
-          <a class="logo" href="/">
-            <svg viewBox="0 0 128 128" aria-hidden="true"><rect width="128" height="128" rx="36" fill="#0c1c16"/><path d="M35 27h28c24 0 40 14 40 37s-16 37-40 37H35V27Zm27 55c13 0 20-6 20-18s-7-18-20-18h-6v36h6Z" fill="#24e47d"/><path d="M42 35v58" stroke="#f3f1e9" stroke-width="3" stroke-linecap="round" opacity=".82"/><circle cx="42" cy="35" r="4" fill="#ffe59b"/><circle cx="42" cy="93" r="4" fill="#ded5ff"/></svg>
-            DOVI
-          </a>
-          <p style="max-width:22em;font-size:14px;line-height:1.6;color:var(--muted-d)">Send dollars to anyone, by handle. A walletless dollar account, in beta on Base.</p>
-        </div>
-        <div class="foot-links">
-          <div class="foot-col"><b>Product</b><a href="/app">Open DOVI app</a><a href="/live">Live network numbers</a><a href="/judges">Judges walkthrough</a><a href="/proof">Proof of escrow</a><a href="/help">Help and safety</a></div>
-          <div class="foot-col"><b>Learn</b><a href="#how">How it works</a><a href="#demo">Try the demo</a><a href="#roadmap">Roadmap</a><a href="#security">Security</a><a href="https://x.com/DoviFinance" target="_blank" rel="noopener">DOVI on X</a><a href="https://github.com/codedforum/dovi-finance" target="_blank" rel="noopener">Public code on GitHub</a></div>
-        </div>
-      </div>
-      <p class="fineprint">DOVI runs on Base. It is in beta, on the Base Sepolia test network, with low limits. Balances are not insured deposits. A fee of 1 percent, minimum $0.10, applies when someone claims a payment. <a href="/terms">Terms of service</a>, <a href="/privacy">Privacy policy</a>, <a href="/refunds">Refund policy</a>, <a href="/cookies">Cookie policy</a> and <a href="/data-request">Delete or export data</a>.</p>
-    </div>
-  </footer>
-
-  <script>
-    var io = new IntersectionObserver(function (es) {
-      es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
-    }, { threshold: 0.14 });
-    document.querySelectorAll('.reveal').forEach(function (el, i) { el.style.transitionDelay = (i % 3 * 70) + 'ms'; io.observe(el); });
-
-
-    (function () {
-      var h = document.getElementById('dHandle'), a = document.getElementById('dAmt'), err = document.getElementById('dErr');
-      function usd(n) { return '$' + n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
-      function render() {
-        var raw = h.value.trim(), to = '', ok = false;
-        if (/^@?[A-Za-z0-9_]{1,15}$/.test(raw)) { to = '@' + raw.replace(/^@/, ''); ok = true; }
-        else if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(raw)) { to = raw; ok = true; }
-        var n = parseFloat(a.value), good = isFinite(n) && n >= 1 && n <= 10000;
-        err.textContent = !ok ? 'Enter an X handle or an email.' : (!good ? 'Enter an amount from 1 to 10000.' : '');
-        if (!ok || !good) return;
-        var fee = Math.max(Math.round(n * 1) / 100, 0.10);
-        document.getElementById('cTo').textContent = to;
-        document.getElementById('cAmt').textContent = usd(n);
-        document.getElementById('cGet').textContent = usd(n);
-        document.getElementById('cFee').textContent = usd(fee);
-        document.getElementById('cTot').textContent = usd(n + fee);
-      }
-      h.addEventListener('input', render); a.addEventListener('input', render);
-    })();
-
-    (function () {
-      var fx = document.querySelector('#estage .fxp');
-      if (fx && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        var cols = ['#24e47d', '#ffe59b', '#ded5ff', '#cde9ff'];
-        for (var i = 0; i < 22; i++) {
-          var p = document.createElement('i'); p.className = 'pt';
-          p.style.setProperty('--x', (Math.random() * 100).toFixed(1) + '%');
-          p.style.setProperty('--s', (3 + Math.random() * 5).toFixed(1) + 'px');
-          p.style.setProperty('--d', (8 + Math.random() * 10).toFixed(1) + 's');
-          p.style.setProperty('--l', (-Math.random() * 16).toFixed(1) + 's');
-          p.style.setProperty('--c', cols[i % 4]);
-          fx.appendChild(p);
-        }
-      }
-      var pf = document.getElementById('pfig');
-      if (pf && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        window.addEventListener('scroll', function () {
-          var r = pf.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight) return;
-          var k = (r.top + r.height / 2 - innerHeight / 2) / innerHeight;
-          pf.querySelectorAll('.orb').forEach(function (o, i) { o.style.transform = 'translateY(' + (k * (20 + i * 14)).toFixed(1) + 'px)'; });
-        }, { passive: true });
-      }
-    })();
-
-    (function () {
-      if (!('IntersectionObserver' in window)) return;
-      var po = new IntersectionObserver(function (es) { es.forEach(function (e) { e.target.classList.toggle('off', !e.isIntersecting); }); }, { rootMargin: '120px' });
-      ['.enginestage', '.pfig', '.hero'].forEach(function (q) { var el = document.querySelector(q); if (el) po.observe(el); });
-    })();
-
-    var phone = document.getElementById('phone');
-    var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (phone && !reduce && window.matchMedia('(hover: hover)').matches) {
-      var stage = phone.parentElement;
-      stage.addEventListener('pointermove', function (ev) {
-        var r = stage.getBoundingClientRect();
-        var px = (ev.clientX - r.left) / r.width - 0.5;
-        var py = (ev.clientY - r.top) / r.height - 0.5;
-        phone.style.transform = 'rotateY(' + (px * 11) + 'deg) rotateX(' + (-py * 11) + 'deg)';
+  function initTabs(selector){
+    var tl=document.querySelector(selector);
+    if(!tl)return null;
+    var tabs=[].slice.call(tl.querySelectorAll('[role=tab]'));
+    function sel(t,focus){
+      tabs.forEach(function(x){
+        var on=x===t;
+        x.setAttribute('aria-selected',String(on));
+        x.tabIndex=on?0:-1;
+        var p=document.getElementById(x.getAttribute('aria-controls'));
+        if(p)p.hidden=!on;
       });
-      stage.addEventListener('pointerleave', function () { phone.style.transform = ''; });
+      if(focus)t.focus();
+      tl.dispatchEvent(new CustomEvent('tabchange',{detail:{id:t.id}}));
     }
-  </script>
-  <div class="mobile-bar">
-    <span class="mb-brand"><svg viewBox="0 0 128 128" aria-hidden="true"><rect width="128" height="128" rx="36" fill="#0c1c16"/><path d="M35 27h28c24 0 40 14 40 37s-16 37-40 37H35V27Zm27 55c13 0 20-6 20-18s-7-18-20-18h-6v36h6Z" fill="#24e47d"/></svg>DOVI</span>
-    <a class="btn btn-mint" href="/app">Open DOVI</a>
-  </div>
-<script>(function(){var t=function(){document.body.classList.toggle('past-hero',window.scrollY>window.innerHeight*0.85)};addEventListener('scroll',t,{passive:true});t()})()</script>
-<script type="module" src="/js/consent.js?v=a94284768e"></script>
+    tabs.forEach(function(t,i){
+      t.addEventListener('click',function(){sel(t,false)});
+      t.addEventListener('keydown',function(e){
+        var n=null;
+        if(e.key==='ArrowRight')n=tabs[(i+1)%tabs.length];
+        else if(e.key==='ArrowLeft')n=tabs[(i-1+tabs.length)%tabs.length];
+        else if(e.key==='Home')n=tabs[0];
+        else if(e.key==='End')n=tabs[tabs.length-1];
+        if(n){e.preventDefault();sel(n,true);}
+      });
+    });
+    return {sel:sel,tabs:tabs};
+  }
+
+  initTabs('[data-rm-tabs]');
+  var simTabs=initTabs('[data-sim-tabs]');
+
+  var fd=document.getElementById('filmdlg'),fv=document.getElementById('filmv');
+  var filmBtn=document.getElementById('film'),filmClose=document.getElementById('filmclose');
+  if(filmBtn&&fd&&fv){
+    filmBtn.addEventListener('click',function(){
+      if(fv.dataset.poster&&!fv.poster)fv.poster=fv.dataset.poster;
+      if(!fv.getAttribute('src'))fv.setAttribute('src','/assets/video/dovi-demo.mp4');
+      if(fd.showModal)fd.showModal();else fd.setAttribute('open','');
+      var pp=fv.play();if(pp&&pp.catch)pp.catch(function(){});
+    });
+    filmClose.addEventListener('click',function(){fd.close()});
+    fd.addEventListener('close',function(){fv.pause();fv.currentTime=0});
+    fd.addEventListener('click',function(e){if(e.target===fd)fd.close()});
+  }
+
+  // Hydrate live Base Sepolia contract stats without stale numerals
+  fetch('/api/public/stats').then(function(r){return r.ok?r.json():null}).then(function(d){
+    if(!d||!d.payments)return;
+    var sent=Number(d.payments.sent||0);
+    var volUsd=Math.round(Number(d.payments.totalMicro||0)/1e6);
+    var claimed=Number(d.payments.claimed||0);
+    var returned=Number(d.payments.returned||0);
+    var handles=Number(d.handlesPaid||0);
+    var blk=d.indexedToBlock?('#'+Number(d.indexedToBlock).toLocaleString('en-US')):'Live';
+    var pairs=[
+      ['ht-sent',sent.toLocaleString('en-US')],
+      ['ht-vol','$'+volUsd.toLocaleString('en-US')],
+      ['ht-blk',blk],
+      ['st-sent',sent.toLocaleString('en-US')],
+      ['st-handles',handles.toLocaleString('en-US')],
+      ['st-claimed',claimed.toLocaleString('en-US')],
+      ['st-returned',returned.toLocaleString('en-US')]
+    ];
+    pairs.forEach(function(p){var el=document.getElementById(p[0]);if(el)el.textContent=p[1]});
+  }).catch(function(){});
+
+  // Interactive simulator state
+  var amt=25, isExisting=false, currentMode='sm-send', ngAmt=50, prMode='pub';
+  var f=document.getElementById('dmf'),h=document.getElementById('dmh'),aIn=document.getElementById('dma'),errEl=document.getElementById('dme'),subBtn=document.getElementById('dmb');
+  var devBadge=document.getElementById('dev-badge'),devBody=document.getElementById('dev-body');
+  var lastProfile=null;
+
+  function calcFee(n){
+    if(isExisting)return 0;
+    return Math.max(0.10,Math.round(n*0.01*100)/100);
+  }
+  function updateMath(){
+    var clean=Math.min(500,Math.max(1,Number(amt)||1));
+    var fee=calcFee(clean);
+    var tot=clean+fee;
+    document.getElementById('m-rec').textContent='$'+clean.toFixed(2)+' USDC';
+    document.getElementById('m-fee').textContent=isExisting?'$0.00 (DOVI member)':'$'+fee.toFixed(2)+' (paid on claim)';
+    document.getElementById('m-tot').textContent='$'+tot.toFixed(2)+' USDC';
+    if(currentMode==='sm-send'&&lastProfile){renderSendPreview(lastProfile)}
+  }
+
+  function renderSendPreview(j){
+    lastProfile=j;
+    var pr=j.profile||{};
+    var cleanHandle='@'+String(j.handle||'smartcoded').replace(/^@/,'');
+    var name=pr.name||cleanHandle;
+    var av=pr.avatarUrl?'<img class="dev-av" src="'+esc(pr.avatarUrl)+'" alt="Recipient profile avatar" width="68" height="68" referrerpolicy="no-referrer">':'<div class="dev-av" aria-hidden="true">'+esc(cleanHandle.charAt(1).toUpperCase())+'</div>';
+    devBadge.textContent='Profile verified';
+    devBody.innerHTML=av
+      +'<div class="dev-name">'+esc(name)+'</div>'
+      +'<div class="dev-handle">'+esc(cleanHandle)+'</div>'
+      +'<div class="dev-amt">$'+Number(amt).toFixed(2)+'</div>'
+      +'<p class="dev-sub">Ready to claim with one X, Google, or email login. Unclaimed funds auto-return in 7 days.</p>'
+      +'<button class="btn sm" id="dmg" type="button" style="margin-top:8px">Simulate one-login claim</button>';
+    document.getElementById('dmg').addEventListener('click',function(){
+      var g=this;g.disabled=true;g.textContent='Signing in...';
+      setTimeout(function(){
+        devBadge.textContent='Simulated claim complete';
+        devBody.innerHTML='<div class="dev-ok"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg></div>'
+          +'<div class="dev-amt">$'+Number(amt).toFixed(2)+'</div>'
+          +'<div class="dev-name">Claimed by '+esc(cleanHandle)+'</div>'
+          +'<p class="dev-sub">Deposited into Coinbase embedded wallet on Base Sepolia with zero seed phrase.</p>'
+          +'<a class="btn sm ghost-dark" href="/app" style="margin-top:10px">Try real flow in DOVI</a>';
+      },650);
+    });
+  }
+
+  function renderNairaPreview(){
+    var bank=document.getElementById('ng-bank').value;
+    devBadge.textContent='Test bank rail';
+    devBody.innerHTML='<div class="ledger-preview">'
+      +'<div class="lp-row"><span class="lp-k">Asset locked</span><span class="lp-v">$'+Number(ngAmt).toFixed(2)+' test USDC</span></div>'
+      +'<div class="lp-row"><span class="lp-k">Bank destination</span><span class="lp-v">'+esc(bank)+'</span></div>'
+      +'<div class="lp-row"><span class="lp-k">Supported network</span><span class="lp-v">253 Nigerian banks</span></div>'
+      +'<div class="lp-row"><span class="lp-k">Failure guarantee</span><span class="lp-v masked">Auto-returns USDC</span></div>'
+      +'<div class="lp-row"><span class="lp-k">Settlement status</span><span class="lp-v">Test mode (no fiat sent)</span></div>'
+      +'</div>'
+      +'<a class="btn sm" href="/app" style="margin-top:16px">Open naira cashout in app</a>';
+  }
+
+  function renderPrivacyPreview(){
+    var isPriv=prMode==='priv';
+    devBadge.textContent=isPriv?'Confidential launch':'Standard public';
+    devBody.innerHTML='<div class="ledger-preview">'
+      +'<div class="lp-row"><span class="lp-k">Sender</span><span class="lp-v">0x7c2...a41</span></div>'
+      +'<div class="lp-row"><span class="lp-k">Recipient handle</span><span class="lp-v '+(isPriv?'masked':'')+'">'+(isPriv?'hidden from chain':'@amara')+'</span></div>'
+      +'<div class="lp-row"><span class="lp-k">Destination address</span><span class="lp-v '+(isPriv?'masked':'')+'">'+(isPriv?'fresh stealth vault':'0x91e...c08')+'</span></div>'
+      +'<div class="lp-row"><span class="lp-k">Amount &amp; timing</span><span class="lp-v">25.00 USDC, visible</span></div>'
+      +'</div>'
+      +'<p class="dev-sub" style="margin-top:14px">'+(isPriv?'Private mode hides the social handle on chain when launched; DOVI operationally tracks both sides.':'Standard sends settle publicly on Base Sepolia today.')+'</p>';
+  }
+
+  // Handle preset buttons
+  [].forEach.call(document.querySelectorAll('[data-handle]'),function(btn){
+    btn.addEventListener('click',function(){
+      h.value=btn.getAttribute('data-handle');
+      [].forEach.call(document.querySelectorAll('[data-handle]'),function(x){x.setAttribute('aria-pressed',String(x===btn))});
+    });
+  });
+  document.getElementById('dmc').addEventListener('click',function(ev){
+    var c=ev.target.closest('.chip');if(!c)return;
+    amt=Number(c.getAttribute('data-v'));aIn.value=amt;
+    [].forEach.call(document.querySelectorAll('#dmc .chip'),function(x){x.setAttribute('aria-pressed',String(x===c))});
+    updateMath();
+  });
+  aIn.addEventListener('input',function(){
+    var v=Number(aIn.value);if(v>=1&&v<=500){amt=v;[].forEach.call(document.querySelectorAll('#dmc .chip'),function(x){x.setAttribute('aria-pressed',String(Number(x.getAttribute('data-v'))===v))});updateMath()}
+  });
+  document.getElementById('dm-rstatus').addEventListener('click',function(ev){
+    var c=ev.target.closest('.chip');if(!c)return;
+    isExisting=c.getAttribute('data-existing')==='1';
+    [].forEach.call(document.querySelectorAll('#dm-rstatus .chip'),function(x){x.setAttribute('aria-pressed',String(x===c))});
+    updateMath();
+  });
+
+  f.addEventListener('submit',function(ev){
+    ev.preventDefault();errEl.textContent='';
+    var clean=h.value.trim().replace(/^@/,'');
+    if(!/^[A-Za-z0-9_]{1,15}$/.test(clean)){errEl.textContent='Enter a valid X handle such as @smartcoded.';return}
+    subBtn.disabled=true;subBtn.textContent='Looking up handle...';
+    fetch('/api/pay/handle/'+encodeURIComponent(clean))
+      .then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.message||'Account not found');return j})})
+      .then(function(j){renderSendPreview(j)})
+      .catch(function(){renderSendPreview({handle:'@'+clean,profile:{name:'@'+clean}})})
+      .then(function(){subBtn.disabled=false;subBtn.textContent='Lookup handle & preview claim'});
+  });
+
+  // Naira controls
+  document.getElementById('ng-chips').addEventListener('click',function(ev){
+    var c=ev.target.closest('.chip');if(!c)return;
+    ngAmt=Number(c.getAttribute('data-ng'));document.getElementById('ng-amt').value=ngAmt;
+    [].forEach.call(document.querySelectorAll('#ng-chips .chip'),function(x){x.setAttribute('aria-pressed',String(x===c))});
+    if(currentMode==='sm-naira')renderNairaPreview();
+  });
+  document.getElementById('ng-amt').addEventListener('input',function(){
+    var v=Number(this.value);if(v>=1){ngAmt=v;if(currentMode==='sm-naira')renderNairaPreview()}
+  });
+  document.getElementById('ng-bank').addEventListener('change',function(){if(currentMode==='sm-naira')renderNairaPreview()});
+
+  // Privacy controls
+  document.getElementById('pr-chips').addEventListener('click',function(ev){
+    var c=ev.target.closest('.chip');if(!c)return;
+    prMode=c.getAttribute('data-pr');
+    [].forEach.call(document.querySelectorAll('#pr-chips .chip'),function(x){x.setAttribute('aria-pressed',String(x===c))});
+    var copy=document.getElementById('pr-copy');
+    if(prMode==='priv'){
+      copy.innerHTML='<div class="math-row"><span>Recipient identity</span><strong>Hidden off public chain</strong></div><div class="math-row"><span>Settlement address</span><strong>Fresh stealth account</strong></div><div class="math-row total"><span>Status</span><strong>Opens at mainnet launch</strong></div>';
+    }else{
+      copy.innerHTML='<div class="math-row"><span>Recipient identity</span><strong>Visible on Base explorer</strong></div><div class="math-row"><span>Settlement speed</span><strong>Under 2 seconds</strong></div><div class="math-row total"><span>Status</span><strong>Active for all beta sends</strong></div>';
+    }
+    if(currentMode==='sm-priv')renderPrivacyPreview();
+  });
+
+  var tabList=document.querySelector('[data-sim-tabs]');
+  if(tabList){
+    tabList.addEventListener('tabchange',function(e){
+      currentMode=e.detail.id;
+      if(currentMode==='sm-naira')renderNairaPreview();
+      else if(currentMode==='sm-priv')renderPrivacyPreview();
+      else if(lastProfile)renderSendPreview(lastProfile);
+      else{
+        devBadge.textContent='Live X lookup';
+        devBody.innerHTML='<div class="dev-av" aria-hidden="true">'+esc((h.value.trim().replace(/^@/,'').charAt(0)||'S').toUpperCase())+'</div><div class="dev-name">'+esc(h.value||'@smartcoded')+'</div><div class="dev-amt">$'+Number(amt).toFixed(2)+'</div><p class="dev-sub">Press "Lookup handle &amp; preview claim" to load real profile details and simulate a one-login claim.</p>';
+      }
+    });
+  }
+  updateMath();
+})();
+</script>
+<script>addEventListener("load",function(){setTimeout(function(){var l=document.createElement("link");l.rel="prefetch";l.href="/app";document.head.appendChild(l)},1800)})</script>
 </body>
 </html>
