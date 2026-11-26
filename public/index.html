@@ -139,8 +139,8 @@ header.nav{display:flex;align-items:center;justify-content:space-between;gap:20p
 
 /* Interactive Payment Studio */
 .studio-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:40px;align-items:start}
-.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:5px;background:rgba(7,19,15,.07);border-radius:999px;margin-bottom:24px;width:fit-content;max-width:100%}
-.seg-btn{appearance:none;border:0;background:transparent;color:#3f4a45;font-weight:700;font-size:14px;padding:10px 16px;min-height:42px;border-radius:999px;cursor:pointer;white-space:nowrap;text-align:center;transition:background-color .16s,color .16s}
+.seg{display:inline-flex;flex-wrap:nowrap;gap:4px;padding:5px;background:rgba(7,19,15,.07);border-radius:999px;margin-bottom:24px;max-width:100%}
+.seg-btn{appearance:none;border:0;background:transparent;color:#3f4a45;font-weight:700;font-size:14px;padding:10px 16px;min-height:42px;border-radius:999px;cursor:pointer;white-space:nowrap;text-align:center;flex:1 1 auto;transition:background-color .16s,color .16s}
 .seg-btn:hover{color:var(--ink)}
 .seg-btn[aria-selected=true]{background:var(--ink);color:var(--paper)}
 
@@ -425,9 +425,9 @@ body #cookie-notice{bottom:16px!important;background:var(--ink-2)!important;bord
       <div class="studio-grid">
         <div>
           <div class="seg" role="tablist" aria-label="Interactive mode" data-sim-tabs>
-            <button class="seg-btn" role="tab" id="sm-send" aria-controls="sp-send" aria-selected="true" type="button">Send by @handle</button>
-            <button class="seg-btn" role="tab" id="sm-naira" aria-controls="sp-naira" aria-selected="false" tabindex="-1" type="button">Naira cashout</button>
-            <button class="seg-btn" role="tab" id="sm-priv" aria-controls="sp-priv" aria-selected="false" tabindex="-1" type="button">Privacy check</button>
+            <button class="seg-btn" role="tab" id="sm-send" aria-controls="sp-send" aria-selected="true" type="button">Send @handle</button>
+            <button class="seg-btn" role="tab" id="sm-naira" aria-controls="sp-naira" aria-selected="false" tabindex="-1" type="button">Naira</button>
+            <button class="seg-btn" role="tab" id="sm-priv" aria-controls="sp-priv" aria-selected="false" tabindex="-1" type="button">Privacy</button>
           </div>
 
           <div class="ctrl-panel" role="tabpanel" id="sp-send" aria-labelledby="sm-send">
