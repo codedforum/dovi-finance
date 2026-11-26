@@ -27,11 +27,11 @@
 <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
 <link rel="manifest" href="/manifest.json">
 <link rel="preload" href="/fonts/bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/fonts/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/dm-sans-roman.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/brand/art-hero.webp" as="image" type="image/webp" fetchpriority="high">
 <style>
 @font-face{font-family:"Bricolage Grotesque";font-style:normal;font-weight:500 700;font-display:swap;src:url(/fonts/bricolage-grotesque.woff2) format("woff2")}
-@font-face{font-family:"DM Sans";font-style:normal;font-weight:400 700;font-display:swap;src:url(/fonts/dm-sans.woff2) format("woff2")}
+@font-face{font-family:"DM Sans";font-style:normal;font-weight:400 700;font-display:swap;src:url(/fonts/dm-sans-roman.woff2) format("woff2")}
 @font-face{font-family:"JetBrains Mono";font-style:normal;font-weight:400 600;font-display:swap;src:url(/fonts/jetbrains-mono.woff2) format("woff2")}
 
 :root{
@@ -265,9 +265,11 @@ body #cookie-notice{bottom:16px!important;background:var(--obsidian-2)!important
   .rm-list{grid-template-columns:1fr}
   .foot-grid{grid-template-columns:1fr 1fr}
 }
+@media(max-width:860px){
+  .nav-links,.net-tag{display:none}
+}
 @media(max-width:720px){
   .top-band{padding:0 14px 44px}
-  .nav-links,.net-tag{display:none}
   .sec{padding:56px 14px}
   .sec-tight{padding:48px 14px}
   .end-cta{padding:48px 14px 64px}
