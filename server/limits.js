@@ -30,4 +30,32 @@ function recordSpend(db, userId, amountMicro, ts = Date.now()) {
   db.prepare('INSERT INTO limits_usage (user_id, day, spent_micro) VALUES (?, ?, ?) ON CONFLICT(user_id, day) DO UPDATE SET spent_micro = excluded.spent_micro').run(userId, day, next.toString());
 }
 
-module.exports = { checkLimits, recordSpend, utcDay, parseUsd };
+class LimitError extends Error {
+  constructor(code, message, status = 403) {
+    super(message || code);
+    this.name = 'LimitError';
+    this.code = code;
+    this.status = status;
+  }
+}
+
+function checkFiatPayoutAccess(db, env, userId, amountKobo = 0n) {
+  if (!userId) throw new LimitError('unauthorized', 'User authentication required.', 401);
+  const e = env || {};
+  const row = db.prepare('SELECT kyc_tier FROM users WHERE id = ?').get(userId);
+  const tier = row && row.kyc_tier != null ? Number(row.kyc_tier) : 0;
+  if (e.DOVI_KYC_REQUIRED_PAYOUT === '1') {
+    const minTier = Math.max(1, Number(e.DOVI_KYC_MIN_TIER_PAYOUT || 1));
+    if (tier < minTier) {
+      throw new LimitError('kyc_required', 'Complete identity verification (Tier ' + minTier + ') before making bank payouts.', 403);
+    }
+  }
+  const tierCapKey = 'DOVI_TIER' + tier + '_PAYOUT_MAX_KOBO';
+  const capRaw = e[tierCapKey];
+  if (capRaw && /^\d+$/.test(String(capRaw)) && BigInt(amountKobo || 0n) > BigInt(capRaw)) {
+    throw new LimitError('kyc_tier_cap', 'Verify to a higher tier to unlock larger bank payouts.', 403);
+  }
+  return { tier };
+}
+
+module.exports = { checkLimits, recordSpend, utcDay, parseUsd, LimitError, checkFiatPayoutAccess };

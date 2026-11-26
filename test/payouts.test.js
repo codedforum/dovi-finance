@@ -136,3 +136,15 @@ test('payout run: a timeout leaves the item in flight and the poll settles it', 
   assert.equal(rail.paid.length, 1);
   assert.equal(settled.counts.paid, 2);
 });
+
+test('payout run: KYC gate and item cap enforce policy cleanly when enabled', async () => {
+  const { ctx, u } = world();
+  ctx.env.DOVI_KYC_REQUIRED_PAYOUT = '1';
+  await assert.rejects(payouts.createRun(ctx, { userId: u.id, items: ITEMS }), { code: 'kyc_required' });
+  ctx.db.prepare('UPDATE users SET kyc_tier = 1 WHERE id = ?').run(u.id);
+  const ok = await payouts.createRun(ctx, { userId: u.id, items: ITEMS });
+  assert.equal(ok.run.status, 'draft');
+
+  ctx.env.DOVI_PAYOUT_MAX_ITEM_KOBO = '4000000';
+  await assert.rejects(payouts.createRun(ctx, { userId: u.id, items: ITEMS }), { code: 'above_item_cap' });
+});

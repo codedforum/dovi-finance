@@ -180,3 +180,17 @@ test('treasury routes: enforce authentication and support API triggers', async (
     await new Promise((r) => server.close(r));
   }
 });
+
+test('treasury policy: preserves shieldPct 0 and seeds last_rate_milli at configuration time', async () => {
+  const { ctx, u } = setupWorld();
+  const res = await treasury.configureAutoSweep(ctx, {
+    userId: u.id,
+    thresholdAmount: '100000',
+    enabled: 1,
+    auto: true,
+    shield: true,
+    shieldPct: 0,
+  });
+  assert.equal(res.data.shield.pct, 0, 'shieldPct=0 must not fall back to 3');
+  assert.equal(res.data.shield.lastRateMilli, 1500000, 'initial FX rate is seeded before any sweep runs');
+});

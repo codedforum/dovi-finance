@@ -48,9 +48,20 @@ async function configureAutoSweep(ctx, { userId, sourceCurrency = 'NGN', thresho
 
   const thresholdKobo = parseThresholdKobo(thresholdAmount);
   const isEnabled = enabled ? 1 : 0;
+  const parsedPct = shieldPct == null || shieldPct === '' ? 3 : Number(shieldPct);
+  const safePct = Number.isFinite(parsedPct) ? Math.max(0, Math.min(50, parsedPct)) : 3;
+  const safeAuto = auto == null ? 1 : (auto ? 1 : 0);
+  const safeShield = shield == null ? 1 : (shield ? 1 : 0);
   const t = nowMs(ctx);
 
-  const existing = ctx.db.prepare('SELECT id FROM treasury_sweeps WHERE user_id = ?').get(userId);
+  const existing = ctx.db.prepare('SELECT id, last_rate_milli FROM treasury_sweeps WHERE user_id = ?').get(userId);
+  let seedRateMilli = existing && existing.last_rate_milli ? Number(existing.last_rate_milli) : null;
+  if (seedRateMilli == null) {
+    try {
+      const fx = await require('./fx').ngnQuote(ctx);
+      if (fx && fx.available && fx.rate > 0) seedRateMilli = Math.round(fx.rate * 1000);
+    } catch { /* live rate seeding is best effort */ }
+  }
   let sweepId;
 
   if (existing) {
@@ -63,18 +74,19 @@ async function configureAutoSweep(ctx, { userId, sourceCurrency = 'NGN', thresho
           auto_enabled = ?,
           shield_enabled = ?,
           shield_pct = ?,
+          last_rate_milli = COALESCE(last_rate_milli, ?),
           updated_at = ?
       WHERE user_id = ?
-    `).run(Number(thresholdKobo), isEnabled, baseAddr, auto == null ? 1 : (auto ? 1 : 0), shield == null ? 1 : (shield ? 1 : 0), Math.max(0, Math.min(50, Number(shieldPct) || 3)), t, userId);
+    `).run(Number(thresholdKobo), isEnabled, baseAddr, safeAuto, safeShield, safePct, seedRateMilli, t, userId);
   } else {
     sweepId = newId();
     ctx.db.prepare(`
       INSERT INTO treasury_sweeps (
         id, user_id, source_currency, threshold_amount_kobo, destination_asset,
         target_chain, destination_address, enabled, auto_enabled, shield_enabled, shield_pct,
-        total_swept_kobo, total_usdc_micro, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, 'USDC', 'Base', ?, ?, ?, ?, ?, 0, 0, ?, ?)
-    `).run(sweepId, userId, curr, Number(thresholdKobo), baseAddr, isEnabled, auto == null ? 1 : (auto ? 1 : 0), shield == null ? 1 : (shield ? 1 : 0), Math.max(0, Math.min(50, Number(shieldPct) || 3)), t, t);
+        last_rate_milli, total_swept_kobo, total_usdc_micro, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, 'USDC', 'Base', ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)
+    `).run(sweepId, userId, curr, Number(thresholdKobo), baseAddr, isEnabled, safeAuto, safeShield, safePct, seedRateMilli, t, t);
   }
 
   audit(ctx.db, {
@@ -137,7 +149,7 @@ function getAutoSweep(ctx, userId) {
       destinationAddress: row.destination_address,
       enabled: row.enabled === 1,
       auto: row.auto_enabled === 1,
-      shield: { enabled: row.shield_enabled === 1, pct: Number(row.shield_pct || 3), lastRateMilli: row.last_rate_milli || null },
+      shield: { enabled: row.shield_enabled === 1, pct: row.shield_pct == null ? 3 : Number(row.shield_pct), lastRateMilli: row.last_rate_milli || null },
       availableKobo: ledger.balanceOf(ctx, userId, 'cash_ngn', 'NGN'),
       totalSweptKobo: row.total_swept_kobo,
       totalUsdcMicro: row.total_usdc_micro,

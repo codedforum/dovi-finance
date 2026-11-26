@@ -68,7 +68,15 @@ function loadConfig(env = process.env) {
     ogImage: env.DOVI_OG_IMAGE || '',
     giveaway: env.DOVI_GIVEAWAY === '1',
     inviteOnly: env.DOVI_INVITE_ONLY === '1',
-    business: { name: (env.DOVI_LEGAL_NAME || '').trim(), address: (env.DOVI_LEGAL_ADDRESS || '').trim(), email: (env.DOVI_CONTACT_EMAIL || '').trim(), country: (env.DOVI_LEGAL_COUNTRY || '').trim() },
+    business: {
+      name: (env.DOVI_LEGAL_NAME || '').trim(),
+      address: (env.DOVI_LEGAL_ADDRESS || '').trim(),
+      email: (env.DOVI_CONTACT_EMAIL || '').trim(),
+      country: (env.DOVI_LEGAL_COUNTRY || '').trim(),
+      regNumber: (env.DOVI_LEGAL_REG || env.DOVI_LEGAL_RC || '').trim(),
+      taxId: (env.DOVI_LEGAL_TIN || env.DOVI_LEGAL_VAT || '').trim(),
+      terms: (env.DOVI_INVOICE_TERMS || '').trim(),
+    },
     askDailyFree: Math.max(1, Number(env.DOVI_ASK_DAILY || 100)),
     x: { clientId: env.X_CLIENT_ID || '', clientSecret: env.X_CLIENT_SECRET || '', redirectUri: env.X_REDIRECT_URI || '' },
   };

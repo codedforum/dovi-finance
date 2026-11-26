@@ -514,10 +514,14 @@ function createApp(ctx) {
   authed('GET', '/api/v1/accounts/dynamic-session/:id', async ({ user, params }) => dynamicAccounts.getDynamicSession(ctx, { userId: user.id, sessionId: params.id }), { rl: ['money', 120], keyAuth: true });
   authed('POST', '/api/v1/accounts/dynamic-session/:id/simulate-deposit', async ({ user, params }) => dynamicAccounts.simulateDeposit(ctx, { userId: user.id, sessionId: params.id }), { rl: ['money', 20], keyAuth: true });
   authed('GET', '/api/v1/treasury/auto-sweep', async ({ user }) => treasury.getAutoSweep(ctx, user.id), { keyAuth: true });
-  authed('POST', '/api/v1/treasury/auto-sweep', async ({ user, body }) => assertActive(user) || treasury.configureAutoSweep(ctx, { userId: user.id, sourceCurrency: body.sourceCurrency, thresholdAmount: body.thresholdAmount, enabled: body.enabled !== undefined ? body.enabled : 1 }), { rl: ['money', 20], keyAuth: true });
+  authed('POST', '/api/v1/treasury/auto-sweep', async ({ user, body }) => assertActive(user) || treasury.configureAutoSweep(ctx, { userId: user.id, sourceCurrency: body.sourceCurrency, thresholdAmount: body.thresholdAmount, enabled: body.enabled !== undefined ? body.enabled : 1, auto: body.auto, shield: body.shield, shieldPct: body.shieldPct }), { rl: ['money', 20], keyAuth: true });
   authed('POST', '/api/v1/treasury/auto-sweep/trigger', async ({ user, body }) => assertActive(user) || treasury.executeSweep(ctx, { userId: user.id, amountKobo: body.amountKobo }), { rl: ['money', 20], keyAuth: true });
   authed('GET', '/api/v1/invoices', async ({ user }) => ({ invoices: invoices.listInvoices(ctx, user.id) }), { keyAuth: true });
-  authed('POST', '/api/v1/invoices', async ({ user, body }) => assertActive(user) || { invoice: invoices.createInvoice(ctx, { userId: user.id, title: body.title, customerName: body.customerName, customerEmail: body.customerEmail, currency: body.currency, lineItems: body.lineItems, dueDays: body.dueDays, paymentMethod: body.paymentMethod }) }, { rl: ['money', 20], keyAuth: true });
+  authed('POST', '/api/v1/invoices', async ({ user, body }) => {
+    assertActive(user);
+    if (String(body.currency || '').toUpperCase() === 'NGN') await require('./fx').ngnQuote(ctx);
+    return { invoice: invoices.createInvoice(ctx, { userId: user.id, title: body.title, customerName: body.customerName, customerEmail: body.customerEmail, currency: body.currency, lineItems: body.lineItems, dueDays: body.dueDays, paymentMethod: body.paymentMethod }) };
+  }, { rl: ['money', 20], keyAuth: true });
   authed('GET', '/api/v1/invoices/:id', async ({ user, params }) => {
     const inv = invoices.getInvoice(ctx, params.id, user.id);
     if (!inv) throw new HttpError(404, 'not_found', 'Invoice not found.');
@@ -527,7 +531,7 @@ function createApp(ctx) {
   authed('GET', '/api/v1/invoices/:id/pdf', async ({ user, params, res }) => {
     const inv = invoices.getInvoice(ctx, params.id, user.id);
     if (!inv) throw new HttpError(404, 'not_found', 'Invoice not found.');
-    const pdf = require('./pdf').invoicePdf(inv);
+    const pdf = require('./pdf').invoicePdf({ ...inv, business: ctx.cfg ? ctx.cfg.business : {} });
     audit(ctx.db, { actor: 'user:' + user.id, action: 'invoice.pdf', subject: String(params.id) });
     res.writeHead(200, { 'content-type': 'application/pdf', 'content-disposition': 'attachment; filename="' + String(inv.invoiceNumber || 'invoice').replace(/[^A-Za-z0-9-]/g, '') + '.pdf"', 'content-length': pdf.length, 'cache-control': 'no-store', ...secHeaders() });
     res.end(pdf);

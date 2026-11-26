@@ -127,3 +127,34 @@ test('invoices: dynamic pay session creation', async () => {
   const updatedInv = invoices.getInvoice(ctx, inv.code);
   assert.equal(updatedInv.dynamicAccountId, paySession.session.sessionId);
 });
+
+test('invoices: strict FX mode fails closed without a fresh quote and PDF renders business identity', async () => {
+  const ctx = setupCtx();
+  ctx.env.DOVI_STRICT_FX = '1';
+  const u = user(ctx, 'invstrict');
+  assert.throws(() => {
+    invoices.createInvoice(ctx, {
+      userId: u.id,
+      title: 'Audit',
+      customerName: 'Acme',
+      currency: 'NGN',
+      lineItems: [{ description: 'Review', quantity: 1, unitPrice: '15000' }],
+    });
+  }, (e) => e.code === 'rate_unavailable');
+
+  const inv = invoices.createInvoice(ctx, {
+    userId: u.id,
+    title: 'USD Advisory',
+    customerName: 'Acme',
+    currency: 'USD',
+    lineItems: [{ description: 'Advisory', quantity: 1, unitPrice: '250' }],
+  });
+  const pdfBuf = require('../server/pdf').invoicePdf({
+    ...inv,
+    business: { name: 'SmartCoded Labs Ltd', address: '12 Admiralty Way', country: 'Nigeria', regNumber: 'RC123456', taxId: 'TIN-99', email: 'support@dovi.finance' },
+  });
+  const text = pdfBuf.toString('latin1');
+  assert.match(text, /SmartCoded Labs Ltd/);
+  assert.match(text, /RC123456/);
+  assert.match(text, /support@dovi\.finance/);
+});

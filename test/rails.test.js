@@ -155,3 +155,50 @@ test('rails: health reports the rail, its banks and its recent events', async ()
   assert.ok(h.banks.cached >= 3);
   assert.ok(Array.isArray(h.lastEvents));
 });
+
+test('rails: split collection (kora) and payout (bankrail) settles buys and resolves names cleanly', async () => {
+  const ctx = makeCtx({ env: { DOVI_NETWORK: 'sepolia', DOVI_NAIRA: '1', DOVI_PAYOUT_PROVIDER: 'bankrail', DOVI_COLLECT_PROVIDER: 'kora' } });
+  ctx.env = { DOVI_NAIRA: '1', DOVI_PAYOUT_PROVIDER: 'bankrail', DOVI_COLLECT_PROVIDER: 'kora', DOVI_NAIRA_LIVE: '1' };
+  ctx.fetch = async () => ({ ok: true, json: async () => ({ rates: { NGN: 1500 }, time_last_update_unix: 1 }) });
+  ctx.sent = [];
+  ctx.executor = {
+    async address() { return EXEC; },
+    async sendUsdc(a) { ctx.sent.push(a); return { txHash: '0x' + String(ctx.sent.length).padStart(64, '0') }; },
+  };
+  ctx.chain.found = { txHash: '0x' + 'ef'.repeat(32) };
+  let bankrailPays = 0;
+  ctx.bankrail = {
+    id: 'bankrail', test: false,
+    async banks() { return [{ code: '058', name: 'GTBank' }]; },
+    async createCounterparty() { return { id: 'cp_split' }; },
+    async createPaymentDetail() { return { id: 'pd_split' }; },
+    async payBank() { bankrailPays++; return { id: 'tr_split', status: 'pending', raw: 'new', reason: null }; },
+    async findByReference(ref) { return { id: 'tr_split', status: 'success', reference: ref }; },
+  };
+  let koraChecks = 0;
+  ctx.kora = {
+    id: 'kora', test: false,
+    async initCharge({ amountKobo }) { return { amountExpectedKobo: amountKobo.toString(), account: { bankName: 'Wema', accountNumber: '1122334455', accountName: 'DOVI SPLIT' } }; },
+    async getCharge() { koraChecks++; return { status: 'success', amountPaidKobo: '500000' }; },
+    async resolve({ account }) { return { accountName: 'Resolved ' + account.slice(-4) }; },
+  };
+  const u = user(ctx, 'x:9611', [['x', '9611', '@split']]);
+  setAddress(ctx.db, u.id, 'base', ADDR.alice, ctx.now());
+
+  const buy = await naira.buyStart(ctx, { userId: u.id, amountNgn: '5000' });
+  const row = ctx.db.prepare('SELECT rail FROM naira_orders WHERE id = ?').get(buy.id);
+  assert.equal(row.rail, 'kora', 'buy order records the collection partner rail, not bankrail');
+
+  await naira.tick(ctx);
+  assert.equal(koraChecks, 1, 'refreshBuy polls kora instead of calling bankrail.getCharge');
+  assert.equal((await naira.get(ctx, { userId: u.id, id: buy.id })).status, 'completed');
+
+  const resolved = await naira.resolveAccount(ctx, { bankCode: '058', accountNumber: '0123456789' });
+  assert.equal(resolved.accountName, 'Resolved 6789');
+
+  const prep = await naira.sellPrepare(ctx, { userId: u.id, amountMicro: '5000000', bank: { bankCode: '058', accountNumber: '0123456789' } });
+  const sellRow = ctx.db.prepare('SELECT rail FROM naira_orders WHERE id = ?').get(prep.orderId);
+  assert.equal(sellRow.rail, 'bankrail', 'sell order routes to bankrail payout rail');
+  await naira.sellConfirm(ctx, { userId: u.id, id: prep.orderId });
+  assert.equal(bankrailPays, 1);
+});

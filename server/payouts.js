@@ -89,12 +89,25 @@ async function createRun(ctx, { userId, title, items, idempotencyKey = null, loc
   const named = await resolveNames(ctx, parsed);
   const totalKobo = named.reduce((a, i) => a + i.amountKobo, 0n);
   const biggest = named.reduce((a, i) => (i.amountKobo > a ? i.amountKobo : a), 0n);
+  try { require('./limits').checkFiatPayoutAccess(ctx.db, ctx.env, userId, totalKobo); }
+  catch (e) { throw new PayoutError(e.code || 'kyc_required', e.message || 'Verification required for bank payouts.', e.status || 403); }
+  const env = ctx.env || {};
+  if (env.DOVI_PAYOUT_MAX_ITEM_KOBO && /^\d+$/.test(String(env.DOVI_PAYOUT_MAX_ITEM_KOBO)) && biggest > BigInt(env.DOVI_PAYOUT_MAX_ITEM_KOBO)) {
+    throw new PayoutError('above_item_cap', 'Each transfer in a run can be at most ' + naira.ngnText(BigInt(env.DOVI_PAYOUT_MAX_ITEM_KOBO)) + '.', 409);
+  }
+  if (env.DOVI_PAYOUT_MAX_RUN_KOBO && /^\d+$/.test(String(env.DOVI_PAYOUT_MAX_RUN_KOBO)) && totalKobo > BigInt(env.DOVI_PAYOUT_MAX_RUN_KOBO)) {
+    throw new PayoutError('above_run_cap', 'A payout run can move at most ' + naira.ngnText(BigInt(env.DOVI_PAYOUT_MAX_RUN_KOBO)) + '.', 409);
+  }
+  const payoutFeeBpsRaw = env.DOVI_PAYOUT_FEE_BPS && /^\d+$/.test(String(env.DOVI_PAYOUT_FEE_BPS)) ? Number(env.DOVI_PAYOUT_FEE_BPS) : naira.FEE_BPS;
+  const payoutFeeBps = Math.min(150, Math.max(0, payoutFeeBpsRaw));
   try { await require('./rails').checkLimits(ctx, { totalKobo, itemKobo: biggest, userId }); }
   catch (e) { throw new PayoutError(e.code || 'rail_limits', e.message || 'That run is outside the rail limits.', e.status || 409); }
-  const q = await naira.quoteFor(ctx, 'sell', totalKobo);
+  const q = await naira.quoteFor(ctx, 'sell', totalKobo, null, payoutFeeBps);
   if (q.usdcMicro < naira.MIN_USDC_MICRO) throw new PayoutError('below_minimum', 'The run must be at least ' + formatUsd(naira.MIN_USDC_MICRO) + '.');
   const totalMicro = q.usdcMicro;
 
+  const prov = naira.payoutProvider(ctx) || r.provider;
+  const railId = prov ? (prov.id || r.id) : r.id;
   const runId = newRunId();
   const t = nowMs(ctx);
   const deposit = getAddress(await ctx.executor.address());
@@ -106,7 +119,7 @@ async function createRun(ctx, { userId, title, items, idempotencyKey = null, loc
     ctx.db.prepare(`
       INSERT INTO payout_runs (id, user_id, title, rail, status, total_ngn_kobo, total_usdc_micro, rate_milli, fee_bps, deposit_address, item_count, idempotency_key, created_at, updated_at)
       VALUES (?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(runId, userId, cleanTitle, r.id, totalKobo.toString(), totalMicro.toString(), q.rateMilli.toString(), naira.FEE_BPS, deposit, named.length, key, t, t);
+    `).run(runId, userId, cleanTitle, railId, totalKobo.toString(), totalMicro.toString(), q.rateMilli.toString(), payoutFeeBps, deposit, named.length, key, t, t);
 
     const ins = ctx.db.prepare(`
       INSERT INTO payout_run_items (run_id, position, bank_code, bank_name, account_number, account_name, amount_ngn_kobo, usdc_micro, status, created_at, updated_at)
@@ -135,7 +148,7 @@ async function createRun(ctx, { userId, title, items, idempotencyKey = null, loc
         { label: 'People paid', value: String(named.length) },
         { label: 'You send', value: formatUsd(totalMicro) },
         { label: 'Rate', value: 'NGN ' + (Number(q.rateMilli) / 1000).toFixed(2) + ' per $1' },
-        { label: 'Fee', value: (naira.FEE_BPS / 100).toFixed(1) + '%' },
+        { label: 'Fee', value: (payoutFeeBps / 100).toFixed(1) + '%' },
         { label: 'Total in naira', value: naira.ngnText(totalKobo) },
       ],
       note: r.simulated ? 'Test mode: no real naira moves. The run is simulated end to end.' : 'Each person is paid to their own bank account. An account the bank rejects is sent back to you in USDC.',

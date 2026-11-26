@@ -40,10 +40,14 @@ function generateInvoiceNumber(db) {
   return 'INV-' + year + '-' + randomSuffix;
 }
 
-/* uses the cached live rate when it is present, so an invoice is never priced off a fixed guess */
+/* uses a fresh cached live rate when present; under strict FX mode refuses to guess */
 function rateNow(ctx) {
   const c = ctx && ctx.fxCache;
-  if (c && c.v && c.v.available && c.v.rate > 0) return Number(c.v.rate);
+  const now = nowMs(ctx);
+  if (c && c.v && c.v.available && c.v.rate > 0 && (!c.at || now - c.at < 24 * 3600 * 1000)) return Number(c.v.rate);
+  if (ctx && ctx.env && ctx.env.DOVI_STRICT_FX === '1') {
+    throw new InvoiceError('rate_unavailable', 'The naira exchange rate is temporarily unavailable.', 503);
+  }
   return 1500;
 }
 
