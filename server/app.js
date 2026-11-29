@@ -4,6 +4,7 @@ const { HttpError, makeRouter, json, readJson, readRaw, clientIp, makeLimiter, o
 const { sessionIdentity, sessionInfo, issueSession, cookieFor, clearCookie, COOKIE } = require('./auth/session');
 const { loginWithIdentity, userFromSession } = require('./auth/login');
 const { startXLogin, finishXLogin, XLoginError } = require('./auth/xlogin');
+const passkey = require('./auth/passkey');
 const { resolveRecipient, lookupXHandle } = require('./auth/resolve');
 const waitlist = require('./waitlist');
 const paylinks = require('./paylinks');
@@ -155,6 +156,18 @@ function createApp(ctx) {
       throw e;
     }
   }, { rl: ['auth', 20] });
+
+  /* passkeys */
+  authed('POST', '/api/auth/passkey/begin', async ({ user }) => passkey.beginRegistration(ctx, user), { rl: ['auth', 30] });
+  authed('POST', '/api/auth/passkey/finish', async ({ user, body }) => { const r = passkey.finishRegistration(ctx, user, body); audit(ctx.db, { actor: 'user:' + user.id, action: 'auth.passkey.add' }); return r; }, { rl: ['auth', 30] });
+  authed('GET', '/api/auth/passkey/list', async ({ user }) => ({ passkeys: passkey.list(ctx, user) }));
+  authed('POST', '/api/auth/passkey/remove', async ({ user, body }) => passkey.remove(ctx, user, body.credentialId), { rl: ['auth', 30] });
+  pub('POST', '/api/auth/passkey/login/begin', async () => passkey.beginLogin(ctx), { rl: ['auth', 40] });
+  pub('POST', '/api/auth/passkey/login/finish', async ({ body, req }) => {
+    const r = passkey.finishLogin(ctx, body);
+    audit(ctx.db, { actor: 'user:' + r.user.id, action: 'auth.passkey' });
+    return { ok: true, __cookie: issueSession(ctx, req, r.identity, { secure }) };
+  }, { rl: ['auth', 40] });
 
   /* waitlist (served on dovi.finance through a proxy) */
   const wlRedirect = () => (ctx.env && ctx.env.WAITLIST_X_REDIRECT_URI) || 'https://dovi.finance/api/waitlist/x/callback';

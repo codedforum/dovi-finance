@@ -1,0 +1,55 @@
+import { icon, iconTile } from './icons.js?v=a94284768e';
+import { esc } from './format.js?v=a94284768e';
+
+function initials(name, handle) {
+  const s = String(name || handle || '').replace(/^@/, '').trim();
+  if (!s) return 'D';
+  const parts = s.split(/[\s._-]+/).filter(Boolean);
+  return (parts[0][0] + (parts[1] ? parts[1][0] : '')).toUpperCase().slice(0, 2);
+}
+
+export async function renderYou(root, session, { go }) {
+  const u = (session && session.user) || {};
+  const name = u.display_name || u.displayName || (u.handle ? '@' + String(u.handle).replace(/^@/, '') : 'DOVI member');
+  const handle = u.handle ? '@' + String(u.handle).replace(/^@/, '') : (u.email || 'Signed in');
+  root.innerHTML = [
+    '<div class="hub stagger">',
+    '<section class="profile-hero"><span class="pfp xl" aria-hidden="true">' + esc(initials(name, handle)) + '</span><div class="grow" style="min-width:0"><b>' + esc(name) + '</b><small>' + esc(handle) + '</small><div class="chips" style="margin:8px 0 0"><span class="chip">Base</span><span class="chip live"><span class="pulse-dot"></span>Verified login</span></div></div></section>',
+    '<div class="destgrid">',
+    '<button class="dest" data-a="account" type="button">' + iconTile('user') + '<b>Account</b><small>Profile, workspace, security and data.</small></button>',
+    '<button class="dest" data-a="passkey" type="button">' + iconTile('key', 'gold') + '<b>Passkeys</b><small>Sign in with your face or fingerprint.</small><span class="meta"><span class="chip soon" id="pkst">Add</span></span></button>',
+    '<button class="dest" data-a="invite" type="button">' + iconTile('users', 'lilac') + '<b>Invite friends</b><small>Your permanent invite code.</small></button>',
+    '<button class="dest" data-a="giveaways" type="button">' + iconTile('star', 'gold') + '<b>Giveaways</b><small>Pick winners from an X post.</small></button>',
+    '<button class="dest" data-a="agent" type="button">' + iconTile('spark', 'blue') + '<b>Ask DOVI</b><small>Plain words in, exact preview out.</small></button>',
+    '<a class="dest" href="/help">' + iconTile('globe', 'ink') + '<b>Help and safety</b><small>Fees, limits, recovery and support.</small></a>',
+    '</div>',
+    '<div class="split">',
+    '<div><h2 class="sec">Security</h2><div class="listcard">',
+    '<button class="hrow" data-a="passkey" type="button">' + iconTile('key', 'gold') + '<span class="grow"><b>Passkey</b><small>Faster than an email code, tied to this device.</small></span><span class="end" id="pkrow">Add</span></button>',
+    '<button class="hrow" data-a="account" type="button">' + iconTile('shield', 'blue') + '<span class="grow"><b>Login methods</b><small>Email, Google and X, all linked to one account.</small></span><span class="end">' + icon('up', 16) + '</span></button>',
+    '<button class="hrow" data-a="account" type="button">' + iconTile('refresh') + '<span class="grow"><b>Recovery</b><small>Move this account to a new login, with a cancel window.</small></span><span class="end">' + icon('up', 16) + '</span></button>',
+    '</div>',
+    '<h2 class="sec">Data</h2><div class="listcard"><button class="hrow" data-a="mydata" type="button">' + iconTile('doc', 'ink') + '<span class="grow"><b>Download my data</b><small>Everything DOVI holds about you, in one file.</small></span><span class="end">' + icon('up', 16) + '</span></button><a class="hrow" href="/privacy">' + iconTile('shield') + '<span class="grow"><b>Privacy policy</b><small>What we store and why.</small></span></a><a class="hrow" href="/terms">' + iconTile('doc', 'gold') + '<span class="grow"><b>Terms of service</b><small>The rules of the road.</small></span></a></div>',
+    '</div>',
+    '<div class="side"><h2 class="sec">Shortcuts</h2><div class="listcard"><button class="hrow" data-a="statements" type="button">' + iconTile('doc', 'blue') + '<span class="grow"><b>Statements</b><small>Monthly record for any month.</small></span><span class="end">' + icon('up', 16) + '</span></button><button class="hrow" data-a="autopay" type="button">' + iconTile('spark', 'gold') + '<span class="grow"><b>Pay from X</b><small>A tweet becomes a payment.</small></span><span class="end">' + icon('up', 16) + '</span></button><button class="hrow" data-a="links" type="button">' + iconTile('link', 'lilac') + '<span class="grow"><b>Payment links</b><small>Your pay-me link.</small></span><span class="end">' + icon('up', 16) + '</span></button></div><p class="hint" style="text-align:center;margin-top:14px">DOVI on Base. Not a bank deposit.</p><button class="btn ghost block" data-a="signout" type="button">Sign out</button></div>',
+    '</div>',
+    '</div>'
+  ].join('');
+
+  root.addEventListener('click', async (ev) => {
+    const a = ev.target.closest('[data-a]'); if (!a) return;
+    const k = a.dataset.a;
+    if (k === 'passkey') {
+      const { addPasskey } = await import('./passkey.js?v=a94284768e');
+      return addPasskey({ root });
+    }
+    if (k === 'mydata') {
+      const { openMyData } = await import('./mydata.js?v=a94284768e');
+      if (typeof openMyData === 'function') return openMyData(session);
+      return go('account');
+    }
+    if (k === 'signout') { try { await import('./api.js?v=a94284768e').then((m) => m.api('/api/auth/signout', { method: 'POST', body: {} })); } catch { /* sign out is best effort */ } location.href = '/app'; return; }
+    return go(k);
+  });
+  import('./passkey.js?v=a94284768e').then((m) => m.passkeyCount()).then((n) => { const a = root.querySelector('#pkst'); const b = root.querySelector('#pkrow'); if (a) a.textContent = n ? 'Ready' : 'Add'; if (b) b.textContent = n ? 'Ready' : 'Add'; }).catch(() => {});
+}

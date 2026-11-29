@@ -19,14 +19,18 @@ import { renderAccount, openAccountSheet, loadAccount, setTopAvatar } from './ac
 import { renderPayroll } from './payroll.js?v=a94284768e';
 import { renderInvoices } from './invoices.js?v=a94284768e';
 import { renderPots } from './pots.js?v=a94284768e';
+import { renderMoney } from './money.js?v=a94284768e';
+import { renderBusiness } from './business.js?v=a94284768e';
+import { renderYou } from './you.js?v=a94284768e';
 import { loadWorkspace } from './workspace.js?v=a94284768e';
 import { startNotifications, openPanel } from './notify.js?v=a94284768e';
 import { $, $$, toast, errorText } from './ui.js?v=a94284768e';
 
-const SCREENS = { home: renderHome, send: renderSend, activity: renderActivity, agent: renderAgent, account: renderAccount, batch: renderBatch, withdraw: renderWithdraw, autopay: renderAutopay, keys: renderAgentKeys, links: renderLinks, invite: renderInvite, giveaways: renderGiveaways, statements: renderStatements, payroll: renderPayroll, invoices: renderInvoices, pots: renderPots };
+const SCREENS = { home: renderHome, send: renderSend, activity: renderActivity, agent: renderAgent, account: renderAccount, batch: renderBatch, withdraw: renderWithdraw, autopay: renderAutopay, keys: renderAgentKeys, links: renderLinks, invite: renderInvite, giveaways: renderGiveaways, statements: renderStatements, payroll: renderPayroll, invoices: renderInvoices, pots: renderPots, money: renderMoney, business: renderBusiness, you: renderYou };
+const TAB_OF = { home: 'home', send: 'send', money: 'money', activity: 'money', withdraw: 'money', addmoney: 'money', pots: 'money', statements: 'money', business: 'business', payroll: 'business', invoices: 'business', batch: 'business', links: 'business', keys: 'business', autopay: 'business', you: 'you', account: 'you', invite: 'you', giveaways: 'you', agent: 'you', mydata: 'you' };
 const session = { address: null, user: null };
 
-const TITLES = { home: 'Home', send: 'Send dollars', activity: 'Activity', agent: 'Ask DOVI', account: 'Account', batch: 'Pay many people', withdraw: 'Withdraw', autopay: 'Pay from X', links: 'Payment links', invite: 'Invite friends', giveaways: 'Giveaways', statements: 'Statements', keys: 'Agent keys', payroll: 'Payroll', invoices: 'Invoices', pots: 'Pots' };
+const TITLES = { home: 'Home', money: 'Money', business: 'Business', you: 'You', send: 'Send dollars', activity: 'Activity', agent: 'Ask DOVI', account: 'Account', batch: 'Pay many people', withdraw: 'Withdraw', autopay: 'Pay from X', links: 'Payment links', invite: 'Invite friends', giveaways: 'Giveaways', statements: 'Statements', keys: 'Agent keys', payroll: 'Payroll', invoices: 'Invoices', pots: 'Pots' };
 const escHtml = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function current() { const h = (location.hash || '#home').slice(1); return SCREENS[h] ? h : 'home'; }
@@ -36,7 +40,7 @@ function go(name) { if (location.hash !== '#' + name) location.hash = name; else
 function show() {
   try { if (sessionStorage.getItem('dovi.pay') && current() !== 'send') { location.hash = 'send'; return; } } catch { /* storage blocked */ }
   const name = current();
-  $$('.tab').forEach((t) => (t.dataset.t === name ? t.setAttribute('aria-current', 'page') : t.removeAttribute('aria-current')));
+  const tab = TAB_OF[name] || 'home'; $$('.tab').forEach((t) => (t.dataset.t === tab ? t.setAttribute('aria-current', 'page') : t.removeAttribute('aria-current')));
   const view = $('#view'); view.innerHTML = ''; view.dataset.screen = name;
   const root = document.createElement('div'); root.className = 'screen'; view.appendChild(root);
   const title = TITLES[name] || 'DOVI';

@@ -34,6 +34,8 @@
 <link rel="modulepreload" href="/js/wallet.js?v=dev">
 <link rel="modulepreload" href="/js/format.js?v=dev">
 <link rel="modulepreload" href="/js/ui.js?v=dev">
+<link rel="modulepreload" href="/js/icons.js?v=dev">
+<link rel="modulepreload" href="/js/passkey.js?v=dev">
 <link rel="modulepreload" href="/js/signin.js?v=dev">
 <link rel="modulepreload" href="/js/fx.js?v=dev">
 <link rel="modulepreload" href="/js/flow.js?v=dev">
@@ -64,6 +66,9 @@
 <link rel="modulepreload" href="/js/payroll.js?v=dev">
 <link rel="modulepreload" href="/js/invoices.js?v=dev">
 <link rel="modulepreload" href="/js/pots.js?v=dev">
+<link rel="modulepreload" href="/js/money.js?v=dev">
+<link rel="modulepreload" href="/js/business.js?v=dev">
+<link rel="modulepreload" href="/js/you.js?v=dev">
 <link rel="modulepreload" href="/js/notify.js?v=dev">
 <link rel="modulepreload" href="/js/app.js?v=dev">
 <!--/preload-->
@@ -77,10 +82,11 @@
 </div></header>
 <main class="shell" id="view" tabindex="-1"><h1 class="sr">DOVI app: send and claim USDC on Base</h1><div class="skeleton" style="height:150px"></div></main>
 <nav class="tabbar" aria-label="Main"><div class="in">
-  <button class="tab" data-t="home" type="button"><span class="ti" aria-hidden="true">⌂</span>Home</button>
-  <button class="tab" data-t="send" type="button"><span class="ti" aria-hidden="true">↗</span>Send</button>
-  <button class="tab" data-t="activity" type="button"><span class="ti" aria-hidden="true">≡</span>Activity</button>
-  <button class="tab" data-t="agent" type="button"><span class="ti" aria-hidden="true">✦</span>Ask</button>
+  <button class="tab" data-t="home" type="button"><svg class="ic" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5M5.5 9v11h13V9"/></svg><b>Home</b></button>
+  <button class="tab" data-t="send" type="button"><svg class="ic" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12 20 4l-4 16-4.5-6.5L4 12Z"/></svg><b>Send</b></button>
+  <button class="tab" data-t="money" type="button"><svg class="ic" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h18v10H3zM7 12h.01M17 12h.01M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z"/></svg><b>Money</b></button>
+  <button class="tab" data-t="business" type="button"><svg class="ic" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h18v11H3zM9 8V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/></svg><b>Business</b></button>
+  <button class="tab" data-t="you" type="button"><svg class="ic" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0"/></svg><b>You</b></button>
 </div></nav>
 <script type="module" src="/js/app.js?v=a94284768e"></script>
 <noscript><div style="padding:24px"><h2>Send and claim USDC on Base</h2><p>DOVI lets you send dollars to an X handle or email. Claim with one login, or cash out to Nigerian naira.</p><p><a href="/help">Help and safety guide</a> &nbsp; <a href="/terms">Terms of service</a> &nbsp; <a href="/privacy">Privacy policy</a></p></div></noscript>

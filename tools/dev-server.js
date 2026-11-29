@@ -60,6 +60,14 @@ const json = (res, code, o) => { res.writeHead(code, { 'content-type': 'applicat
 
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://localhost');
+  if (req.method === 'GET' && u.pathname === '/api/dev/login') {
+    const identity = u.searchParams.get('identity') || 'email:alice@mail.com';
+    const label = u.searchParams.get('label') || null;
+    const user = userFromSession(ctx, identity, { label });
+    res.writeHead(200, { 'content-type': 'text/html', 'set-cookie': cookieFor(ctx.sessions.mint(identity), { secure: false }) });
+    res.end('<p>signed in as ' + identity + ' user ' + user.id + '</p>');
+    return;
+  }
   if (u.pathname === '/api/dev/login' && req.method === 'POST') {
     const { identity, label } = await readBody(req);
     const user = userFromSession(ctx, identity, { label });

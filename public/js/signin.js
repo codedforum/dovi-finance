@@ -2,6 +2,8 @@ import { api } from './api.js?v=a94284768e';
 import * as wallet from './wallet.js?v=a94284768e';
 import { sheet, busy, errorText, logo } from './ui.js?v=a94284768e';
 import { esc } from './format.js?v=a94284768e';
+import { icon } from './icons.js?v=a94284768e';
+import { passkeySupported, signInWithPasskey, passkeyErrorText } from './passkey.js?v=a94284768e';
 
 export async function signInSheet({ title = 'Sign in to DOVI', lead = 'No wallet to install and no seed phrase. We will make a dollar account for you.', next = '/app' } = {}) {
   const opts = await wallet.authOptions();
@@ -18,6 +20,14 @@ export async function signInSheet({ title = 'Sign in to DOVI', lead = 'No wallet
     const xb = so.querySelector('#xbtn'); if (xb) xb.addEventListener('click', () => { const v = invite(); xb.href = '/api/auth/x/start?return=' + encodeURIComponent(next) + (v ? '&invite=' + encodeURIComponent(v) : ''); });
     so.insertAdjacentHTML('beforeend', '<div id="g"></div>');
     if (opts.google) wallet.googleButton(so.querySelector('#g'), (e) => (e ? fail(e) : ok())).catch(fail);
+    if (passkeySupported()) {
+      so.insertAdjacentHTML('beforeend', '<button class="btn block" id="pkb" type="button" style="margin-top:10px">' + icon('key', 16) + ' Use a passkey</button>');
+      const pkb = so.querySelector('#pkb');
+      pkb.addEventListener('click', async () => {
+        try { await busy(pkb, async () => { await signInWithPasskey(); await wallet.start(); }); ok(); }
+        catch (e) { msg.textContent = passkeyErrorText(e); msg.hidden = false; }
+      });
+    }
     so.insertAdjacentHTML('beforeend', '<div class="divider">or use your email</div><form id="ef" novalidate><label class="field" for="em">Email</label><input class="input" id="em" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required><button class="btn block mint" type="submit" style="margin-top:12px">Send me a code</button></form>');
     const ef = so.querySelector('#ef');
     ef.addEventListener('submit', async (ev) => {
