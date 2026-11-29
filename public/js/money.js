@@ -5,11 +5,37 @@ import { openAddMoney } from './addmoney.js?v=a94284768e';
 import { nairaOptions, openNairaSell } from './naira.js?v=a94284768e';
 import { toast } from './ui.js?v=a94284768e';
 
+function statUsd(v) {
+  try {
+    if (typeof v === 'bigint') return usd(v);
+    if (v == null || v === '') return '$0.00';
+    if (typeof v === 'number') {
+      if (!Number.isFinite(v)) return '$0.00';
+      return usd(BigInt(Math.trunc(v)));
+    }
+    const s = String(v).trim();
+    if (!/^-?\d+$/.test(s)) return '$0.00';
+    return usd(BigInt(s));
+  } catch {
+    return '$0.00';
+  }
+}
+
+function nairaAmt(v) {
+  try {
+    const n = typeof v === 'bigint' ? Number(v) : Number(v);
+    const safe = Number.isFinite(n) ? Math.round(n) : 0;
+    return '₦' + safe.toLocaleString('en-NG');
+  } catch {
+    return '₦0';
+  }
+}
+
 export async function renderMoney(root, session, { go }) {
   root.innerHTML = [
     '<div class="hub stagger">',
     '<div class="hub-head"><div><span class="kick">Money</span><h1>Move it, hold it, cash it out.</h1><p>Dollars on Base, naira in your bank, one balance to watch.</p></div></div>',
-    '<section class="ratecard" id="rate" aria-label="Naira rate"><span class="itile t-ink">' + icon('bounce', 20) + '</span><div class="grow"><small>Naira right now</small><b id="rv">Checking</b></div><span class="chip live"><span class="pulse-dot"></span>Live</span></section>',
+    '<section class="ratecard" id="rate" aria-label="Naira rate"><span class="itile t-ink">' + icon('bounce', 20) + '</span><div class="grow"><small>Naira right now</small><b id="rv">Checking</b></div><span class="chip live" id="rchip"><span class="pulse-dot"></span>Live</span></section>',
     '<section class="illus"><img src="/brand/naira-cashout.webp" alt="" width="1200" height="800" loading="lazy" decoding="async"><div class="cap"><b>Dollars in, naira out.</b><small>Rate shown before you confirm. Most banks land the same hour.</small></div></section>',
     '<div class="destgrid">',
     '<button class="dest" data-a="add" type="button">' + iconTile('plus') + '<b>Add money</b><small>Fund with USDC on Base or a card partner.</small><span class="meta"><span class="chip soon">Instant</span></span></button>',
@@ -20,7 +46,7 @@ export async function renderMoney(root, session, { go }) {
     '<button class="dest" data-a="activity" type="button">' + iconTile('clock') + '<b>Activity</b><small>Every send, claim, return and cashout.</small></button>',
     '</div>',
     '<div class="split">',
-    '<div><h2 class="sec">This month</h2><div class="statrow" id="mstats"><div class="st"><small>In</small><b id="sin">0.00</b></div><div class="st"><small>Out</small><b id="sout">0.00</b></div><div class="st"><small>Naira</small><b id="sngn">0</b></div></div>',
+    '<div><h2 class="sec">This month</h2><div class="statrow" id="mstats"><div class="st"><small>In</small><b id="sin">$0.00</b></div><div class="st"><small>Out</small><b id="sout">$0.00</b></div><div class="st"><small>Naira</small><b id="sngn">₦0</b></div></div>',
     '<h2 class="sec">Cashout, step by step</h2><div class="listcard"><button class="hrow" data-a="cashout" type="button">' + iconTile('bank', 'lilac') + '<span class="grow"><b>Pick a bank, get it next</b><small>Name check before you confirm, no typing an account number twice.</small></span><span class="end">' + icon('up', 16) + '</span></button><div class="hrow">' + iconTile('shield', 'blue') + '<span class="grow"><b>Rate locked for 15 minutes</b><small>You see naira before your dollars move.</small></span></div><div class="hrow">' + iconTile('clock', 'gold') + '<span class="grow"><b>Lands in minutes</b><small>Most banks settle the same hour. Failures refund to this balance.</small></span></div></div></div>',
     '<div class="side"><h2 class="sec">Balance</h2><div class="listcard" style="padding:16px"><small class="mini" style="margin:0">Your dollars</small><b id="mb" style="display:block;font-family:var(--serif);font-size:38px;letter-spacing:-.03em;line-height:1.1">0.00</b><p class="hint" id="mn" style="margin:4px 0 0">USDC on Base</p><button class="btn mint block" data-a="add" type="button" style="margin-top:12px">Add money</button></div>' + '<h2 class="sec">Tip</h2><div class="card" style="padding:14px"><b style="font-size:14px">Send by handle</b><p class="hint" style="margin:4px 0 10px">The fastest way to pay someone. They do not need a wallet, only a login.</p><button class="btn ghost block" data-a="send" type="button">Send dollars</button></div></div>',
     '</div>',
@@ -54,12 +80,28 @@ export async function renderMoney(root, session, { go }) {
       let inc = 0; let out = 0;
       for (const x of rows) { const d = new Date(x.createdAt); if (d.getUTCMonth() !== month || d.getUTCFullYear() !== year) continue; if (['claim_received', 'receive', 'topup'].includes(x.kind)) inc += Number(x.amountMicro) || 0; else if (['send', 'claim_sent', 'withdraw', 'cashout'].includes(x.kind)) out += Number(x.amountMicro) || 0; }
       const si = root.querySelector('#sin'); const so = root.querySelector('#sout'); const sn = root.querySelector('#sngn');
-      if (si) si.textContent = usd(inc).replace('$', '');
-      if (so) so.textContent = usd(out).replace('$', '');
-      if (sn && fx && fx.available) sn.textContent = 'N' + Math.round((Number(session.balanceMicro) / 1e6) * fx.rate).toLocaleString('en-NG');
+      if (si) si.textContent = statUsd(inc);
+      if (so) so.textContent = statUsd(out);
+      if (sn) {
+        const rate = fx && fx.available ? Number(fx.rate) : NaN;
+        const micro = session ? session.balanceMicro : null;
+        const base = typeof micro === 'bigint' ? Number(micro) : Number(micro);
+        sn.textContent = Number.isFinite(rate) && Number.isFinite(base) ? nairaAmt((base / 1e6) * rate) : nairaAmt(0);
+      }
     } catch { /* the summary is optional */ }
   }
-  api('/api/public/fx').then((r) => { fx = r; const el = root.querySelector('#rv'); if (el && r && r.available) el.textContent = 'N' + Number(r.rate).toLocaleString('en-NG') + ' per $1'; else if (el) el.textContent = 'Rate unavailable'; load(); }).catch(() => { const el = root.querySelector('#rv'); if (el) el.textContent = 'Rate unavailable'; });
+  function paintRate(r) {
+    const el = root.querySelector('#rv');
+    const chip = root.querySelector('#rchip');
+    const rate = r && r.available ? Number(r.rate) : NaN;
+    const ok = Number.isFinite(rate);
+    if (el) el.textContent = ok ? ('₦' + rate.toLocaleString('en-NG') + ' per $1') : 'Rate unavailable';
+    if (!chip) return;
+    if (ok) { chip.className = 'chip live'; chip.innerHTML = '<span class="pulse-dot"></span>Live'; return; }
+    chip.className = 'chip soon';
+    chip.textContent = 'Offline';
+  }
+  api('/api/public/fx').then((r) => { fx = r; paintRate(r); load(); }).catch(() => { paintRate(null); });
   load();
   return Promise.resolve();
 }

@@ -906,10 +906,23 @@ function createApp(ctx) {
       if ((req.method === 'GET' || req.method === 'HEAD') && pathname === '/waitlist') { res.writeHead(302, { location: '/app', 'cache-control': 'no-store' }); res.end(); return; }
       if ((req.method === 'GET' || req.method === 'HEAD') && serveStatic(ctx.cfg.publicDir, pathname, req, res, PAGES)) return;
       if (pathname.startsWith('/api/')) return json(res, 404, { error: 'not_found', message: 'Not found.' });
+      if ((req.method === 'GET' || req.method === 'HEAD') && /text\/html/i.test(String(req.headers.accept || ''))) {
+        if (req.method === 'HEAD') {
+          res.writeHead(404, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', ...secHeaders() });
+          res.end();
+          return;
+        }
+        sendHtml(res, 404, notFoundHtml());
+        return;
+      }
       return json(res, 404, { error: 'not_found', message: 'Not found.' }, secHeaders());
     } catch (e) { fail(e); }
   }
   return { handler, router };
+}
+
+function notFoundHtml() {
+  return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Page not found | DOVI</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f3efe6;color:#07130f;font:16px/1.45 system-ui,sans-serif}main{max-width:28rem;padding:32px 20px;text-align:center}.mark{margin:0 0 18px;font-weight:900;letter-spacing:.14em}h1{margin:0 0 8px;font-size:32px;line-height:1.1}p{margin:0 0 20px}nav{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}a{display:inline-block;padding:12px 16px;border-radius:12px;font-weight:800;text-decoration:none}a.mint{background:#24e47d;color:#07130f}a.ghost{color:#07130f;border:1px solid #07130f}</style></head><body><main><p class="mark">DOVI</p><h1>Page not found</h1><p>That link does not go anywhere.</p><nav><a class="mint" href="/app">Open DOVI</a><a class="ghost" href="/">Home</a></nav></main></body></html>';
 }
 
 module.exports = { createApp };

@@ -8,10 +8,20 @@ function initials(name, handle) {
   return (parts[0][0] + (parts[1] ? parts[1][0] : '')).toUpperCase().slice(0, 2);
 }
 
+function idLabel(u, kind) {
+  const list = u && Array.isArray(u.identities) ? u.identities : [];
+  const hit = list.find((i) => i && i.kind === kind && i.label != null && String(i.label).trim());
+  return hit ? String(hit.label).trim() : '';
+}
+
 export async function renderYou(root, session, { go }) {
   const u = (session && session.user) || {};
-  const name = u.display_name || u.displayName || (u.handle ? '@' + String(u.handle).replace(/^@/, '') : 'DOVI member');
-  const handle = u.handle ? '@' + String(u.handle).replace(/^@/, '') : (u.email || 'Signed in');
+  const xRaw = idLabel(u, 'x');
+  const xAt = xRaw ? '@' + xRaw.replace(/^@/, '') : '';
+  const email = idLabel(u, 'email');
+  const named = u.name != null ? String(u.name).trim() : '';
+  const name = named || xAt || email || 'DOVI member';
+  const handle = xAt || email || 'Signed in';
   root.innerHTML = [
     '<div class="hub stagger">',
     '<section class="profile-hero"><span class="pfp xl" aria-hidden="true">' + esc(initials(name, handle)) + '</span><div class="grow" style="min-width:0"><b>' + esc(name) + '</b><small>' + esc(handle) + '</small><div class="chips" style="margin:8px 0 0"><span class="chip">Base</span><span class="chip live"><span class="pulse-dot"></span>Verified login</span></div></div></section>',

@@ -35,12 +35,22 @@ function startCountdown(el, initialSeconds) {
   update();
 }
 
+function showInvoiceState(root, title, body) {
+  root.innerHTML = '<div class="card paycard"><div class="pay-gone"><span aria-hidden="true">?</span><h2>' + esc(title) + '</h2><p>' + esc(body) + '</p><a class="btn block" href="/app">Go to DOVI</a></div></div>';
+}
+
+function invoiceMissing(err) {
+  if (!err) return false;
+  if (err.status === 404 || err.code === 'not_found') return true;
+  return /invoice not found/i.test(String(err.message || ''));
+}
+
 async function renderInvoice() {
   const root = document.getElementById('view');
   const code = getInvoiceCode();
 
   if (!code) {
-    root.innerHTML = '<div class="card err">No invoice code specified.</div>';
+    showInvoiceState(root, 'Invoice not found', 'This invoice link is not valid or was withdrawn.');
     return;
   }
 
@@ -48,7 +58,8 @@ async function renderInvoice() {
   try {
     res = await api('/api/v1/invoices/public/' + encodeURIComponent(code));
   } catch (err) {
-    root.innerHTML = '<div class="card err">Could not load invoice: ' + esc(errorText(err)) + '</div>';
+    if (invoiceMissing(err)) showInvoiceState(root, 'Invoice not found', 'This invoice link is not valid or was withdrawn.');
+    else showInvoiceState(root, 'Could not load invoice', errorText(err));
     return;
   }
 
