@@ -296,6 +296,12 @@ async function prepareReclaimChecked(ctx, args) {
     const on = await ctx.chain.readClaim(args.claimId);
     if (!on || /^0x0+$/i.test(String(on.sender || '0x0'))) throw new ClaimError('legacy_claim', 'This payment was made on an earlier test version of DOVI that is no longer connected, so it cannot be taken back here. It holds test money only.', 409);
     if (on.status !== ON.OPEN) throw new ClaimError('not_open', 'This payment is no longer open on Base. Refresh to see its latest status.', 409);
+    const after = ctx.chain.readLock ? Number(await ctx.chain.readLock(args.claimId)) : 0;
+    const now = nowSec(ctx);
+    if (after && now <= after) {
+      const when = new Date(after * 1000).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+      throw new ClaimError('guaranteed', 'This payment is guaranteed to the recipient until ' + when + '. You can take it back after that.', 409);
+    }
   }
   return out;
 }
