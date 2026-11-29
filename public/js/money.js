@@ -44,6 +44,7 @@ export async function renderMoney(root, session, { go }) {
 
   let fx = null;
   async function load() {
+    if (!session.address) return;
     try { const b = await api('/api/wallet/balance?address=' + encodeURIComponent(session.address)); session.balanceMicro = b.micro; const el = root.querySelector('#mb'); if (el) el.textContent = usd(b.micro).replace('$', ''); }
     catch { /* the balance is refreshed on the next visit */ }
     try {

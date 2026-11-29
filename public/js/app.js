@@ -90,14 +90,8 @@ async function gate() {
 async function boot() {
   const me = await gate();
   if (!me) return;
-  try {
-    await wallet.start();
-    session.address = await wallet.address();
-    session.user = me.user;
-    if (me.user.address !== session.address) await api('/api/me/address', { method: 'POST', body: { address: session.address } });
-  } catch (e) { $('#view').innerHTML = '<div class="empty"><div class="big" aria-hidden="true">!</div><h3>Your wallet is not ready</h3><p>' + escHtml(errorText(e)) + '</p><button class="btn" id="rt" type="button">Try again</button></div>'; $('#rt').addEventListener('click', boot); return; }
-  await loadWorkspace().catch(() => {});
-  startNotifications($('#bell'));
+  session.user = me.user;
+
   const frozenBanner = (on) => {
     let el = document.getElementById('fzb');
     if (!on) { if (el) el.remove(); return; }
@@ -107,16 +101,37 @@ async function boot() {
     const tb = document.querySelector('.topbar'); if (tb) tb.insertAdjacentElement('afterend', el);
     el.querySelector('#fzu').addEventListener('click', async () => { try { await api('/api/account/unfreeze', { method: 'POST', body: {} }); frozenBanner(false); document.dispatchEvent(new CustomEvent('dovi:freeze', { detail: false })); toast({ title: 'Account unfrozen', ms: 3000 }); } catch (e) { toast({ title: 'Could not unfreeze', body: errorText(e), tone: 'bad', icon: '!' }); } });
   };
+  const walletBanner = (e) => {
+    const old = document.getElementById('wrb'); if (old) old.remove();
+    const el = document.createElement('div'); el.id = 'wrb'; el.className = 'freezebar'; el.setAttribute('role', 'status');
+    el.innerHTML = '<span>Your wallet is still connecting. Reading works, sending waits.</span><button class="btn sm" id="wbr" type="button">Retry</button>';
+    const tb = document.querySelector('.topbar'); if (tb) tb.insertAdjacentElement('afterend', el);
+    el.querySelector('#wbr').addEventListener('click', () => { el.remove(); boot(); });
+    el.title = errorText(e);
+  };
+
+  // Draw the app first, then connect the wallet in parallel. A cold CDP SDK load must
+  // never hold the first screen on a skeleton.
   frozenBanner(!!me.user.frozen);
-  api('/api/recovery/mine').then((r) => { if (r && r.incoming && r.incoming.length) { const rb = document.createElement('div'); rb.className = 'freezebar'; rb.setAttribute('role', 'alert'); rb.innerHTML = '<span>Someone asked to move your account to a new login. If this was not you, cancel it in Account.</span><a class="btn sm" href="#account">Open</a>'; const tb1 = document.querySelector('.topbar'); if (tb1) tb1.insertAdjacentElement('afterend', rb); } }).catch(() => {});
   if (me.user.held) { const hb = document.createElement('div'); hb.className = 'freezebar'; hb.setAttribute('role', 'status'); hb.innerHTML = '<span>Your account is on hold, so sending is paused. Contact support from the Help page.</span>'; const tb0 = document.querySelector('.topbar'); if (tb0) tb0.insertAdjacentElement('afterend', hb); }
   document.addEventListener('dovi:freeze', (ev) => frozenBanner(!!ev.detail));
+  startNotifications($('#bell'));
+  loadWorkspace().catch(() => {});
+  api('/api/recovery/mine').then((r) => { if (r && r.incoming && r.incoming.length) { const rb = document.createElement('div'); rb.className = 'freezebar'; rb.setAttribute('role', 'alert'); rb.innerHTML = '<span>Someone asked to move your account to a new login. If this was not you, cancel it in Account.</span><a class="btn sm" href="#account">Open</a>'; const tb1 = document.querySelector('.topbar'); if (tb1) tb1.insertAdjacentElement('afterend', rb); } }).catch(() => {});
   const meBtn = $('#me'); meBtn.hidden = false; meBtn.addEventListener('click', () => openAccountSheet(session, { go }));
   loadAccount().then(setTopAvatar).catch(() => { meBtn.textContent = '•'; });
   api('/api/public/cdp-config').then((c) => { const n = $('#net'); if (c && c.testnet && n) { n.lastChild.textContent = 'Test network'; n.title = 'Test network, no real money'; n.setAttribute('aria-label', 'Test network, no real money'); n.classList.add('test'); } }).catch(() => {});
   show();
   if (pendingTokenClaim) { const tc = pendingTokenClaim; pendingTokenClaim = null; setTimeout(() => openTokenClaim(tc, session), 500); }
   if (pendingClaim) { const pc = pendingClaim; pendingClaim = null; setTimeout(() => openDetail(pc), 400); }
+
+  wallet.start().then(async () => {
+    session.address = await wallet.address();
+    if (me.user.address !== session.address) await api('/api/me/address', { method: 'POST', body: { address: session.address } });
+    const b = document.getElementById('wrb'); if (b) b.remove();
+    if (session.user) session.user.address = session.address;
+    show();
+  }).catch((e) => { walletBanner(e); });
 }
 
 $('#bell').addEventListener('click', openPanel);

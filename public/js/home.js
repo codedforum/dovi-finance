@@ -73,6 +73,7 @@ export async function renderHome(root, session, { go }) {
 
   let balSeq = 0;
   async function refreshBalance() {
+    if (!session.address) return;
     const my = ++balSeq;
     try {
       const b = await api('/api/wallet/balance?address=' + encodeURIComponent(session.address)); if (my !== balSeq) return;
