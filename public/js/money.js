@@ -10,6 +10,7 @@ export async function renderMoney(root, session, { go }) {
     '<div class="hub stagger">',
     '<div class="hub-head"><div><span class="kick">Money</span><h1>Move it, hold it, cash it out.</h1><p>Dollars on Base, naira in your bank, one balance to watch.</p></div></div>',
     '<section class="ratecard" id="rate" aria-label="Naira rate"><span class="itile t-ink">' + icon('bounce', 20) + '</span><div class="grow"><small>Naira right now</small><b id="rv">Checking</b></div><span class="chip live"><span class="pulse-dot"></span>Live</span></section>',
+    '<section class="illus"><img src="/brand/naira-cashout.webp" alt="" width="1200" height="800" loading="lazy" decoding="async"><div class="cap"><b>Dollars in, naira out.</b><small>Rate shown before you confirm. Most banks land the same hour.</small></div></section>',
     '<div class="destgrid">',
     '<button class="dest" data-a="add" type="button">' + iconTile('plus') + '<b>Add money</b><small>Fund with USDC on Base or a card partner.</small><span class="meta"><span class="chip soon">Instant</span></span></button>',
     '<button class="dest" data-a="withdraw" type="button">' + iconTile('wallet', 'gold') + '<b>Withdraw</b><small>Send to any Base wallet you control.</small></button>',

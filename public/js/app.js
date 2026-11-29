@@ -120,7 +120,11 @@ async function boot() {
   api('/api/recovery/mine').then((r) => { if (r && r.incoming && r.incoming.length) { const rb = document.createElement('div'); rb.className = 'freezebar'; rb.setAttribute('role', 'alert'); rb.innerHTML = '<span>Someone asked to move your account to a new login. If this was not you, cancel it in Account.</span><a class="btn sm" href="#account">Open</a>'; const tb1 = document.querySelector('.topbar'); if (tb1) tb1.insertAdjacentElement('afterend', rb); } }).catch(() => {});
   const meBtn = $('#me'); meBtn.hidden = false; meBtn.addEventListener('click', () => openAccountSheet(session, { go }));
   loadAccount().then(setTopAvatar).catch(() => { meBtn.textContent = '•'; });
-  api('/api/public/cdp-config').then((c) => { const n = $('#net'); if (c && c.testnet && n) { n.lastChild.textContent = 'Test network'; n.title = 'Test network, no real money'; n.setAttribute('aria-label', 'Test network, no real money'); n.classList.add('test'); } }).catch(() => {});
+  api('/api/public/cdp-config').then((c) => {
+    const n = $('#net'); if (!c || !n) return;
+    if (c.testnet) { n.lastChild.textContent = 'Test network'; n.title = 'Test network, no real money'; n.setAttribute('aria-label', 'Test network, no real money'); n.classList.add('test'); }
+    else { n.lastChild.textContent = 'Base'; n.title = 'Base mainnet, real money'; n.setAttribute('aria-label', 'Base mainnet, real money'); n.classList.remove('test'); }
+  }).catch(() => {});
   show();
   if (pendingTokenClaim) { const tc = pendingTokenClaim; pendingTokenClaim = null; setTimeout(() => openTokenClaim(tc, session), 500); }
   if (pendingClaim) { const pc = pendingClaim; pendingClaim = null; setTimeout(() => openDetail(pc), 400); }

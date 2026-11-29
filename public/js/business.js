@@ -10,6 +10,7 @@ export async function renderBusiness(root, session, { go }) {
   root.innerHTML = [
     '<div class="hub stagger">',
     '<div class="hub-head"><div><span class="kick">Business</span><h1>Pay a team, bill a client.</h1><p>One USDC balance funds payroll runs, invoices and one-off batches.</p></div><button class="btn sm ghost" data-a="workspace" type="button">' + esc(name) + '</button></div>',
+    '<section class="illus"><img src="/brand/art-withdraw.webp" alt="" width="1200" height="800" loading="lazy" decoding="async"><div class="cap"><b>One balance runs the business.</b><small>Payroll, invoices and books settle from the same dollars.</small></div></section>',
     '<div class="destgrid">',
     '<button class="dest wide ink" data-a="payroll" type="button">' + iconTile('users') + '<span class="grow"><b>Payroll</b><small>One transfer funds up to 100 bank transfers. Each person settles or refunds on their own.</small><span class="meta" style="margin-top:8px"><span class="chip">Bulk</span><span class="chip">Naira</span></span></span><span class="end">' + icon('up', 18) + '</span></button>',
     '<button class="dest" data-a="invoices" type="button">' + iconTile('doc', 'gold') + '<b>Invoices</b><small>Send, get paid in dollars, download the PDF.</small></button>',
