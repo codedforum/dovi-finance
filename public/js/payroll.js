@@ -18,7 +18,8 @@ function rowHtml(banks, i) {
 }
 
 export async function renderPayroll(root, session, { go } = {}) {
-  root.innerHTML = backBar('Payroll', 'Pay many bank accounts from one approval.', 'payroll') + '<div class="skeleton" style="height:260px"></div>';
+  const nav = { back: 'business', backLabel: 'Business' };
+  root.innerHTML = backBar('Payroll', 'Pay many bank accounts from one approval.', 'payroll', nav) + '<div class="skeleton" style="height:260px"></div>';
   let banks = [];
   let limits = null;
   try {
@@ -28,11 +29,11 @@ export async function renderPayroll(root, session, { go } = {}) {
   limits = await api('/api/v1/rails/limits').then((r) => r.limits).catch(() => null);
 
   if (!banks.length) {
-    root.innerHTML = backBar('Payroll') + '<div class="empty"><div class="big" aria-hidden="true">🏦</div><h3>Naira payouts are not switched on</h3><p>Payroll needs the naira rail. Try again once it is live.</p><a class="btn" href="#home">Back home</a></div>';
+    root.innerHTML = backBar('Payroll', '', '', nav) + '<div class="empty"><div class="big" aria-hidden="true">🏦</div><h3>Naira payouts are not switched on</h3><p>Payroll needs the naira rail. Try again once it is live.</p><a class="btn" href="#business">Back to Business</a></div>';
     return;
   }
 
-  root.innerHTML = backBar('Payroll', 'Pay many bank accounts from one approval.', 'payroll')
+  root.innerHTML = backBar('Payroll', 'Pay many bank accounts from one approval.', 'payroll', nav)
     + '<form class="card" id="pf" novalidate>'
     + '<label class="field" for="pt" style="margin-top:0">Run title</label><input class="input" id="pt" maxlength="60" placeholder="November payroll" autocomplete="off">'
     + '<div id="prows">' + rowHtml(banks, 0) + '</div>'

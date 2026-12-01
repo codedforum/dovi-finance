@@ -14,13 +14,14 @@ function potRow(p) {
 }
 
 export async function renderPots(root, session) {
-  root.innerHTML = backBar('Pots', 'Set money aside without moving it out of your account.', 'pots') + '<div class="skeleton" style="height:220px"></div>';
+  const nav = { back: 'money', backLabel: 'Money' };
+  root.innerHTML = backBar('Pots', 'Set money aside without moving it out of your account.', 'pots', nav) + '<div class="skeleton" style="height:220px"></div>';
 
   let data;
   try { data = await api('/api/v1/ledger/pots'); }
-  catch (e) { root.innerHTML = backBar('Pots') + '<p class="err">' + esc(errorText(e)) + '</p>'; return; }
+  catch (e) { root.innerHTML = backBar('Pots', '', '', nav) + '<p class="err">' + esc(errorText(e)) + '</p>'; return; }
 
-  root.innerHTML = backBar('Pots', 'Set money aside without moving it out of your account.', 'pots')
+  root.innerHTML = backBar('Pots', 'Set money aside without moving it out of your account.', 'pots', nav)
     + '<div class="hero-card"><div class="lbl"><span>Held in pots</span></div><div class="bal">' + esc(usd(data.total)) + '</div><p class="note" style="margin:8px 0 0">This is part of your balance, just labelled. Moving money in or out never changes the total.</p></div>'
     + '<form class="card" id="nf" novalidate><label class="field" for="nn" style="margin-top:0">New pot</label><input class="input" id="nn" maxlength="40" placeholder="Tax set aside" autocomplete="off">'
     + '<div class="two"><div><label class="field" for="nt">Target, optional</label><input class="input" id="nt" inputmode="decimal" placeholder="500"></div>'

@@ -3,6 +3,7 @@ import { esc, usd, fmtDateTime } from './format.js?v=a94284768e';
 import { $ } from './ui.js?v=a94284768e';
 
 const view = $('#view');
+api('/api/public/cdp-config').then((c) => { const n = document.getElementById('net'); if (n && c) { n.lastChild.textContent = c.testnet ? 'Test network' : 'Base'; n.classList.toggle('test', !!c.testnet); } }).catch(() => {});
 const code = (location.pathname.match(/^\/r\/([2-9a-hj-km-np-zA-HJ-NP-Z]{12})$/) || [])[1];
 const STATUS = { funded: ['Waiting to be claimed', 'wait'], claimed: ['Claimed', 'done'], returned: ['Taken back by the sender', 'back'] };
 

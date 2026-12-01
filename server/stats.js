@@ -17,6 +17,8 @@ function compute(ctx) {
   const settled = Number(claimed.n) + Number(returned.n);
   return {
     network: ctx.cfg.base.testnet ? 'Base Sepolia' : 'Base', testnet: !!ctx.cfg.base.testnet,
+    contract: ctx.cfg.claim.contract || null,
+    explorerAddress: ctx.cfg.base.testnet ? 'https://sepolia.basescan.org/address/' : 'https://basescan.org/address/',
     payments: { sent: Number(sent.n), totalMicro: String(sent.s), claimed: Number(claimed.n), returned: Number(returned.n), waiting: Number(waiting.n) },
     claimRatePct: settled >= 3 ? Math.round((Number(claimed.n) / settled) * 100) : null,
     handlesPaid: Number(claimed.handles),

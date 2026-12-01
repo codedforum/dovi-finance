@@ -26,12 +26,12 @@ function meterHtml(u) {
 }
 
 function welcomeHtml() {
-  const t = [['wallet', 'Balance', 'See what you have on Base'], ['clock', 'History', 'Your latest payments'], ['out', 'Send', 'To an X handle or an email'], ['inn', 'Request', 'Ask someone to pay you'], ['send', 'Cash out', 'USDC to naira in your bank'], ['spark', 'Add money', 'Test USDC or pay naira']];
+  const t = [['wallet', 'Balance', 'See what you have on Base'], ['clock', 'History', 'Your latest payments'], ['out', 'Send', 'To an X handle or an email'], ['inn', 'Request', 'Ask someone to pay you'], ['send', 'Cash out', 'USDC to naira in your bank'], ['spark', 'Add money', 'Fund with USDC on Base']];
   return '<div class="ask-welcome"><div class="aw-top"><span class="aw-ic">' + I.spark + '</span><div><b>What would you like to do?</b><p>Type it in plain words. I show you exactly what will happen, and nothing moves until you approve.</p></div></div><div class="aw-grid">' + t.map((x) => '<div class="aw-tile"><span>' + I[x[0]] + '</span><b>' + x[1] + '</b><small>' + x[2] + '</small></div>').join('') + '</div><div class="aw-safe">' + I.shield + 'I can never move money without your approval.</div></div>';
 }
 
-function balanceHtml(micro) {
-  return '<div class="ask-balance"><small>Your balance</small><b>' + esc(usd(micro)) + '</b><span>Test USDC on Base Sepolia</span></div>';
+function balanceHtml(micro, net = 'Base') {
+  return '<div class="ask-balance"><small>Your balance</small><b>' + esc(usd(micro)) + '</b><span>USDC on ' + esc(net) + '</span></div>';
 }
 
 function historyHtml(list) {
@@ -74,8 +74,8 @@ export function renderAgent(root, session) {
       if (r.intent === 'help') { thinking.classList.add('wide'); thinking.innerHTML = welcomeHtml(); return; }
       if (r.intent === 'balance') {
         const { address } = session;
-        const b = await api('/api/wallet/balance?address=' + encodeURIComponent(address));
-        thinking.innerHTML = balanceHtml(b.micro); return;
+        const [b, cfg] = await Promise.all([api('/api/wallet/balance?address=' + encodeURIComponent(address)), api('/api/public/cdp-config').catch(() => ({}))]);
+        thinking.innerHTML = balanceHtml(b.micro, cfg && cfg.testnet ? 'Base Sepolia' : 'Base'); return;
       }
       if (r.intent === 'history') { thinking.classList.add('wide'); thinking.innerHTML = historyHtml(r.activity); return; }
       if (r.intent === 'claim') { thinking.innerHTML = noteHtml(r.message); return; }

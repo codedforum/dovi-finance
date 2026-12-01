@@ -4,8 +4,8 @@ import * as wallet from './wallet.js?v=a94284768e';
 import { until } from './api.js?v=a94284768e';
 import { particles } from './fx.js?v=a94284768e';
 
-export function backBar(title, sub, help) {
-  return '<div class="pghead"><div class="pgtop"><a class="back" href="#home" aria-label="Back to Home">&larr; Home</a>' + (help ? '<a class="back" href="/help#' + esc(help) + '" target="_blank" rel="noopener">How it works</a>' : '') + '</div><h1>' + esc(title) + '</h1>' + (sub ? '<p class="hint">' + esc(sub) + '</p>' : '') + '</div>';
+export function backBar(title, sub, help, { back = 'home', backLabel = 'Home' } = {}) {
+  return '<div class="pghead"><div class="pgtop"><a class="back" href="#' + esc(back) + '" aria-label="Back to ' + esc(backLabel) + '">&larr; ' + esc(backLabel) + '</a>' + (help ? '<a class="back" href="/help#' + esc(help) + '" target="_blank" rel="noopener">How it works</a>' : '') + '</div><h1>' + esc(title) + '</h1>' + (sub ? '<p class="hint">' + esc(sub) + '</p>' : '') + '</div>';
 }
 
 export function linesHtml(lines) {

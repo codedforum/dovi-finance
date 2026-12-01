@@ -140,7 +140,7 @@ async function boot() {
 
 $('#bell').addEventListener('click', openPanel);
 $$('.tab').forEach((t) => t.addEventListener('click', () => go(t.dataset.t)));
-window.addEventListener('hashchange', () => { if (session.address) show(); });
+window.addEventListener('hashchange', () => { if (session.user) show(); });
 boot().catch((e) => { $('#view').innerHTML = '<p class="err">' + escHtml(errorText(e)) + '</p>'; });
 
 async function showNotice() {

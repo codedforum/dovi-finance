@@ -147,7 +147,7 @@ function renderDeliveries(list) {
   const box = $('#wd');
   if (!box) return;
   if (!list.length) { box.innerHTML = '<p class="hint">Nothing delivered yet.</p>'; return; }
-  box.innerHTML = '<table class="log"><thead><tr><th>When</th><th>Event</th><th>Status</th><th class="num">Tries</th></tr></thead><tbody>' + list.map((d) => '<tr><td>' + esc(timeAgo(d.createdAt)) + '</td><td>' + esc(d.event) + '</td><td>' + esc(d.status) + (d.responseCode ? ' (' + d.responseCode + ')' : '') + '</td><td class="num">' + d.attempts + '</td></tr>').join('') + '</tbody></table>';
+  box.innerHTML = '<div class="dev-table-wrap"><table class="log"><thead><tr><th>When</th><th>Event</th><th>Status</th><th class="num">Tries</th></tr></thead><tbody>' + list.map((d) => '<tr><td>' + esc(timeAgo(d.createdAt)) + '</td><td>' + esc(d.event) + '</td><td>' + esc(d.status) + (d.responseCode ? ' (' + d.responseCode + ')' : '') + '</td><td class="num">' + d.attempts + '</td></tr>').join('') + '</tbody></table></div>';
 }
 
 /* request log */
@@ -157,7 +157,7 @@ async function logs() {
   try { r = await api('/api/v1/logs'); } catch (e) { if (e.status === 401) return signIn(); return shell('<div class="dev-card"><p class="err">' + esc(errorText(e)) + '</p></div>'); }
   const rows = r.requests || [];
   shell('<div class="dev-card"><h2>Request log</h2><p class="hint">The last calls made with your keys, newest first.</p>'
-    + (rows.length ? '<table class="log"><thead><tr><th>When</th><th>Method</th><th>Path</th><th class="num">Status</th><th class="num">ms</th></tr></thead><tbody>' + rows.map((x) => '<tr><td>' + esc(timeAgo(x.at)) + '</td><td>' + esc(x.method) + '</td><td>' + esc(x.path) + '</td><td class="num">' + x.status + '</td><td class="num">' + x.ms + '</td></tr>').join('') + '</tbody></table>' : '<p class="hint">No calls yet.</p>')
+    + (rows.length ? '<div class="dev-table-wrap"><table class="log"><thead><tr><th>When</th><th>Method</th><th>Path</th><th class="num">Status</th><th class="num">ms</th></tr></thead><tbody>' + rows.map((x) => '<tr><td>' + esc(timeAgo(x.at)) + '</td><td>' + esc(x.method) + '</td><td>' + esc(x.path) + '</td><td class="num">' + x.status + '</td><td class="num">' + x.ms + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="hint">No calls yet.</p>')
     + '</div>');
 }
 
@@ -172,9 +172,9 @@ async function books() {
   } catch (e) { if (e.status === 401) return signIn(); return shell('<div class="dev-card"><p class="err">' + esc(errorText(e)) + '</p></div>'); }
   const t = sheet.totals || [];
   shell('<div class="dev-card"><h2>Books</h2><p class="hint">Double entry. Assets equal liabilities plus equity in every currency.</p>'
-    + '<table class="log"><thead><tr><th>Currency</th><th class="num">Assets</th><th class="num">Liabilities</th><th class="num">Equity</th></tr></thead><tbody>'
+    + '<div class="dev-table-wrap"><table class="log"><thead><tr><th>Currency</th><th class="num">Assets</th><th class="num">Liabilities</th><th class="num">Equity</th></tr></thead><tbody>'
     + t.map((x) => '<tr><td>' + esc(x.currency) + '</td><td class="num">' + esc(money(x.assets, x.currency)) + '</td><td class="num">' + esc(money(x.liabilities, x.currency)) + '</td><td class="num">' + esc(money(x.equity, x.currency)) + '</td></tr>').join('')
-    + '</tbody></table>'
+    + '</tbody></table></div>'
     + '<p class="hint" style="margin-top:10px">' + (sheet.balanced ? 'Balanced' : 'Out of balance') + (accounts.trial && accounts.trial.balanced ? ', trial balance clean.' : ', trial balance has drift.') + '</p>'
     + '</div>'
     + '<div class="dev-card"><h2>Pots</h2><p class="hint">Named sub balances. Moving money between a pot and the wallet never changes the total.</p>'
@@ -218,9 +218,9 @@ function docs() {
     + '<h3>Verify a webhook</h3>'
     + '<pre class="code">const [t, v1] = header.split(",").map(x =&gt; x.split("=")[1]);\nconst expected = crypto.createHmac("sha256", SECRET).update("t=" + t + "." + rawBody).digest("hex");\nif (expected !== v1) return res.status(400).end();</pre>'
     + '<h3>Endpoints</h3>'
-    + '<table class="log"><tbody>'
+    + '<div class="dev-table-wrap"><table class="log"><tbody>'
     + [['GET', '/api/v1/rates', 'live USD/NGN rate'], ['POST', '/api/v1/rates/quote', 'lock a rate for 15 minutes'], ['POST', '/api/v1/accounts/dynamic-session', 'a bank account that expires'], ['GET', '/api/v1/invoices', 'invoices you issued'], ['POST', '/api/v1/invoices/public/:code/pay-session', 'a bank transfer session for a payer'], ['POST', '/api/v1/payouts/resolve-account', 'check a bank account name'], ['POST', '/api/v1/payouts/runs', 'pay many bank accounts'], ['GET', '/api/v1/ledger/balance-sheet', 'assets, liabilities and equity'], ['POST', '/api/v1/ledger/pots', 'a named sub balance'], ['GET', '/api/v1/webhooks/deliveries', 'what was sent and what failed']].map(([m, p, d]) => '<tr><td>' + m + '</td><td>' + esc(p) + '</td><td style="font-family:inherit">' + esc(d) + '</td></tr>').join('')
-    + '</tbody></table></div>');
+    + '</tbody></table></div></div>');
 }
 
 const RENDER = { keys, webhooks, logs, books, docs };

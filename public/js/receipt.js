@@ -4,7 +4,7 @@ function rr(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arc
 
 function fit(ctx, text, max) { let t = String(text); while (ctx.measureText(t).width > max && t.length > 4) t = t.slice(0, -2); return t === String(text) ? t : t + '...'; }
 
-export async function receiptPng({ amountMicro, label, kind = 'sent', note = '', when = Date.now(), feeMicro = null, ref = '', testnet = true }) {
+export async function receiptPng({ amountMicro, label, kind = 'sent', note = '', when = Date.now(), feeMicro = null, ref = '', testnet = false }) {
   try { await document.fonts.load('600 120px Fraunces'); await document.fonts.load('700 30px Inter'); } catch { /* fonts optional */ }
   const W = 1200; const H = 675; const c = document.createElement('canvas'); c.width = W; c.height = H;
   const x = c.getContext('2d');

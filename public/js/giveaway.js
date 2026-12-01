@@ -3,6 +3,7 @@ import { esc, usd, fmtDateTime } from './format.js?v=a94284768e';
 import { $ } from './ui.js?v=a94284768e';
 
 const view = $('#view');
+api('/api/public/cdp-config').then((c) => { const n = document.getElementById('net'); if (n && c) { n.lastChild.textContent = c.testnet ? 'Test network' : 'Base'; n.classList.toggle('test', !!c.testnet); } }).catch(() => {});
 const id = (location.pathname.match(/^\/g\/(\d{1,10})$/) || [])[1];
 
 function gone() { view.innerHTML = '<div class="card paycard"><div class="pay-gone"><span aria-hidden="true">?</span><h2>Giveaway not found</h2><p>The link may be wrong, or the giveaway was cancelled.</p><a class="btn block" href="/">Go to DOVI</a></div></div>'; }

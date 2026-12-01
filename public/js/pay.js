@@ -4,6 +4,7 @@ import { $, errorText, toast, copy } from './ui.js?v=a94284768e';
 import { avatarHtml, wireAvatars, fmtCount } from './people.js?v=a94284768e';
 
 const view = $('#view');
+api('/api/public/cdp-config').then((c) => { const n = document.getElementById('net'); if (n && c) { n.lastChild.textContent = c.testnet ? 'Test network' : 'Base'; n.classList.toggle('test', !!c.testnet); } }).catch(() => {});
 const byHandle = location.pathname.match(/^\/pay\/@?([A-Za-z0-9_]{1,15})$/);
 const byCode = location.pathname.match(/^\/p\/([2-9a-hj-km-np-zA-HJ-NP-Z]{8})$/);
 const CHIPS = ['1', '5', '10', '20'];
@@ -44,9 +45,17 @@ async function main() {
     : '<form id="pf" novalidate>' + amountBlock + '<label class="field" for="nt">Note (optional)</label><input class="input" id="nt" maxlength="140" placeholder="' + (byCode ? esc(info.title) : 'For lunch') + '"><div id="msg" class="err" role="alert" hidden></div><button class="btn block mint" type="submit" style="margin-top:16px">Pay ' + esc(handle) + '</button><p class="note" style="text-align:center">You sign in with email or X, check the details, then approve. DOVI never asks for a seed phrase.</p></form>';
   view.innerHTML = '<div class="card paycard">' + head + title + form + '</div>';
   wireAvatars(view);
+  const qp = new URLSearchParams(location.search);
+  const preAmount = !fixed ? (qp.get('amount') || '').trim() : '';
+  const preNote = (qp.get('note') || '').trim().slice(0, 140);
   if (mine) { $('#cp').addEventListener('click', async () => { if (await copy(url)) toast({ title: 'Link copied', ms: 2000 }); }); return; }
   const am = $('#am'); const msg = $('#msg');
-  view.querySelectorAll('.pc').forEach((b) => b.addEventListener('click', () => { am.value = b.dataset.v; view.querySelectorAll('.pc').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); }));
+  if (am && validAmount(preAmount)) am.value = preAmount;
+  if (preNote) { const nt = $('#nt'); if (nt) nt.value = preNote; }
+  view.querySelectorAll('.pc').forEach((b) => {
+    if (am && am.value === b.dataset.v) b.setAttribute('aria-pressed', 'true');
+    b.addEventListener('click', () => { am.value = b.dataset.v; view.querySelectorAll('.pc').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); });
+  });
   $('#pf').addEventListener('submit', (ev) => {
     ev.preventDefault(); msg.hidden = true;
     const amount = fixed ? (Number(fixed) / 1e6).toString() : am.value.trim();

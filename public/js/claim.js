@@ -10,6 +10,7 @@ import { downloadReceipt } from './receipt.js?v=a94284768e';
 const id = (location.pathname.match(/\/claim\/(0x[0-9a-f]{64})/) || location.pathname.match(/\/c\/([2-9a-hj-km-np-zA-HJ-NP-Z]{8})$/) || [])[1];
 let fullId = id;
 const view = $('#view');
+api('/api/public/cdp-config').then((c) => { const n = document.getElementById('net'); if (n && c) { n.lastChild.textContent = c.testnet ? 'Test network' : 'Base'; n.classList.toggle('test', !!c.testnet); } }).catch(() => {});
 
 const ART = { ready: 'claim', pending: 'claim', claimed: 'claimed', returned: 'returned', expired: 'expired' };
 const SAFE = '<p class="note" style="text-align:center">DOVI never asks for your password or a seed phrase. Payments are held safely until the right person claims them.</p>';

@@ -93,6 +93,7 @@ label.field{display:block;font-size:13px;font-weight:700;color:var(--muted);marg
 .dest b{font-size:15px;line-height:1.25}
 .dest small{color:var(--muted);font-size:12.5px;line-height:1.35}
 .dest .meta{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto}
+.dest .meta .chip{white-space:nowrap}
 .dest:hover{transform:translateY(-3px);box-shadow:var(--sh-2);border-color:rgba(10,95,59,.35)}
 .dest.wide{grid-column:1/-1;flex-direction:row;align-items:center;gap:14px}
 .dest.wide .grow{flex:1;min-width:0}
@@ -116,7 +117,7 @@ label.field{display:block;font-size:13px;font-weight:700;color:var(--muted);marg
 .hrow:last-child{border-bottom:0}
 .hrow .grow{flex:1;min-width:0}
 .hrow b{display:block;font-size:15px}
-.hrow small{display:block;color:var(--muted);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hrow small{display:block;color:var(--muted);font-size:12.5px;line-height:1.38;overflow-wrap:anywhere}
 .hrow .end{flex:none;color:var(--muted);font-weight:800;font-size:13px}
 .hrow:hover .end{color:var(--green-d)}
 .pulse-dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 0 0 rgba(36,228,125,.5);animation:pdot 2.4s infinite}
@@ -160,3 +161,4 @@ label.field{display:block;font-size:13px;font-weight:700;color:var(--muted);marg
 .inv-pay-box h3 { margin: 0 0 12px; font-size: 16px; font-weight: 600; }
 .dyn-box { background: #fff; border: 1px dashed #cbd5e1; border-radius: 10px; padding: 16px; margin-top: 14px; }
 .dyn-countdown { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #fef3c7; color: #b45309; }
+@media (max-width: 520px) { .inv-card { padding: 18px; } .inv-parties { grid-template-columns: 1fr; gap: 12px; } }

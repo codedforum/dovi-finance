@@ -24,7 +24,7 @@ function poll(id, onTick, isClosed, ms = 4000) {
   return () => { stop = true; };
 }
 
-const testBanner = '<p class="hint" role="note"><b>Test mode.</b> No real naira moves. The USDC is test USDC on Base Sepolia.</p>';
+const testBanner = '<p class="hint" role="note"><b>Naira test mode.</b> No real naira moves yet. Base USDC balances are live on Base.</p>';
 const attention = '<p class="err" role="alert">This order needs a person to look at it. Your money is safe and the DOVI team has been told. Keep the reference below when you ask for help.</p>';
 
 /* naira in: pay by bank transfer, receive USDC in the DOVI account */

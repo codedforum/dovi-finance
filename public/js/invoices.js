@@ -15,15 +15,16 @@ function itemRow(i) {
 }
 
 export async function renderInvoices(root, session) {
-  root.innerHTML = backBar('Invoices', 'Bill a client, get paid in USDC or naira.', 'invoices') + '<div class="skeleton" style="height:260px"></div>';
+  const nav = { back: 'business', backLabel: 'Business' };
+  root.innerHTML = backBar('Invoices', 'Bill a client, get paid in USDC or naira.', 'invoices', nav) + '<div class="skeleton" style="height:260px"></div>';
 
   let list = [];
   try { list = (await api('/api/v1/invoices')).invoices || []; } catch (e) {
-    root.innerHTML = backBar('Invoices') + '<p class="err">' + esc(errorText(e)) + '</p>';
+    root.innerHTML = backBar('Invoices', '', '', nav) + '<p class="err">' + esc(errorText(e)) + '</p>';
     return;
   }
 
-  root.innerHTML = backBar('Invoices', 'Bill a client, get paid in USDC or naira.', 'invoices')
+  root.innerHTML = backBar('Invoices', 'Bill a client, get paid in USDC or naira.', 'invoices', nav)
     + '<form class="card" id="if" novalidate>'
     + '<label class="field" for="it" style="margin-top:0">Title</label><input class="input" id="it" maxlength="80" placeholder="Brand sprint" autocomplete="off">'
     + '<div class="two"><div><label class="field" for="ic">Client name</label><input class="input" id="ic" maxlength="80" placeholder="Acme" autocomplete="off"></div>'

@@ -40,7 +40,7 @@ export async function renderMoney(root, session, { go }) {
     '<div class="destgrid">',
     '<button class="dest" data-a="add" type="button">' + iconTile('plus') + '<b>Add money</b><small>Fund with USDC on Base or a card partner.</small><span class="meta"><span class="chip soon">Instant</span></span></button>',
     '<button class="dest" data-a="withdraw" type="button">' + iconTile('wallet', 'gold') + '<b>Withdraw</b><small>Send to any Base wallet you control.</small></button>',
-    '<button class="dest" data-a="cashout" type="button">' + iconTile('bank', 'lilac') + '<b>Cash out to naira</b><small>253 Nigerian banks, to your own account.</small><span class="meta"><span class="chip">1 percent</span></span></button>',
+    '<button class="dest" data-a="cashout" type="button">' + iconTile('bank', 'lilac') + '<b>Cash out to naira</b><small>253 Nigerian banks, to your own account.</small><span class="meta"><span class="chip">1% fee</span><span class="chip soon" id="ngst" hidden>Test mode</span></span></button>',
     '<button class="dest" data-a="pots" type="button">' + iconTile('shield', 'blue') + '<b>Pots</b><small>Set money aside without losing the balance.</small></button>',
     '<button class="dest" data-a="statements" type="button">' + iconTile('doc', 'ink') + '<b>Statements</b><small>Download a record for any month.</small></button>',
     '<button class="dest" data-a="activity" type="button">' + iconTile('clock') + '<b>Activity</b><small>Every send, claim, return and cashout.</small></button>',
@@ -102,6 +102,12 @@ export async function renderMoney(root, session, { go }) {
     chip.textContent = 'Offline';
   }
   api('/api/public/fx').then((r) => { fx = r; paintRate(r); load(); }).catch(() => { paintRate(null); });
+  nairaOptions().then((o) => {
+    const st = root.querySelector('#ngst');
+    if (!st) return;
+    if (!o) { st.textContent = 'Unavailable'; st.hidden = false; return; }
+    if (o.simulated) { st.textContent = 'Test mode'; st.hidden = false; }
+  }).catch(() => {});
   load();
   return Promise.resolve();
 }

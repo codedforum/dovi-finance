@@ -10,13 +10,14 @@ function exampleRows(ex) {
 }
 
 export async function renderAutopay(root, session, { go }) {
-  root.innerHTML = backBar('Pay from X', 'Tweet a payment. DOVI sends it from your account, inside limits you set.', 'pay-from-x') + '<div class="skeleton" style="height:220px"></div>';
+  const nav = { back: 'business', backLabel: 'Business' };
+  root.innerHTML = backBar('Pay from X', 'Tweet a payment. DOVI sends it from your account, inside limits you set.', 'pay-from-x', nav) + '<div class="skeleton" style="height:220px"></div>';
   let st;
-  try { st = await api('/api/autopay'); } catch (e) { root.innerHTML = backBar('Pay from X') + '<p class="err">' + esc(errorText(e)) + '</p>'; return; }
+  try { st = await api('/api/autopay'); } catch (e) { root.innerHTML = backBar('Pay from X', '', '', nav) + '<p class="err">' + esc(errorText(e)) + '</p>'; return; }
   const limitsForm = '<form class="card" id="af" novalidate><label class="field" for="ap" style="margin-top:0">Most per payment</label><div class="amount-wrap"><span class="cur" aria-hidden="true">$</span><input class="input" id="ap" inputmode="decimal" value="' + esc(st.perPaymentMicro ? String(Number(st.perPaymentMicro) / 1e6) : '5') + '" autocomplete="off"></div>' +
     '<label class="field" for="ad">Most per day</label><div class="amount-wrap"><span class="cur" aria-hidden="true">$</span><input class="input" id="ad" inputmode="decimal" value="' + esc(st.perDayMicro ? String(Number(st.perDayMicro) / 1e6) : '20') + '" autocomplete="off"></div>' +
     '<p class="hint">Beta limits: ' + esc(usd(st.maxPerPaymentMicro)) + ' per payment, ' + esc(usd(st.maxPerDayMicro)) + ' per day.</p><p class="err" id="am" role="alert" hidden></p><button class="btn block mint lg" id="ago" type="submit">' + (st.enabled ? 'Update limits' : 'Turn on pay from X') + '</button></form>';
-  root.innerHTML = backBar('Pay from X', 'Tweet a payment. DOVI sends it from your account, inside limits you set.', 'pay-from-x') +
+  root.innerHTML = backBar('Pay from X', 'Tweet a payment. DOVI sends it from your account, inside limits you set.', 'pay-from-x', nav) +
     '<div class="card ap-top"><span class="status ' + (st.enabled ? 'done' : 'draft') + '">' + (st.enabled ? 'On' : 'Off') + '</span>' +
     (st.enabled ? '<p><b>' + esc(usd(st.perPaymentMicro)) + '</b> per payment, <b>' + esc(usd(st.perDayMicro)) + '</b> per day.</p>' : '<p>Tweet <b>@DoviFinance send 5 usdc to @name</b>, or reply to their post with <b>@DoviFinance send 5 usdc</b>, and DOVI sends it.</p>') + '</div>' +
     (st.xLinked ? '' : '<div class="card"><p><b>Link your X account first.</b> Pay from X works from the X account you link, so nobody else can spend your money.</p><a class="btn mint" href="/api/auth/x/start?return=' + encodeURIComponent('/app#autopay') + '">Link X</a></div>') +

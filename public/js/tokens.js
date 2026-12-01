@@ -5,7 +5,8 @@ import { sheet, busy, copy, errorText, toast } from './ui.js?v=a94284768e';
 import { openSwap, swapOptions } from './swap.js?v=a94284768e';
 import { linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=a94284768e';
 
-const NET = 'Base Sepolia';
+let NET = 'Base';
+api('/api/public/cdp-config').then((c) => { NET = c && c.testnet ? 'Base Sepolia' : 'Base'; }).catch(() => {});
 const friendly = (e) => /estimate gas|execution reverted|useroperation reverted/i.test(String(e && e.message)) ? new Error('The network could not prepare this payment. Check that you have enough ' + 'VIBES for the amount, then try again.') : e;
 const STATUS = { funded: 'Waiting', claimed: 'Claimed', returned: 'Returned', expired: 'Expired', pending: 'Pending' };
 

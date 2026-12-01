@@ -49,7 +49,7 @@ const PAGES = {
     '<h2>Locked payments</h2><p>If you chose to lock a payment, you cannot take it back until the lock ends. The recipient can still claim it during the lock. The lock time is shown before you send.</p>' +
     '<h2>After it is claimed</h2><p>A claimed payment is final. It moves on the blockchain and neither you nor DOVI can reverse it. Check the recipient before you approve.</p>' +
     '<h2>Fees</h2><p>The DOVI fee is charged only when a payment is claimed. If you made a payment by mistake because of an error in DOVI, tell us and we will look at it and put it right where we can.</p>' +
-    '<h2>Adding money</h2><p>Card and bank purchases are made with Coinbase or Transak, not with DOVI. Their own refund rules apply to those purchases. On the test network no real money is involved.</p>' +
+    '<h2>Adding money</h2><p>Card and bank purchases are made with Coinbase or Transak, not with DOVI. Their own refund rules apply to those purchases. Naira cash out currently runs in test mode where no real naira moves.</p>' +
     '<h2>Network costs</h2><p>Blockchain network costs, where they apply, go to the network and cannot be refunded.</p>' +
     '<h2>How to ask</h2><p>' + contactLine(b) + '</p>' },
   cookies: { title: 'DOVI cookie policy', desc: 'Cookie policy for DOVI. We use only strictly necessary authentication cookies and no advertising or third-party tracking.', canonical: 'https://dovi.finance/cookies', body: (b) => '<h1>Cookies</h1>' + beta +
@@ -102,36 +102,36 @@ function render(ctx, name) {
 function judges(ctx) {
   const st = require('./stats').cached(ctx);
   const c = ctx.cfg.claim.contract;
-  const net = st.testnet ? 'Base Sepolia (test network, test USDC)' : 'Base';
-  const scan = (st.testnet ? 'https://base-sepolia.blockscout.com/address/' : 'https://base.blockscout.com/address/') + c;
+  const net = st.testnet ? 'Base Sepolia (test network, test USDC)' : 'Base mainnet (live USDC)';
+  const scan = (st.testnet ? 'https://sepolia.basescan.org/address/' : 'https://basescan.org/address/') + c;
   const usd = (Number(st.payments.totalMicro) / 1e6).toFixed(2);
   const feePct = (Number(ctx.cfg.claim.feeBps) / 100).toString();
   const feeMin = (Number(ctx.cfg.claim.feeMinMicro) / 1e6).toFixed(2);
   const days = Math.round(Number(ctx.cfg.claim.expirySeconds) / 86400);
   const VIDEO = 'https://dovi.finance/assets/video/dovi-demo.mp4';
   const REPO = 'https://github.com/codedforum/dovi-finance';
-  const css = '<style>.jl{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 4px}.jl a{display:inline-flex;align-items:center;min-height:38px;padding:0 14px;border:1px solid var(--line);border-radius:999px;background:var(--white);color:var(--ink);font-weight:700;font-size:13.5px;text-decoration:none}.jl a.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}'
+  const css = '<style>.jl{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 4px}.jl a{display:inline-flex;align-items:center;min-height:42px;padding:0 14px;border:1px solid var(--line);border-radius:999px;background:var(--white);color:var(--ink);font-weight:700;font-size:13.5px;text-decoration:none}.jl a.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}'
     + '.jst{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:12px 0 6px}.jst div{border-radius:18px;padding:14px 16px;background:#bff3d6}.jst div:nth-child(2){background:#cde9ff}.jst div:nth-child(3){background:var(--gold)}.jst div:nth-child(4){background:#ded5ff}.jst div:nth-child(5){background:var(--white);border:1px solid var(--line)}.jst div:nth-child(6){background:var(--white);border:1px solid var(--line)}'
     + '.jst b{display:block;font-size:26px;letter-spacing:-.03em;font-variant-numeric:tabular-nums}.jst span{font-size:13px;color:rgba(7,19,15,.72)}'
     + '.jbox{border:1px solid var(--line);border-radius:20px;background:var(--white);padding:4px 18px 14px;margin:12px 0}.jbox h3{font-size:16px;margin:14px 0 4px}.page h3{font-size:16px;margin:16px 0 4px}.jtag{display:inline-block;font-size:12px;font-weight:800;padding:3px 9px;border-radius:999px;background:var(--gold);margin-left:6px;vertical-align:2px}</style>';
   const tile = (n, label) => '<div><b>' + esc(String(n)) + '</b><span>' + esc(label) + '</span></div>';
-  const body = css + '<h1>DOVI for judges</h1><p class="note">Network: ' + esc(net) + '. No real money moves on the test network.</p>'
+  const body = css + '<h1>DOVI for judges</h1><p class="note">Network: ' + esc(net) + '. ' + (st.testnet ? 'No real money moves on the test network.' : 'USDC escrow is live on Base with tight beta caps. Naira cash out runs in test mode.') + '</p>'
     + '<div class="jl"><a class="on" href="/app">Open DOVI</a><a href="' + VIDEO + '">Demo video, 5 minutes</a><a href="' + REPO + '">Source code</a><a href="/live">Live numbers</a></div>'
 
     + '<h2>What it is and why</h2><p>Sending dollars to someone usually needs their wallet address. With DOVI you only need their X handle or email. The money waits in an escrow contract on Base until they sign in once and claim it, and if nobody claims, the sender takes it back. For someone in Nigeria, the next step is cashing out to their bank in naira, so DOVI builds that in too.</p>'
 
     + '<h2>Try DOVI in 60 seconds</h2><ol>'
     + '<li><a href="/app">Open DOVI</a> and sign in with X, Google or an email code. A Coinbase wallet is created for you, with no seed phrase to save.</li>'
-    + '<li>Open Add money and get test USDC from the faucet. If the shared faucet is busy, the sheet points you to the Circle faucet.</li>'
+    + '<li>' + (st.testnet ? 'Open Add money and get test USDC from the faucet. If the shared faucet is busy, the sheet points you to the Circle faucet.' : 'Open Add money to fund with USDC on Base through Coinbase or Transak, or send USDC directly to your account address.') + '</li>'
     + '<li>Choose Send, type an X handle or a second email you control, pick an amount and review. The review shows the exact fee before you approve: ' + esc(feePct) + '% with a $' + esc(feeMin) + ' minimum for a new recipient, and no DOVI fee for someone already on DOVI.</li>'
     + '<li>Open the claim link in a private window and sign in as the recipient. They claim in one step.</li>'
     + '<li>Send one more payment and take it back from Activity before it is claimed. The full amount comes back, fee included. Unclaimed payments expire after ' + esc(String(days)) + ' days.</li>'
     + '<li>Open the receipt. Each payment has a proof page that links to its transaction on the block explorer.</li></ol>'
 
     + '<h2>Naira: dollars in, naira out <span class="jtag">Test mode</span></h2>'
-    + '<p>DOVI connects USDC to Nigerian bank accounts through licensed banking and payment rails including Bankrail, Providus Bank, and Brails. On dovi.finance it runs with test USDC, so the naira is simulated and nothing reaches a real bank. The screens say Test mode wherever this applies.</p>'
+    + '<p>DOVI connects USDC to Nigerian bank accounts through licensed banking and payment rails including Bankrail, Providus Bank, and Brails. On dovi.finance today, naira settlement runs in test mode so no real naira reaches a bank yet. The screens say Test mode wherever this applies.</p>'
     + '<div style="margin:16px 0;border-radius:18px;overflow:hidden;border:1px solid var(--line);background:var(--white)">'
-    + '<picture><source srcset="/brand/naira-cashout.avif" type="image/avif"><img src="/brand/naira-cashout.webp" alt="Naira cash out illustration in dark green 3d glass showing bank payout" width="1600" height="905" loading="lazy" decoding="async" style="display:block;width:100%;max-width:100%;height:auto;border-radius:18px"></picture>'
+    + '<picture><source srcset="/brand/naira-cashout.avif" type="image/avif"><img src="/brand/naira-cashout.webp" alt="Naira cash out illustration in dark green 3d glass showing bank payout" width="1600" height="905" decoding="async" style="display:block;width:100%;max-width:100%;height:auto;border-radius:18px"></picture>'
     + '</div>'
     + '<div class="jbox"><h3>Buy USDC with naira</h3><p>Open Add money, then Pay with naira. Enter an amount between ₦1,000 and ₦2,000,000. DOVI shows the rate and the 1% fee, then gives you a single-use bank account to transfer to. In test mode the sandbox completes the payment by itself in about 2 minutes, and the USDC lands in your DOVI account.</p>'
     + '<h3>Cash out to a Nigerian bank</h3><p>Open Withdraw, then Cash out to naira. Pick your bank from a list of 253 Nigerian banks, OPay included, and enter the 10 digit account number. DOVI asks the partner to look up the account holder name. The sandbox only knows a few test accounts, so in test mode you type the name as the bank shows it. With real money, an account that cannot be verified is refused. The review shows what you send, the rate, the fee and the bank. You approve one USDC transfer from your own wallet, DOVI confirms it on Base, and then the partner pays out the naira.</p>'
@@ -143,13 +143,13 @@ function judges(ctx) {
     + '<li><b>Pay from X.</b> Link X and turn it on in the app, then tweet <code>@DoviFinance send 2 usdc to @name</code>. DOVI pays from your account inside the limits you set and messages the recipient the claim steps, if their messages are open.</li>'
     + '<li><b>Pay many people.</b> Paste a list of handles and emails, up to 50 payments, and approve once. Good for giveaways and payouts.</li>'
     + '<li><b>Payment links and requests.</b> Share a link or a QR code to get paid, or request money from a handle.</li>'
-    + '<li><b>VIBES and the pool.</b> VIBES is a test token with its own faucet. A small pool swaps it with USDC at a 0.3% fee, and VIBES can be sent to a handle through the same escrow.</li>'
+    + '<li><b>Passkeys, payroll, invoices, and double-entry books.</b> Sign in with WebAuthn passkeys, run up to 100 bank transfers in one payroll approval, issue NGN or USD invoices with PDF export, and track pots and trial balance in the developer console.</li>'
     + '<li><b>Agent keys.</b> Let an AI tool send for you through MCP, with a dollar cap per payment and per day that you can revoke.</li></ul>'
 
     + '<h2>On chain right now</h2><p>Counted from the escrow contract events, refreshed every minute.</p><div class="jst">'
-    + tile(st.payments.sent, 'payments sent') + tile('$' + usd, 'total sent, test USDC') + tile(st.payments.claimed, 'claimed by the recipient') + tile(st.payments.returned, 'taken back by the sender') + tile(st.payments.waiting, 'still in escrow') + tile(st.accounts, 'DOVI accounts')
-    + '</div><ul>' + (c ? '<li>Escrow contract on ' + esc(net) + ': <a href="' + esc(scan) + '"><code>' + esc(c) + '</code></a></li>' : '')
-    + '<li>The contracts pass 91 Foundry tests and the app passes 311 tests. Run them yourself from the <a href="' + REPO + '">source code</a>.</li>'
+    + tile(st.payments.sent, 'payments sent') + tile('$' + usd, st.testnet ? 'total sent, test USDC' : 'total sent, USDC') + tile(st.payments.claimed, 'claimed by the recipient') + tile(st.payments.returned, 'taken back by the sender') + tile(st.payments.waiting, 'still in escrow') + tile(st.accounts, 'DOVI accounts')
+    + '</div><ul>' + (c ? '<li>Escrow contract on ' + esc(net) + ': <a href="' + esc(scan) + '" target="_blank" rel="noopener"><code>' + esc(c) + '</code></a></li>' : '')
+    + '<li>The contracts and app ship with automated Foundry and Node test suites. Run them yourself from the <a href="' + REPO + '">source code</a>.</li>'
     + '<li>See the <a href="/live">live numbers</a> page for the same counts.</li></ul>'
 
     + '<h2>How your money stays safe</h2><ul>'
@@ -159,11 +159,12 @@ function judges(ctx) {
     + '<li>If nobody claims, the sender takes the payment back in full with no fee.</li>'
     + '<li>Wallets are created and protected by Coinbase. DOVI never sees or stores a private key.</li></ul>'
 
-    + '<h2>Test network today, mainnet next</h2><ul>'
-    + '<li>Today: Base Sepolia with test USDC, and naira through the partner sandbox.</li>'
-    + '<li>Next: Base mainnet with real USDC. The deploy script is written and a dress rehearsal on a Base fork passes. A multisig owner and an upgrade delay go in before launch.</li>'
-    + '<li>Next: real naira once the partner live account is switched on.</li>'
-    + '<li>Later: private send, which keeps the handle off the chain.</li></ul>'
+    + '<h2>' + (st.testnet ? 'Test network today, mainnet next' : 'Live on Base today, next rails in progress') + '</h2><ul>'
+    + (st.testnet
+      ? '<li>Today: Base Sepolia with test USDC, and naira through the partner sandbox.</li><li>Next: Base mainnet with real USDC.</li>'
+      : '<li>Today: Base mainnet with real USDC, tight per-claim beta caps ($10 per claim, $50 daily), and naira cash out in test mode.</li>')
+    + '<li>Next: live naira payouts once the partner live account and NGN liquidity rail are switched on.</li>'
+    + '<li>Later: confidential send route and additional chains (Solana, Sui, Arc, Robinhood Chain).</li></ul>'
     + '<div class="jl"><a class="on" href="/app">Open DOVI</a><a href="' + VIDEO + '">Demo video</a><a href="' + REPO + '">Source code</a></div>';
   const jTitle = 'Judges.';
   const fullTitle = 'DOVI for judges: overview and live demo';

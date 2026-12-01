@@ -370,7 +370,7 @@ body #cookie-notice{bottom:16px!important;background:var(--ink-2)!important;bord
   .stage{width:112px}
   .hero-telemetry{padding:8px 8px;gap:4px;border-radius:12px}
   .ht-item b{font-size:12.5px}
-  .ht-item span{font-size:10px}
+  .ht-item span{font-size:11px}
   .seg-btn{font-size:12.5px;padding:7px 6px;min-height:36px}
   .chip{font-size:12.5px;padding:6px 10px;min-height:32px}
   .device-stage{min-height:240px;padding:14px;border-radius:18px}
@@ -486,11 +486,11 @@ body #cookie-notice{bottom:16px!important;background:var(--ink-2)!important;bord
               <label class="field-lbl" for="dma">USDC amount</label>
               <div class="presets" id="dmc" role="group" aria-label="Preset amounts">
                 <button type="button" class="chip" data-v="5" aria-pressed="false">$5</button>
-                <button type="button" class="chip" data-v="25" aria-pressed="true">$25</button>
-                <button type="button" class="chip" data-v="100" aria-pressed="false">$100</button>
+                <button type="button" class="chip" data-v="10" aria-pressed="true">$10</button>
+                <button type="button" class="chip" data-v="25" aria-pressed="false">$25</button>
               </div>
               <div class="inp-row">
-                <input class="inp" id="dma" type="number" min="1" max="500" step="1" value="25" aria-label="Custom USDC amount">
+                <input class="inp" id="dma" type="number" min="1" max="500" step="1" value="10" aria-label="Custom USDC amount">
               </div>
 
               <label class="field-lbl">Recipient account status</label>
@@ -500,10 +500,11 @@ body #cookie-notice{bottom:16px!important;background:var(--ink-2)!important;bord
               </div>
 
               <div class="math-box" aria-live="polite">
-                <div class="math-row"><span>Recipient receives</span><strong id="m-rec">$25.00 USDC</strong></div>
-                <div class="math-row"><span>DOVI escrow fee</span><strong id="m-fee">$0.25 (paid on claim)</strong></div>
-                <div class="math-row total"><span>Total authorized</span><strong id="m-tot">$25.25 USDC</strong></div>
+                <div class="math-row"><span>Recipient receives</span><strong id="m-rec">$10.00 USDC</strong></div>
+                <div class="math-row"><span>DOVI escrow fee</span><strong id="m-fee">$0.10 (paid on claim)</strong></div>
+                <div class="math-row total"><span>Total authorized</span><strong id="m-tot">$10.10 USDC</strong></div>
               </div>
+              <p id="dm-cap-note" style="margin:-8px 0 12px;font-size:13px;color:var(--muted)">Beta new-handle escrow cap: $10.00 per claim. Existing DOVI members settle directly.</p>
 
               <div class="sim-err" id="dme" role="alert"></div>
               <button class="btn ink" type="submit" id="dmb">Preview the claim</button>
@@ -563,7 +564,7 @@ body #cookie-notice{bottom:16px!important;background:var(--ink-2)!important;bord
           <div class="dev-body" id="dev-body">
             <div class="dev-av" aria-hidden="true">S</div>
             <div class="dev-name">@smartcoded</div>
-            <div class="dev-amt">$25.00</div>
+            <div class="dev-amt">$10.00</div>
             <p class="dev-sub">Press Preview the claim to load a real profile and simulate a one-login claim.</p>
           </div>
           <div class="dev-foot">
@@ -924,10 +925,31 @@ body #cookie-notice{bottom:16px!important;background:var(--ink-2)!important;bord
   }).catch(function(){});
 
   // Interactive simulator state
-  var amt=25, isExisting=false, currentMode='sm-send', ngAmt=50, prMode='pub';
+  var amt=10, isExisting=false, currentMode='sm-send', ngAmt=50, prMode='pub', capUsd=10, fxRate=null;
   var f=document.getElementById('dmf'),h=document.getElementById('dmh'),aIn=document.getElementById('dma'),errEl=document.getElementById('dme'),subBtn=document.getElementById('dmb');
-  var devBadge=document.getElementById('dev-badge'),devBody=document.getElementById('dev-body');
+  var devBadge=document.getElementById('dev-badge'),devBody=document.getElementById('dev-body'),capNote=document.getElementById('dm-cap-note');
   var lastProfile=null;
+
+  fetch('/api/status').then(function(r){return r.ok?r.json():null}).then(function(s){
+    if(s&&s.claims&&s.claims.perClaimCapMicro){
+      capUsd=Number(s.claims.perClaimCapMicro)/1e6;
+      updateMath();
+    }
+  }).catch(function(){});
+  fetch('/api/public/fx').then(function(r){return r.ok?r.json():null}).then(function(fx){
+    if(fx&&fx.available&&Number(fx.rate)>0){
+      fxRate=Number(fx.rate);
+      if(currentMode==='sm-naira')renderNairaPreview();
+    }
+  }).catch(function(){});
+
+  function resetIdlePreview(){
+    lastProfile=null;
+    if(currentMode!=='sm-send')return;
+    var clean=h.value.trim().replace(/^@/,'')||'smartcoded';
+    devBadge.textContent='Live X lookup';
+    devBody.innerHTML='<div class="dev-av" aria-hidden="true">'+esc(clean.charAt(0).toUpperCase())+'</div><div class="dev-name">@'+esc(clean)+'</div><div class="dev-amt">$'+Number(amt).toFixed(2)+'</div><p class="dev-sub">Press Preview the claim to load a real profile and simulate a one-login claim.</p>';
+  }
 
   function calcFee(n){if(isExisting)return 0;return Math.max(0.10,Math.round(n*0.01*100)/100)}
   function updateMath(){
@@ -936,7 +958,17 @@ body #cookie-notice{bottom:16px!important;background:var(--ink-2)!important;bord
     document.getElementById('m-rec').textContent='$'+clean.toFixed(2)+' USDC';
     document.getElementById('m-fee').textContent=isExisting?'$0.00 (DOVI member)':'$'+fee.toFixed(2)+' (paid on claim)';
     document.getElementById('m-tot').textContent='$'+tot.toFixed(2)+' USDC';
+    if(capNote){
+      if(!isExisting&&clean>capUsd){
+        capNote.style.color='var(--warn)';
+        capNote.textContent='Above the $'+capUsd.toFixed(2)+' beta escrow cap for new handles. Switch to Existing DOVI user or lower the amount.';
+      }else{
+        capNote.style.color='var(--muted)';
+        capNote.textContent='Beta new-handle escrow cap: $'+capUsd.toFixed(2)+' per claim. Existing DOVI members settle directly.';
+      }
+    }
     if(currentMode==='sm-send'&&lastProfile)renderSendPreview(lastProfile);
+    else if(currentMode==='sm-send')resetIdlePreview();
   }
 
   function renderSendPreview(j){
@@ -967,9 +999,11 @@ body #cookie-notice{bottom:16px!important;background:var(--ink-2)!important;bord
 
   function renderNairaPreview(){
     var bank=document.getElementById('ng-bank').value;
+    var ngnEst=fxRate?('~₦'+Math.round(Number(ngAmt)*fxRate*0.99).toLocaleString('en-NG')+' (at ₦'+fxRate.toLocaleString('en-NG',{maximumFractionDigits:2})+'/$1, 1% fee)'):'Indicative rate loading';
     devBadge.textContent='Test bank rail';
     devBody.innerHTML='<div class="ledger-preview">'
       +'<div class="lp-row"><span class="lp-k">Asset locked</span><span class="lp-v">$'+Number(ngAmt).toFixed(2)+' USDC</span></div>'
+      +'<div class="lp-row"><span class="lp-k">Estimated payout</span><span class="lp-v">'+esc(ngnEst)+'</span></div>'
       +'<div class="lp-row"><span class="lp-k">Bank destination</span><span class="lp-v">'+esc(bank)+'</span></div>'
       +'<div class="lp-row"><span class="lp-k">Supported network</span><span class="lp-v">253 Nigerian banks</span></div>'
       +'<div class="lp-row"><span class="lp-k">Failure guarantee</span><span class="lp-v masked">Auto-returns USDC</span></div>'
@@ -994,16 +1028,24 @@ body #cookie-notice{bottom:16px!important;background:var(--ink-2)!important;bord
     btn.addEventListener('click',function(){
       h.value=btn.getAttribute('data-handle');
       [].forEach.call(document.querySelectorAll('[data-handle]'),function(x){x.setAttribute('aria-pressed',String(x===btn))});
+      resetIdlePreview();
     });
+  });
+  h.addEventListener('input',function(){
+    var v=h.value.trim().toLowerCase();
+    [].forEach.call(document.querySelectorAll('[data-handle]'),function(x){x.setAttribute('aria-pressed',String(x.getAttribute('data-handle').toLowerCase()===v))});
+    resetIdlePreview();
   });
   document.getElementById('dmc').addEventListener('click',function(ev){
     var c=ev.target.closest('.chip');if(!c)return;
-    amt=Number(c.getAttribute('data-v'));aIn.value=amt;
+    amt=Number(c.getAttribute('data-v'));aIn.value=amt;errEl.textContent='';
     [].forEach.call(document.querySelectorAll('#dmc .chip'),function(x){x.setAttribute('aria-pressed',String(x===c))});
     updateMath();
   });
   aIn.addEventListener('input',function(){
-    var v=Number(aIn.value);if(v>=1&&v<=500){amt=v;[].forEach.call(document.querySelectorAll('#dmc .chip'),function(x){x.setAttribute('aria-pressed',String(Number(x.getAttribute('data-v'))===v))});updateMath()}
+    var v=Number(aIn.value);
+    if(v>=1&&v<=500){errEl.textContent='';amt=v;[].forEach.call(document.querySelectorAll('#dmc .chip'),function(x){x.setAttribute('aria-pressed',String(Number(x.getAttribute('data-v'))===v))});updateMath()}
+    else if(aIn.value.trim()!==''){errEl.textContent='Enter an amount between $1 and $500.';}
   });
   document.getElementById('dm-rstatus').addEventListener('click',function(ev){
     var c=ev.target.closest('.chip');if(!c)return;
@@ -1016,6 +1058,9 @@ body #cookie-notice{bottom:16px!important;background:var(--ink-2)!important;bord
     ev.preventDefault();errEl.textContent='';
     var clean=h.value.trim().replace(/^@/,'');
     if(!/^[A-Za-z0-9_]{1,15}$/.test(clean)){errEl.textContent='Enter a valid X handle such as @smartcoded.';return}
+    var v=Number(aIn.value);
+    if(!(v>=1&&v<=500)){errEl.textContent='Enter an amount between $1 and $500.';return}
+    amt=v;
     subBtn.disabled=true;subBtn.textContent='Looking up handle...';
     fetch('/api/pay/handle/'+encodeURIComponent(clean))
       .then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.message||'Account not found');return j})})
@@ -1031,7 +1076,8 @@ body #cookie-notice{bottom:16px!important;background:var(--ink-2)!important;bord
     if(currentMode==='sm-naira')renderNairaPreview();
   });
   document.getElementById('ng-amt').addEventListener('input',function(){
-    var v=Number(this.value);if(v>=1){ngAmt=v;if(currentMode==='sm-naira')renderNairaPreview()}
+    var v=Number(this.value);
+    if(v>=1){ngAmt=v;[].forEach.call(document.querySelectorAll('#ng-chips .chip'),function(x){x.setAttribute('aria-pressed',String(Number(x.getAttribute('data-ng'))===v))});if(currentMode==='sm-naira')renderNairaPreview()}
   });
   document.getElementById('ng-bank').addEventListener('change',function(){if(currentMode==='sm-naira')renderNairaPreview()});
 
@@ -1055,10 +1101,7 @@ body #cookie-notice{bottom:16px!important;background:var(--ink-2)!important;bord
       if(currentMode==='sm-naira')renderNairaPreview();
       else if(currentMode==='sm-priv')renderPrivacyPreview();
       else if(lastProfile)renderSendPreview(lastProfile);
-      else{
-        devBadge.textContent='Live X lookup';
-        devBody.innerHTML='<div class="dev-av" aria-hidden="true">'+esc((h.value.trim().replace(/^@/,'').charAt(0)||'S').toUpperCase())+'</div><div class="dev-name">'+esc(h.value||'@smartcoded')+'</div><div class="dev-amt">$'+Number(amt).toFixed(2)+'</div><p class="dev-sub">Press Preview the claim to load a real profile and simulate a one-login claim.</p>';
-      }
+      else resetIdlePreview();
     });
   }
   updateMath();

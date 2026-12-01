@@ -18,12 +18,13 @@ async function pollPrivate(id, step) {
 }
 
 export async function renderWithdraw(root, session, { go }) {
-  root.innerHTML = backBar('Withdraw', 'Move your USDC to a Base wallet you control.', 'withdraw') + '<div class="skeleton" style="height:260px"></div>';
+  const nav = { back: 'money', backLabel: 'Money' };
+  root.innerHTML = backBar('Withdraw', 'Move your USDC to a Base wallet you control.', 'withdraw', nav) + '<div class="skeleton" style="height:260px"></div>';
   const opts = await api('/api/withdraw/options').catch(() => null);
   const nopt = await nairaOptions();
-  if (!opts) { root.innerHTML = backBar('Withdraw') + '<p class="err">Withdrawals are not available right now.</p>'; return; }
+  if (!opts) { root.innerHTML = backBar('Withdraw', '', '', nav) + '<p class="err">Withdrawals are not available right now.</p>'; return; }
   let route = 'public';
-  root.innerHTML = backBar('Withdraw', 'Move your USDC to a Base wallet you control.', 'withdraw') +
+  root.innerHTML = backBar('Withdraw', 'Move your USDC to a Base wallet you control.', 'withdraw', nav) +
     '<div class="hero-card wd-bal"><div class="lbl"><span>Available</span></div><div class="bal" id="wb"><span class="skeleton" style="display:inline-block;width:140px;height:44px"></span></div></div>' +
     (nopt ? '<div class="card" id="wsw"><b>Cash out to naira</b>' + (nopt.simulated ? ' <span class="status draft">Test</span>' : '') + '<p class="note" style="margin:6px 0 10px">Send USDC from your DOVI account and receive naira in your own Nigerian bank account.</p><button class="btn block mint" id="wng" type="button">Cash out to naira</button></div>' : '<div class="card" id="wsw"><b>Swap to naira or other fiat</b> <span class="status draft">Coming soon</span><p class="note" style="margin:6px 0 0">Cash out to your bank, peer to peer or through a licensed partner. Availability depends on your country.</p></div>') +
     '<form class="card" id="wf" novalidate><label class="field" for="wa" style="margin-top:0">Wallet address on Base</label><input class="input mono" id="wa" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="0x…">' +

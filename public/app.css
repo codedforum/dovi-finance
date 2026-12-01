@@ -68,8 +68,9 @@ h2.sec a{font-size:13px;text-transform:none;letter-spacing:0}
 body{background:var(--paper)}
 .topbar{background:rgba(243,241,233,.86)}
 .topbar .in{max-width:1120px;display:grid;grid-template-columns:1fr auto 1fr;gap:10px;padding:12px 20px}
-.topbar .brand{justify-self:start}
+.topbar .brand{justify-self:start;min-height:40px}
 .topbar .iconbtn{justify-self:end}
+.topbar .in>.btn,.topbar .in>a.btn{justify-self:end;width:auto}
 .chip.sm{min-height:22px;padding:0 8px;font-size:11px}
 .chip.live .dot{animation:blink 2.4s ease-in-out infinite}
 @keyframes blink{0%,100%{opacity:1}50%{opacity:.35}}
@@ -130,7 +131,7 @@ h2.sec{margin:34px 2px 14px}
 .cm-body h2{font-family:var(--serif);font-weight:600;font-size:26px;margin:0 0 16px;letter-spacing:-.02em}
 .cm-list{display:flex;flex-wrap:wrap;gap:8px}
 .soonpill{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:99px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);font-size:13px;font-weight:700}
-.st{font-style:normal;font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;border-radius:99px;padding:2px 7px}
+.st{font-style:normal;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;border-radius:99px;padding:2px 7px}
 .st-next{background:rgba(255,229,155,.2);color:var(--gold)}
 .st-later{background:rgba(222,213,255,.18);color:var(--lilac)}
 
@@ -545,8 +546,8 @@ button.item:hover{border-color:rgba(12,111,69,.4)}
 .am-need span{color:var(--muted);font-size:13px}.am-need b{text-align:right}
 .hist-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:18px 0 8px}
 .afilter{display:grid;gap:8px;margin-bottom:10px}
-.agroups{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}.agroups::-webkit-scrollbar{display:none}
-.agroups .chip{flex:none;min-height:34px;padding:0 14px;font-weight:700;background:var(--white);border:1px solid var(--line);border-radius:999px;cursor:pointer}
+.agroups{display:flex;flex-wrap:wrap;gap:6px;padding-bottom:2px}
+.agroups .chip{flex:none;min-height:38px;padding:0 14px;font-weight:700;background:var(--white);border:1px solid var(--line);border-radius:999px;cursor:pointer}
 .agroups .chip[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
 .arange{min-height:40px;max-width:200px}
 
@@ -851,7 +852,7 @@ h2.sec{margin:20px 2px 8px;font-size:13px}
 .tab .ic{width:21px;height:21px;margin:0 auto}
 .tab b{display:block;font-size:11.5px;font-weight:800;letter-spacing:.01em;line-height:1.1}
 .tab[aria-current="page"] .ic{stroke-width:2.2}
-@media(max-width:420px){.tab{min-height:54px;padding:7px 2px 6px;border-radius:18px}.tab .ic{width:20px;height:20px}.tab b{font-size:10.5px}}
+@media(max-width:420px){.tab{min-height:54px;padding:7px 2px 6px;border-radius:18px}.tab .ic{width:20px;height:20px}.tab b{font-size:11px}}
 @media(min-width:900px){
   .destgrid{grid-template-columns:repeat(3,1fr)}
   .dest.wide{grid-column:1/-1}
@@ -892,6 +893,12 @@ a.dest:focus-visible,a.hrow:focus-visible{outline:3px solid #0052ff;outline-offs
 .seg-pills{display:flex;gap:4px;background:#e5e2d9;padding:3px;border-radius:10px}
 .seg-pills .btn{white-space:nowrap}
 .hero-card .note{color:#9db0a6}
+@media(max-width:520px){
+  .card .two,.prow .two,.irow .two{grid-template-columns:1fr}
+  .stmt-title h2{font-size:clamp(19px,5vw,24px)}
+}
+.lrow .btn{white-space:nowrap;flex-shrink:0}
+.page code{overflow-wrap:anywhere;word-break:break-word}
 @media(max-width:420px){
   .seg-head .sec{flex:1 1 100%}
   .seg-pills .btn{font-size:12px;padding:0 10px}

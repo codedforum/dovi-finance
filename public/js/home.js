@@ -13,7 +13,9 @@ let liveTimer = null;
 let visHandler = null;
 
 export async function renderHome(root, session, { go }) {
-  const first = String((session.user && (session.user.display_name || session.user.handle)) || '').replace(/^@/, '').split(/[\s._-]+/)[0];
+  const u = session.user || {};
+  const id0 = Array.isArray(u.identities) && u.identities[0] ? u.identities[0].label : '';
+  const first = String(u.name || u.display_name || u.handle || id0 || '').replace(/^@/, '').split(/[\s._-]+/)[0];
   root.innerHTML = [
     '<div class="hub stagger">',
     '<div class="hub-head"><div><span class="kick">' + (first ? 'Hi ' + esc(first) : 'Home') + '</span><h1>Your dollars, ready.</h1><p>Send by handle, cash out to naira, or let the agent do it.</p></div><button class="btn sm ghost" data-a="receive" type="button">' + icon('qr', 15) + 'Receive</button></div>',
@@ -62,12 +64,12 @@ export async function renderHome(root, session, { go }) {
   const showNgn = () => {
     const el = root.querySelector('#ngn'); if (!el || !fx || !fx.available || session.balanceMicro == null) return;
     const usdc = Number(session.balanceMicro) / 1e6; const n = new Intl.NumberFormat('en-NG', { maximumFractionDigits: 0 });
-    el.hidden = false; el.textContent = 'About N' + n.format(usdc * fx.rate) + ' at N' + n.format(fx.rate) + ' per $1.';
+    el.hidden = false; el.textContent = 'About ₦' + n.format(usdc * fx.rate) + ' at ₦' + n.format(fx.rate) + ' per $1.';
   };
   api('/api/public/fx').then((r) => {
     fx = r;
     const card = root.querySelector('#rate'); const rv = root.querySelector('#rv');
-    if (card && rv && r && r.available) { rv.textContent = 'N' + Number(r.rate).toLocaleString('en-NG') + ' per $1'; card.hidden = false; }
+    if (card && rv && r && r.available) { rv.textContent = '₦' + Number(r.rate).toLocaleString('en-NG') + ' per $1'; card.hidden = false; }
     showNgn();
   }).catch(() => {});
 

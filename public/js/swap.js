@@ -4,7 +4,8 @@ import * as wallet from './wallet.js?v=a94284768e';
 import { sheet, busy, errorText } from './ui.js?v=a94284768e';
 import { linesHtml, stepsHtml, stepper, okSheet, failFoot } from './flow.js?v=a94284768e';
 
-const NET = 'Base Sepolia';
+let NET = 'Base';
+api('/api/public/cdp-config').then((c) => { NET = c && c.testnet ? 'Base Sepolia' : 'Base'; }).catch(() => {});
 const friendly = (e) => (/estimate gas|execution reverted|useroperation reverted/i.test(String(e && e.message)) ? new Error('The swap could not be prepared. The price may have moved, or you may not have enough. Try again with a smaller amount.') : e);
 
 export async function swapOptions() { try { const o = await api('/api/swap/options'); return o && o.enabled ? o : null; } catch { return null; } }

@@ -10,6 +10,7 @@ async function main() {
   let d;
   try { d = await api('/api/public/stats'); } catch { view.innerHTML = '<div class="card paycard"><div class="pay-gone"><h2>Numbers are not available right now</h2><p>Please try again in a minute.</p></div></div>'; return; }
   const p = d.payments;
+  const contractUrl = d.contract && d.explorerAddress ? d.explorerAddress + d.contract : 'https://basescan.org/address/0xaEb374476A6aD16F11d357C79C41Fc8f70788a5D';
   view.innerHTML = '<div class="card paycard"><div class="proof-top"><span class="chip ' + (d.testnet ? 'test' : 'live') + '">' + esc(d.network) + (d.testnet ? ', test network' : '') + '</span><span class="proof-st done">Live</span></div><small class="proof-k">DOVI so far</small><h1 class="live-h">Real counts, with the source under each one</h1>'
     + '<div style="margin:14px 0 18px;border-radius:18px;overflow:hidden;border:1px solid var(--line);background:var(--white)"><picture><source srcset="/brand/proof-onchain.avif" type="image/avif"><img src="/brand/proof-onchain.webp" alt="On chain escrow verification illustration in dark green 3d glass" width="1600" height="905" loading="lazy" decoding="async" style="display:block;width:100%;max-width:100%;height:auto;border-radius:18px"></picture></div>'
     + '<div class="stats" style="grid-template-columns:1fr 1fr">'
@@ -22,6 +23,8 @@ async function main() {
     + tile('Time to claim', dur(d.avgClaimSeconds), 'Average from sent to claimed', 't-gold')
     + tile('Waiting now', String(p.waiting), 'Still held in escrow', 't-lilac')
     + tile('Accounts', String(d.accounts), 'DOVI accounts created', 't-mint')
-    + '</div><p class="note">' + (d.testnet ? 'This is the test network, so no real money moved. ' : '') + 'Payment counts come from the escrow contract events and refresh every minute. Updated ' + esc(fmtDateTime(d.generatedAt)) + (d.since ? ', first payment ' + esc(fmtDateTime(d.since)) : '') + '. <a href="https://sepolia.basescan.org/address/0x07e5bE5687b739024f28bf8c85faf1d6E14fDbd4" target="_blank" rel="noopener">Check the escrow contract on Basescan</a>.</p><a class="btn block mint" href="https://dovi.finance/">Pay anyone by handle with DOVI</a></div>';
+    + '</div><p class="note">' + (d.testnet ? 'This is the test network, so no real money moved. ' : '') + 'Payment counts come from the escrow contract events and refresh every minute. Updated ' + esc(fmtDateTime(d.generatedAt)) + (d.since ? ', first payment ' + esc(fmtDateTime(d.since)) : '') + '. <a href="' + esc(contractUrl) + '" target="_blank" rel="noopener">Check the escrow contract on Basescan</a>.</p><a class="btn block mint" href="https://dovi.finance/">Pay anyone by handle with DOVI</a></div>';
+  const netEl = document.getElementById('net');
+  if (netEl) { netEl.lastChild.textContent = d.testnet ? 'Test network' : 'Base'; netEl.classList.toggle('test', !!d.testnet); }
 }
 main().catch(() => { view.innerHTML = '<p class="err">Something went wrong.</p>'; });

@@ -39,7 +39,7 @@ export async function renderYou(root, session, { go }) {
     '<button class="hrow" data-a="account" type="button">' + iconTile('shield', 'blue') + '<span class="grow"><b>Login methods</b><small>Email, Google and X, all linked to one account.</small></span><span class="end">' + icon('up', 16) + '</span></button>',
     '<button class="hrow" data-a="account" type="button">' + iconTile('refresh') + '<span class="grow"><b>Recovery</b><small>Move this account to a new login, with a cancel window.</small></span><span class="end">' + icon('up', 16) + '</span></button>',
     '</div>',
-    '<h2 class="sec">Data</h2><div class="listcard"><button class="hrow" data-a="mydata" type="button">' + iconTile('doc', 'ink') + '<span class="grow"><b>Download my data</b><small>Everything DOVI holds about you, in one file.</small></span><span class="end">' + icon('up', 16) + '</span></button><a class="hrow" href="/privacy">' + iconTile('shield') + '<span class="grow"><b>Privacy policy</b><small>What we store and why.</small></span></a><a class="hrow" href="/terms">' + iconTile('doc', 'gold') + '<span class="grow"><b>Terms of service</b><small>The rules of the road.</small></span></a></div>',
+    '<h2 class="sec">Data and support</h2><div class="listcard"><button class="hrow" data-a="mydata" type="button">' + iconTile('doc', 'ink') + '<span class="grow"><b>Download my data</b><small>Everything DOVI holds about you, in one file.</small></span><span class="end">' + icon('up', 16) + '</span></button><button class="hrow" data-a="report" type="button">' + iconTile('shield', 'red') + '<span class="grow"><b>Report a problem or scam</b><small>Tell the DOVI team what happened.</small></span><span class="end">' + icon('up', 16) + '</span></button><a class="hrow" href="/privacy">' + iconTile('shield') + '<span class="grow"><b>Privacy policy</b><small>What we store and why.</small></span></a><a class="hrow" href="/terms">' + iconTile('doc', 'gold') + '<span class="grow"><b>Terms of service</b><small>The rules of the road.</small></span></a></div>',
     '</div>',
     '<div class="side"><h2 class="sec">Shortcuts</h2><div class="listcard"><button class="hrow" data-a="statements" type="button">' + iconTile('doc', 'blue') + '<span class="grow"><b>Statements</b><small>Monthly record for any month.</small></span><span class="end">' + icon('up', 16) + '</span></button><button class="hrow" data-a="autopay" type="button">' + iconTile('spark', 'gold') + '<span class="grow"><b>Pay from X</b><small>A tweet becomes a payment.</small></span><span class="end">' + icon('up', 16) + '</span></button><button class="hrow" data-a="links" type="button">' + iconTile('link', 'lilac') + '<span class="grow"><b>Payment links</b><small>Your pay-me link.</small></span><span class="end">' + icon('up', 16) + '</span></button></div><p class="hint" style="text-align:center;margin-top:14px">DOVI on Base. Not a bank deposit.</p><button class="btn ghost block" data-a="signout" type="button">Sign out</button></div>',
     '</div>',
@@ -57,6 +57,10 @@ export async function renderYou(root, session, { go }) {
       const { openMyData } = await import('./mydata.js?v=a94284768e');
       if (typeof openMyData === 'function') return openMyData(session);
       return go('account');
+    }
+    if (k === 'report') {
+      const { reportSheet } = await import('./more.js?v=a94284768e');
+      return reportSheet();
     }
     if (k === 'signout') { try { await import('./api.js?v=a94284768e').then((m) => m.api('/api/auth/signout', { method: 'POST', body: {} })); } catch { /* sign out is best effort */ } location.href = '/app'; return; }
     return go(k);

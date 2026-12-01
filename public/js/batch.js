@@ -59,7 +59,7 @@ export function openBatch(id) {
 }
 
 export async function renderBatch(root, session, { go }) {
-  root.innerHTML = backBar('Pay many people', 'Giveaways, bounties, campaign payouts. One list, one approval, one claim link each.', 'batch') +
+  root.innerHTML = backBar('Pay many people', 'Giveaways, bounties, campaign payouts. One list, one approval, one claim link each.', 'batch', { back: 'business', backLabel: 'Business' }) +
     '<form class="card" id="bf" novalidate><label class="field" for="bt" style="margin-top:0">Name (optional)</label><input class="input" id="bt" maxlength="80" placeholder="October giveaway" autocomplete="off">' +
     '<label class="field" for="bl">Who gets paid</label><textarea class="input" id="bl" rows="7" spellcheck="false" autocapitalize="none" placeholder="@amara 5&#10;@kofi 5&#10;lena@mail.com 10"></textarea>' +
     '<p class="hint">One person per line: an X handle or an email, then the amount. Commas and spreadsheet paste work.</p>' +

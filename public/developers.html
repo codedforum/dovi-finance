@@ -18,14 +18,14 @@
 <link rel="modulepreload" href="/js/developers.js?v=a94284768e">
 <!--/preload-->
 <style>
-.dev-grid { display: grid; gap: 14px; }
-.dev-card { background: var(--card, #fff); border: 1px solid var(--border, #e5e2d9); border-radius: 16px; padding: 18px; }
+.dev-grid { display: grid; gap: 14px; min-width: 0; }
+.dev-card { background: var(--card, #fff); border: 1px solid var(--border, #e5e2d9); border-radius: 16px; padding: 18px; min-width: 0; max-width: 100%; overflow: hidden; }
 .dev-card h2 { font-family: var(--serif); font-size: 22px; margin: 0 0 4px; letter-spacing: -.01em; }
 .dev-card h3 { font-size: 15px; margin: 18px 0 8px; }
 .dev-card p.hint { margin: 0 0 12px; }
 .keyrow { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border, #e5e2d9); font-size: 14px; flex-wrap: wrap; }
 .keyrow:last-child { border-bottom: 0; }
-.keyrow .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.keyrow .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; overflow-wrap: anywhere; }
 .keyrow .grow { flex: 1; min-width: 140px; }
 .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; background: #eef2ef; color: #274a3c; }
 .pill.bad { background: #fee2e2; color: #b91c1c; }
@@ -33,15 +33,16 @@
 .dev-form { display: grid; gap: 10px; margin-top: 10px; }
 .dev-form .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .dev-form .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-@media (max-width: 560px) { .dev-form .two, .dev-form .three { grid-template-columns: 1fr; } }
-pre.code { background: #06110d; color: #d9f2e6; border-radius: 12px; padding: 14px; overflow: auto; font-size: 12.5px; line-height: 1.55; margin: 0; }
+@media (max-width: 560px) { .dev-form .two, .dev-form .three { grid-template-columns: 1fr; } .dev-card { padding: 14px; } }
+pre.code { background: #06110d; color: #d9f2e6; border-radius: 12px; padding: 14px; max-width: 100%; overflow-x: auto; font-size: 12.5px; line-height: 1.55; margin: 0; }
+.dev-table-wrap { width: 100%; max-width: 100%; overflow-x: auto; }
 .secret { background: #fff7e6; border: 1px dashed #d9a04a; border-radius: 12px; padding: 12px; margin-top: 10px; word-break: break-all; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
 table.log { width: 100%; border-collapse: collapse; font-size: 13px; }
 table.log th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--sub, #666); padding: 6px 0; border-bottom: 1px solid var(--border, #e5e2d9); }
 table.log td { padding: 7px 0; border-bottom: 1px solid var(--border, #f0eee7); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 table.log td.num { text-align: right; }
 .tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px; background: var(--bg, #f7f6f2); border-radius: 12px; margin-bottom: 14px; }
-.tabs button { border: 0; background: transparent; padding: 8px 14px; border-radius: 9px; font-size: 14px; font-weight: 600; color: var(--sub, #666); cursor: pointer; white-space: nowrap; }
+.tabs button { border: 0; background: transparent; padding: 8px 14px; min-height: 40px; border-radius: 9px; font-size: 14px; font-weight: 600; color: var(--sub, #666); cursor: pointer; white-space: nowrap; }
 .tabs button[aria-selected="true"] { background: #fff; color: var(--text, #111); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
 </style>
 </head>
