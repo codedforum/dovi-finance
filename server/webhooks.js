@@ -3,6 +3,8 @@
    retried on a fixed backoff schedule, and every attempt is kept so a receiver can audit it. */
 
 const crypto = require('node:crypto');
+const dns = require('node:dns');
+const { URL } = require('node:url');
 
 class WebhookError extends Error {
   constructor(code, message, status = 400) {
@@ -19,6 +21,83 @@ const BACKOFF_SECONDS = [60, 300, 1800, 7200, 21600];
 const AUTO_DISABLE_AFTER = 10;
 const TIMEOUT_MS = 6000;
 const nowMs = (ctx) => (ctx && ctx.now ? ctx.now() : Date.now());
+
+const BLOCKED_HOSTS = new Set(['localhost', 'metadata.google.internal', 'metadata', 'instance-data']);
+const BLOCKED_TLDS = new Set(['local', 'localhost', 'internal', 'intranet', 'lan', 'home', 'dhcp', 'invalid', 'test', 'onion']);
+
+function isIpv4(host) {
+  return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host);
+}
+
+function isPrivateIpv4(addr) {
+  const p = String(addr || '').split('.').map((n) => Number(n));
+  if (p.length !== 4 || p.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+  if (p[0] === 0 || p[0] === 10 || p[0] === 127) return true;
+  if (p[0] >= 224) return true;
+  if (p[0] === 169 && p[1] === 254) return true;
+  if (p[0] === 172 && p[1] >= 16 && p[1] <= 31) return true;
+  if (p[0] === 192 && p[1] === 168) return true;
+  if (p[0] === 100 && p[1] >= 64 && p[1] <= 127) return true;
+  if (p[0] === 198 && (p[1] === 18 || p[1] === 19)) return true;
+  if (p[0] === 192 && p[1] === 0 && p[2] === 2) return true;
+  if (p[0] === 198 && p[1] === 51 && p[2] === 100) return true;
+  if (p[0] === 203 && p[1] === 0 && p[2] === 113) return true;
+  return false;
+}
+
+function isPrivateAddress(addr, family) {
+  const a = String(addr || '').toLowerCase();
+  if (family === 6 || a.includes(':')) {
+    if (a === '::1' || a === '::' || a.startsWith('fe80:') || a.startsWith('fc') || a.startsWith('fd')) return true;
+    if (a.startsWith('::ffff:')) return isPrivateIpv4(a.slice(7));
+    return false;
+  }
+  return isPrivateIpv4(a);
+}
+
+function assertPublicHttpsUrl(raw) {
+  let u;
+  try { u = new URL(String(raw || '')); } catch { throw new WebhookError('invalid_url', 'Provide a secure HTTPS webhook endpoint URL.'); }
+  if (u.protocol !== 'https:') throw new WebhookError('invalid_url', 'Provide a secure HTTPS webhook endpoint URL.');
+  if (u.username || u.password) throw new WebhookError('invalid_url', 'Webhook URLs cannot include a username or password.');
+  const host = String(u.hostname || '').toLowerCase().replace(/\.$/, '');
+  if (!host) throw new WebhookError('invalid_url', 'Provide a secure HTTPS webhook endpoint URL.');
+  if (host.startsWith('[') || host.includes(':') || isIpv4(host)) {
+    throw new WebhookError('invalid_url', 'Webhook URLs must use a public DNS name, not an IP address.');
+  }
+  if (BLOCKED_HOSTS.has(host) || host.endsWith('.localhost') || host.endsWith('.local')) {
+    throw new WebhookError('invalid_url', 'That webhook host is not allowed.');
+  }
+  const labels = host.split('.');
+  if (labels.length < 2 || labels.some((l) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(l))) {
+    throw new WebhookError('invalid_url', 'Webhook URLs must use a public DNS name.');
+  }
+  const tld = labels[labels.length - 1];
+  if (BLOCKED_TLDS.has(tld) || /^\d+$/.test(tld)) {
+    throw new WebhookError('invalid_url', 'That webhook host is not allowed.');
+  }
+  return u.toString();
+}
+
+async function assertResolvedPublic(raw, lookup) {
+  const u = new URL(assertPublicHttpsUrl(raw));
+  const fn = lookup || dns.promises.lookup;
+  let results;
+  try {
+    results = await fn(u.hostname, { all: true, verbatim: true });
+  } catch {
+    throw new WebhookError('invalid_url', 'That webhook host could not be resolved.', 502);
+  }
+  const list = Array.isArray(results) ? results : (results ? [results] : []);
+  if (!list.length) throw new WebhookError('invalid_url', 'That webhook host could not be resolved.', 502);
+  for (const r of list) {
+    const addr = r.address || r;
+    const family = r.family || (String(addr).includes(':') ? 6 : 4);
+    if (isPrivateAddress(addr, family)) throw new WebhookError('invalid_url', 'That webhook host resolves to a private or reserved address.');
+  }
+  return u.toString();
+}
+
 
 function generateSecret() {
   return 'whsec_' + crypto.randomBytes(24).toString('hex');
@@ -70,9 +149,7 @@ function parseEvents(raw) {
 }
 
 function registerEndpoint(ctx, { userId, url, events = ['*'] }) {
-  if (!url || !/^https:\/\/[a-z0-9.-]+/i.test(url)) {
-    throw new WebhookError('invalid_url', 'Provide a secure HTTPS webhook endpoint URL.');
-  }
+  const cleanUrl = assertPublicHttpsUrl(url);
 
   const openCount = ctx.db.prepare('SELECT COUNT(*) AS c FROM webhook_endpoints WHERE user_id = ? AND active = 1').get(userId).c;
   if (openCount >= MAX_ENDPOINTS) {
@@ -86,11 +163,11 @@ function registerEndpoint(ctx, { userId, url, events = ['*'] }) {
   const res = ctx.db.prepare(`
     INSERT INTO webhook_endpoints (user_id, url, secret, events_json, active, created_at, updated_at)
     VALUES (?, ?, ?, ?, 1, ?, ?)
-  `).run(userId, url, secret, JSON.stringify(eventsArray), t, t);
+  `).run(userId, cleanUrl, secret, JSON.stringify(eventsArray), t, t);
 
   return {
     id: res.lastInsertRowid,
-    url,
+    url: cleanUrl,
     secret,
     events: eventsArray,
     active: true,
@@ -169,17 +246,21 @@ async function attempt(ctx, delivery, ep) {
   let statusCode = 0;
   let error = null;
   let ok = false;
+  const nowSec = Math.floor((ctx.now ? ctx.now() : Date.now()) / 1000);
+  const signature = generateSignature(ep.secret, delivery.payload_json, nowSec);
   try {
+    await assertResolvedPublic(ep.url, ctx.lookup);
     const res = await f(ep.url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-Dovi-Signature': delivery.signature,
+        'X-Dovi-Signature': signature,
         'X-Dovi-Delivery': delivery.id,
         'X-Dovi-Event': delivery.event_type,
         'User-Agent': 'DOVI-Webhook-Dispatcher/2.0',
       },
       body: delivery.payload_json,
+      redirect: 'error',
       signal: AbortSignal.timeout ? AbortSignal.timeout(TIMEOUT_MS) : undefined,
     });
     statusCode = Number(res.status) || 0;
@@ -196,8 +277,8 @@ async function attempt(ctx, delivery, ep) {
   const status = ok ? 'delivered' : exhausted ? 'exhausted' : 'failed';
 
   ctx.db.prepare(`
-    UPDATE webhook_deliveries SET status = ?, response_code = ?, attempts = ?, last_attempt_at = ?, next_attempt_at = ? WHERE id = ?
-  `).run(status, statusCode, attempts, t, next, delivery.id);
+    UPDATE webhook_deliveries SET status = ?, response_code = ?, attempts = ?, last_attempt_at = ?, next_attempt_at = ?, signature = ? WHERE id = ?
+  `).run(status, statusCode, attempts, t, next, signature, delivery.id);
 
   ctx.db.prepare('INSERT INTO webhook_attempts (delivery_id, attempt, status_code, error, duration_ms, created_at) VALUES (?, ?, ?, ?, ?, ?)')
     .run(delivery.id, attempts, statusCode, error, duration, t);
@@ -298,7 +379,7 @@ async function testPing(ctx, { userId, endpointId }) {
 
 module.exports = {
   WebhookError, MAX_ENDPOINTS, MAX_ATTEMPTS, BACKOFF_SECONDS,
-  generateSecret, generateSignature, verifySignature,
+  generateSecret, generateSignature, verifySignature, assertPublicHttpsUrl,
   registerEndpoint, listEndpoints, deleteEndpoint, rotateSecret, setEndpointActive,
   dispatchWebhook, tick, deliveries, deliveryDetail, replay, testPing,
 };

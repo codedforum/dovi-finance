@@ -140,3 +140,30 @@ test('api: an invoice scoped key cannot touch payouts, and a write key can run a
     assert.equal(body.run.itemCount, 1);
   });
 });
+
+test('api: a developer key cannot manage keys or call non-keyAuth routes', async () => {
+  const ctx = sessionCtx();
+  const u = user(ctx, 'x:9412', [['x', '9412', '@scoped']]);
+  setAddress(ctx.db, u.id, 'base', ADDR.alice, ctx.now());
+  const made = devkeys.create(ctx, { userId: u.id, name: 'Write key', scopes: ['read', 'write'] });
+
+  await withServer(ctx, async (base) => {
+    const keys = await fetch(base + '/api/v1/keys', { headers: { authorization: 'Bearer ' + made.key } });
+    assert.equal(keys.status, 401, 'key management stays on the session cookie');
+
+    const origin = ctx.cfg.publicUrl;
+    const mint = await fetch(base + '/api/v1/keys', {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + made.key, 'content-type': 'application/json', origin },
+      body: JSON.stringify({ name: 'More power', scopes: ['*'] }),
+    });
+    assert.equal(mint.status, 401);
+
+    const withdraw = await fetch(base + '/api/withdraw/prepare', {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + made.key, 'content-type': 'application/json', origin },
+      body: JSON.stringify({ amount: '10', to: ADDR.alice, route: 'address' }),
+    });
+    assert.equal(withdraw.status, 401);
+  });
+});

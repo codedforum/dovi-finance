@@ -4,6 +4,10 @@ const assert = require('node:assert/strict');
 const { makeCtx, user } = require('./helpers');
 const webhooks = require('../server/webhooks');
 
+function publicLookup() {
+  return async () => ({ address: '93.184.216.34', family: 4 });
+}
+
 test('webhooks: signature generation and replay-proof verification', () => {
   const secret = webhooks.generateSecret();
   assert.ok(secret.startsWith('whsec_'));
@@ -32,6 +36,7 @@ test('webhooks: signature generation and replay-proof verification', () => {
 
 test('webhooks: endpoint lifecycle and dispatching', async () => {
   const ctx = makeCtx();
+  ctx.lookup = publicLookup();
   const u = user(ctx, 'whuser');
 
   // Register endpoint
@@ -56,6 +61,7 @@ test('webhooks: endpoint lifecycle and dispatching', async () => {
   ctx.fetch = async (url, opts) => {
     dispatchedHeaders = opts.headers;
     dispatchedBody = opts.body;
+    assert.equal(opts.redirect, 'error');
     return { status: 200 };
   };
 
@@ -96,6 +102,7 @@ test('webhooks: endpoint lifecycle and dispatching', async () => {
 
 test('webhooks: a failed delivery is queued with backoff and the worker settles it later', async () => {
   const ctx = makeCtx();
+  ctx.lookup = publicLookup();
   const u = user(ctx, 'whoutbox');
   const ep = webhooks.registerEndpoint(ctx, { userId: u.id, url: 'https://example.com/hook', events: ['*'] });
 
@@ -115,6 +122,10 @@ test('webhooks: a failed delivery is queued with backoff and the worker settles 
   assert.equal(settled.length, 1);
   assert.equal(settled[0].status, 'delivered');
   assert.equal(webhooks.deliveries(ctx, u.id)[0].status, 'delivered');
+  const retried = ctx.db.prepare('SELECT * FROM webhook_deliveries WHERE id = ?').get(first[0].deliveryId);
+  const retrySec = Math.floor(ctx.now() / 1000);
+  assert.equal(webhooks.verifySignature(ep.secret, retried.signature, retried.payload_json, 300, retrySec), true, 'the retry was signed with a fresh timestamp');
+  assert.notEqual(retried.signature, queued.signature);
 
   const detail = webhooks.deliveryDetail(ctx, u.id, first[0].deliveryId);
   assert.equal(detail.attempts.length, 2);
@@ -128,6 +139,7 @@ test('webhooks: a failed delivery is queued with backoff and the worker settles 
 
 test('webhooks: a ping is its own event, a replay resends, and too many failures switch the endpoint off', async () => {
   const ctx = makeCtx();
+  ctx.lookup = publicLookup();
   const u = user(ctx, 'whping');
   const ep = webhooks.registerEndpoint(ctx, { userId: u.id, url: 'https://example.com/ping', events: ['invoice.paid'] });
   ctx.fetch = async () => ({ status: 200 });
@@ -161,6 +173,7 @@ test('webhooks: a ping is its own event, a replay resends, and too many failures
 
 test('webhooks: an event is matched by name, by wildcard and by family', async () => {
   const ctx = makeCtx();
+  ctx.lookup = publicLookup();
   const u = user(ctx, 'whmatch');
   const ep = webhooks.registerEndpoint(ctx, { userId: u.id, url: 'https://example.com/m', events: ['invoice.*'] });
   const seen = [];
@@ -173,4 +186,30 @@ test('webhooks: an event is matched by name, by wildcard and by family', async (
 
   await webhooks.deleteEndpoint(ctx, { userId: u.id, id: ep.id });
   assert.equal((await webhooks.dispatchWebhook(ctx, { userId: u.id, eventType: 'invoice.paid', data: {} })).length, 0);
+});
+
+test('webhooks: private, local and non-https URLs are rejected, and delivery re-checks the host', async () => {
+  const ctx = makeCtx();
+  ctx.lookup = publicLookup();
+  const u = user(ctx, 'whssrf');
+  const bad = [
+    'http://example.com/hook',
+    'https://127.0.0.1/hook',
+    'https://localhost/hook',
+    'https://169.254.169.254/latest',
+    'https://evil.example@127.0.0.1/hook',
+    'https://192.168.0.10/hook',
+    'https://example.local/hook',
+  ];
+  for (const url of bad) {
+    assert.throws(() => webhooks.registerEndpoint(ctx, { userId: u.id, url }), (e) => e.code === 'invalid_url', url);
+  }
+  const ep = webhooks.registerEndpoint(ctx, { userId: u.id, url: 'https://example.com/ok' });
+  assert.equal(ep.url, 'https://example.com/ok');
+
+  ctx.lookup = async () => ({ address: '127.0.0.1', family: 4 });
+  ctx.fetch = async () => { throw new Error('should not fetch a private address'); };
+  const results = await webhooks.dispatchWebhook(ctx, { userId: u.id, eventType: 'invoice.paid', data: {} });
+  assert.equal(results[0].status, 'failed');
+  assert.match(String(results[0].error || ''), /private|reserved|not allowed|could not/i);
 });

@@ -10,6 +10,15 @@ function b64u(buf) { return Buffer.from(buf).toString('base64url'); }
 function unb64u(s) { return Buffer.from(String(s || ''), 'base64url'); }
 function sha256(buf) { return crypto.createHash('sha256').update(buf).digest(); }
 
+/* WebAuthn clone detection: a counter must rise, except when both sides are still 0. */
+function acceptCounter(stored, next) {
+  const prev = Number(stored) || 0;
+  const cur = Number(next) || 0;
+  if (!Number.isFinite(prev) || !Number.isFinite(cur) || prev < 0 || cur < 0) return false;
+  if (prev > 0 && cur <= prev) return false;
+  return true;
+}
+
 function rp(ctx) {
   const u = new URL(ctx.cfg.publicUrl || 'https://dovi.finance');
   return { id: u.hostname, origin: u.origin };
@@ -165,6 +174,7 @@ function finishLogin(ctx, body) {
     ok = crypto.verify('sha256', signed, key, sig);
   } catch { ok = false; }
   if (!ok) throw new HttpError(401, 'passkey_bad_signature', 'That passkey did not verify. Try again.');
+  if (!acceptCounter(pk.counter, auth.counter)) throw new HttpError(401, 'passkey_replay', 'That passkey looks cloned or reused. Remove it and add it again.');
   const user = ctx.db.prepare('SELECT * FROM users WHERE id = ?').get(pk.user_id);
   if (!user) throw new HttpError(401, 'passkey_unknown', 'That passkey is no longer linked to an account.');
   if (user.admin_frozen_at) throw new HttpError(423, 'account_on_hold', 'Your account is on hold.');
@@ -182,4 +192,4 @@ function remove(ctx, user, credentialId) {
   return { ok: true, removed: Number(r.changes) };
 }
 
-module.exports = { beginRegistration, finishRegistration, beginLogin, finishLogin, list, remove };
+module.exports = { beginRegistration, finishRegistration, beginLogin, finishLogin, list, remove, acceptCounter };

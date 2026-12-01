@@ -854,7 +854,8 @@ function createApp(ctx) {
         const bearer = (() => { const h = String(req.headers.authorization || ''); const b = /^Bearer\s+(\S+)$/i.exec(h); return b ? b[1] : null; })();
         const identity = sessionIdentity(ctx, req);
         let user = identity ? userFromSession(ctx, identity) : null;
-        if (!user && bearer) {
+        /* API keys are honoured only on routes that opt in with keyAuth. /api/v1/keys stays session-cookie only. */
+        if (!user && bearer && route.opts.keyAuth) {
           const key = devkeys.resolve(ctx, bearer);
           if (key) { user = ctx.db.prepare('SELECT * FROM users WHERE id = ?').get(key.userId) || null; if (user) req.__apiKey = key; }
         }
@@ -862,8 +863,8 @@ function createApp(ctx) {
         if (req.method !== 'GET' && req.method !== 'HEAD' && !originOk(req, ctx.cfg.publicUrl) && !req.__apiKey && !(pathname.startsWith('/api/waitlist/') && waitlistOriginOk(req)) && !(req.url.startsWith('/api/waitlist/x/callback')) && !(req.url.startsWith('/api/auth/x/callback')) && !(req.url.startsWith('/api/csp-report')) && pathname !== '/mcp' && pathname !== '/unsubscribe' && pathname !== '/api/bankrail/webhook') throw new HttpError(403, 'bad_origin', 'That request was blocked.');
         if (route.opts.rl) { const [bucket, max] = route.opts.rl; if (!hit(bucket + ':' + route.re.source + ':' + clientIp(req), max, 60000)) throw new HttpError(429, 'rate_limited', 'Too many requests. Please slow down.'); }
         req.__uid = user ? user.id : null;
-        if (route.opts.keyAuth && req.__apiKey && !devkeys.scoped(req.__apiKey, pathname)) throw new HttpError(403, 'insufficient_scope', 'That key is not allowed to use this endpoint.');
-        if (route.opts.keyAuth && req.__apiKey && !devkeys.allows(req.__apiKey.scopes, req.method)) throw new HttpError(403, 'insufficient_scope', 'That key cannot make this kind of request.');
+        if (req.__apiKey && !devkeys.scoped(req.__apiKey, pathname)) throw new HttpError(403, 'insufficient_scope', 'That key is not allowed to use this endpoint.');
+        if (req.__apiKey && !devkeys.allows(req.__apiKey.scopes, req.method)) throw new HttpError(403, 'insufficient_scope', 'That key cannot make this kind of request.');
         if (route.opts.auth && !user) throw new HttpError(401, 'sign_in_required', 'Please sign in.');
         if (route.opts.admin && !(ctx.cfg.admins.includes(String(identity).toLowerCase()) || ctx.cfg.admins.includes('user:' + user.id))) throw new HttpError(403, 'forbidden', 'Not allowed.');
         let rawBody = null;

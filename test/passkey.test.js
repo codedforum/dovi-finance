@@ -72,3 +72,12 @@ test('list returns the stored credentials for a user', () => {
   assert.deepEqual(r[0].transports, ['internal']);
   assert.equal(r[0].id, 'abc');
 });
+
+test('passkey counters: a rising or both-zero counter is accepted, a reuse is not', () => {
+  assert.equal(passkey.acceptCounter(0, 0), true);
+  assert.equal(passkey.acceptCounter(0, 1), true);
+  assert.equal(passkey.acceptCounter(4, 5), true);
+  assert.equal(passkey.acceptCounter(5, 5), false);
+  assert.equal(passkey.acceptCounter(5, 4), false);
+  assert.equal(passkey.acceptCounter(2, 0), false);
+});

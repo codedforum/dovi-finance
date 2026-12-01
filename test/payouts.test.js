@@ -148,3 +148,20 @@ test('payout run: KYC gate and item cap enforce policy cleanly when enabled', as
   ctx.env.DOVI_PAYOUT_MAX_ITEM_KOBO = '4000000';
   await assert.rejects(payouts.createRun(ctx, { userId: u.id, items: ITEMS }), { code: 'above_item_cap' });
 });
+
+test('payout run: a missing rail refunds USDC instead of only marking the item refunded', async () => {
+  const { ctx, u } = world();
+  const drafted = await payouts.createRun(ctx, { userId: u.id, items: ITEMS });
+  ctx.bankrail = null;
+  ctx.db.prepare("UPDATE payout_runs SET rail = 'missing' WHERE id = ?").run(drafted.run.id);
+  const done = await payouts.confirmRun(ctx, { userId: u.id, runId: drafted.run.id });
+  assert.equal(done.counts.refunded, 2);
+  assert.equal(done.counts.paid || 0, 0);
+  assert.equal(ctx.sent.length, 2, 'each item is sent back in USDC');
+  const refunded = done.items.filter((i) => i.status === 'refunded');
+  assert.equal(refunded.length, 2);
+  const sent = ctx.sent.reduce((a, s) => a + BigInt(s.amountMicro), 0n);
+  const expected = refunded.reduce((a, i) => a + BigInt(i.usdcMicro), 0n);
+  assert.equal(sent, expected);
+  assert.equal(done.run.status, 'partial');
+});

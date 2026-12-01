@@ -25,9 +25,42 @@ function openDb(file) {
   return db;
 }
 
-function tx(db, fn) {
-  db.exec('BEGIN IMMEDIATE');
-  try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
+const txDepth = new WeakMap();
+
+function begin(db) {
+  const d = txDepth.get(db) || 0;
+  if (d === 0) db.exec('BEGIN IMMEDIATE');
+  else db.exec('SAVEPOINT dovi_tx_' + d);
+  txDepth.set(db, d + 1);
 }
 
-module.exports = { openDb, tx };
+function commit(db) {
+  const d = txDepth.get(db) || 0;
+  if (d <= 0) return;
+  if (d === 1) db.exec('COMMIT');
+  else db.exec('RELEASE dovi_tx_' + (d - 1));
+  txDepth.set(db, d - 1);
+}
+
+function rollback(db) {
+  const d = txDepth.get(db) || 0;
+  if (d <= 0) return;
+  if (d === 1) db.exec('ROLLBACK');
+  else {
+    try { db.exec('ROLLBACK TO dovi_tx_' + (d - 1)); } catch { /* already rolled back */ }
+    try { db.exec('RELEASE dovi_tx_' + (d - 1)); } catch { /* already released */ }
+  }
+  txDepth.set(db, d - 1);
+}
+
+function tx(db, fn) {
+  begin(db);
+  try { const r = fn(); commit(db); return r; } catch (e) { rollback(db); throw e; }
+}
+
+async function txAsync(db, fn) {
+  begin(db);
+  try { const r = await fn(); commit(db); return r; } catch (e) { rollback(db); throw e; }
+}
+
+module.exports = { openDb, tx, txAsync, begin, commit, rollback };

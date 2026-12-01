@@ -7,6 +7,7 @@ const { makeCtx, user, ADDR } = require('./helpers');
 const { createApp } = require('../server/app');
 const { makeHub, makeNotifier } = require('../server/notifications');
 const treasury = require('../server/treasury');
+const ledger = require('../server/ledger');
 const { setAddress } = require('../server/identity');
 
 const EXEC = '0x00000000000000000000000000000000000e0ec1';
@@ -53,6 +54,16 @@ test('treasury policy: configures threshold and stores Base destination address'
   assert.equal(d.destinationAddress, ADDR.alice);
 });
 
+test('treasury execution: a huge trigger amount with no naira balance does not send USDC', async () => {
+  const { ctx, u } = setupWorld();
+  await treasury.configureAutoSweep(ctx, { userId: u.id, thresholdAmount: '50000', enabled: 1 });
+  const drain = await treasury.executeSweep(ctx, { userId: u.id, amountKobo: 10n ** 18n });
+  assert.equal(drain.status, 'skipped');
+  assert.equal(drain.reason, 'insufficient_balance');
+  assert.equal(ctx.sent.length, 0);
+  assert.equal(ledger.balanceOf(ctx, u.id, 'cash_ngn', 'NGN'), 0);
+});
+
 test('treasury execution: skips when below threshold and executes when threshold is met', async () => {
   const { ctx, u } = setupWorld();
   await treasury.configureAutoSweep(ctx, {
@@ -61,25 +72,37 @@ test('treasury execution: skips when below threshold and executes when threshold
     enabled: 1
   });
 
-  // 1. Below threshold: ₦30,000 (3,000,000 kobo)
+  ledger.bookNairaCollected(ctx, { userId: u.id, ref: 'low', ngnKobo: 3000000 });
   const lowRes = await treasury.executeSweep(ctx, { userId: u.id, amountKobo: 3000000n });
   assert.equal(lowRes.status, 'skipped');
   assert.equal(lowRes.reason, 'below_threshold');
   assert.equal(ctx.sent.length, 0);
+  assert.equal(ledger.balanceOf(ctx, u.id, 'cash_ngn', 'NGN'), 3000000);
 
-  // 2. At or above threshold: ₦50,000 (5,000,000 kobo)
-  const sweepRes = await treasury.executeSweep(ctx, { userId: u.id, amountKobo: 5000000n });
+  ledger.bookNairaCollected(ctx, { userId: u.id, ref: 'rest', ngnKobo: 2000000 });
+  const sweepRes = await treasury.executeSweep(ctx, { userId: u.id, amountKobo: 999999999n });
   assert.equal(sweepRes.status, 'completed');
   assert.ok(sweepRes.txHash.startsWith('0x'));
   assert.equal(ctx.sent.length, 1);
   assert.equal(ctx.sent[0].to, ADDR.alice);
+  assert.equal(sweepRes.amountKobo, '5000000', 'the live cash_ngn balance is swept, not the caller amount');
+  assert.equal(ledger.balanceOf(ctx, u.id, 'cash_ngn', 'NGN'), 0);
 
-  // Check updated policy stats
   const updated = treasury.getAutoSweep(ctx, u.id);
   assert.equal(updated.data.totalSweptKobo, 5000000);
   assert.ok(updated.data.totalUsdcMicro > 0);
   assert.equal(updated.data.history.length, 1);
   assert.equal(updated.data.history[0].tx_hash, sweepRes.txHash);
+});
+
+test('treasury execution: a failed USDC send rolls the naira debit back', async () => {
+  const { ctx, u } = setupWorld();
+  await treasury.configureAutoSweep(ctx, { userId: u.id, thresholdAmount: '50000', enabled: 1 });
+  ledger.bookNairaCollected(ctx, { userId: u.id, ref: 'held', ngnKobo: 5000000 });
+  ctx.executor.sendUsdc = async () => { throw new Error('rpc down'); };
+  await assert.rejects(treasury.executeSweep(ctx, { userId: u.id }), (e) => e.code === 'sweep_failed');
+  assert.equal(ctx.sent.length, 0);
+  assert.equal(ledger.balanceOf(ctx, u.id, 'cash_ngn', 'NGN'), 5000000);
 });
 
 test('treasury policy: rejects invalid threshold and uninitialized wallet', async () => {
@@ -166,14 +189,28 @@ test('treasury routes: enforce authentication and support API triggers', async (
     const getData = await getRes.json();
     assert.equal(getData.data.enabled, true);
 
+    const drainRes = await fetch(base + '/api/v1/treasury/auto-sweep/trigger', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin, cookie },
+      body: JSON.stringify({ amountKobo: 999999999999 })
+    });
+    assert.equal(drainRes.status, 200);
+    const drainData = await drainRes.json();
+    assert.equal(drainData.status, 'skipped');
+    assert.equal(drainData.reason, 'insufficient_balance');
+    assert.equal(ctx.sent.length, 0);
+
+    ledger.bookNairaCollected(ctx, { userId: u.id, ref: 'api-sweep', ngnKobo: 12000000 });
     const triggerRes = await fetch(base + '/api/v1/treasury/auto-sweep/trigger', {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin, cookie },
-      body: JSON.stringify({ amountKobo: 12000000 })
+      body: JSON.stringify({ amountKobo: 1 })
     });
     assert.equal(triggerRes.status, 200);
     const triggerData = await triggerRes.json();
     assert.equal(triggerData.status, 'completed');
+    assert.equal(triggerData.amountKobo, '12000000');
+    assert.equal(ctx.sent.length, 1);
   } finally {
     ctx.hub.close();
     server.closeAllConnections();

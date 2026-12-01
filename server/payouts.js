@@ -235,8 +235,8 @@ async function payItem(ctx, run, item) {
   const provider = naira.getRailById(ctx, run.rail) || naira.payoutProvider(ctx);
   setItem(ctx, item.id, 'disbursing', { providerRef: ref });
   if (!provider) {
-    setItem(ctx, item.id, 'refunded', { detail: 'no_rail' });
-    return { status: 'refunded' };
+    const hash = await refundItem(ctx, run, { ...item, detail: item.detail || 'no_rail' });
+    return { status: hash ? 'refunded' : 'needs_attention' };
   }
   try {
     await require('./rails').pay(ctx, provider, {
