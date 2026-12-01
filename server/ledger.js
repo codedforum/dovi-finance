@@ -29,15 +29,41 @@ const CHART = {
 
 const KINDS = new Set(['asset', 'liability', 'equity', 'revenue', 'expense']);
 const KINDS_LABEL = { asset: 'Assets', liability: 'Liabilities', equity: 'Equity', revenue: 'Revenue', expense: 'Expenses' };
+const MAX_SAFE_BI = BigInt(Number.MAX_SAFE_INTEGER);
+const MIN_SAFE_BI = BigInt(Number.MIN_SAFE_INTEGER);
+const MAX_INT64_BI = 9223372036854775807n;
 const nowMs = (ctx) => (ctx.now ? ctx.now() : Date.now());
 const newTxnId = () => 'ltx_' + randomBytes(8).toString('hex');
 const newPotId = () => 'pot_' + randomBytes(7).toString('hex');
 
-function toUnits(value) {
-  let n;
-  try { n = typeof value === 'bigint' ? Number(value) : Number(value); } catch { n = NaN; }
-  if (!Number.isSafeInteger(n) || n <= 0) throw new LedgerError('bad_amount', 'Every ledger line needs a positive whole amount.');
-  return n;
+function parseBigUnits(value, { allowZero = false, allowNegative = false } = {}) {
+  if (value == null) throw new LedgerError('bad_amount', 'Every ledger line needs a positive whole amount.');
+  let bi;
+  if (typeof value === 'bigint') {
+    bi = value;
+  } else if (typeof value === 'number') {
+    if (!Number.isSafeInteger(value)) throw new LedgerError('bad_amount', 'Every ledger line needs a positive whole amount.');
+    try { bi = BigInt(value); } catch { throw new LedgerError('bad_amount', 'Every ledger line needs a positive whole amount.'); }
+  } else if (typeof value === 'string') {
+    const s = value.trim();
+    const re = allowNegative ? /^-?\d+$/ : /^\d+$/;
+    if (!s || !re.test(s)) throw new LedgerError('bad_amount', 'Every ledger line needs a positive whole amount.');
+    try { bi = BigInt(s); } catch { throw new LedgerError('bad_amount', 'Every ledger line needs a positive whole amount.'); }
+  } else {
+    throw new LedgerError('bad_amount', 'Every ledger line needs a positive whole amount.');
+  }
+  if (!allowNegative && bi < 0n) throw new LedgerError('bad_amount', 'Every ledger line needs a positive whole amount.');
+  if (!allowZero && bi === 0n) throw new LedgerError('bad_amount', 'Every ledger line needs a positive whole amount.');
+  if (bi > MAX_INT64_BI || bi < -MAX_INT64_BI) throw new LedgerError('bad_amount', 'Amount exceeds supported integer range.');
+  return bi;
+}
+
+const toUnits = (value) => parseBigUnits(value, { allowZero: false, allowNegative: false });
+const toNonNegUnits = (value) => parseBigUnits(value, { allowZero: true, allowNegative: false });
+
+function toOut(bi) {
+  if (bi >= MIN_SAFE_BI && bi <= MAX_SAFE_BI) return Number(bi);
+  return bi.toString();
 }
 
 function kindOf(code) {
@@ -69,6 +95,7 @@ function post(ctx, { userId, kind, description = null, ref = null, postings }) {
   if (postings.length > 40) throw new LedgerError('too_many_lines', 'A transaction can have at most 40 lines.');
 
   const lines = postings.map((p) => {
+    if (!p || typeof p !== 'object') throw new LedgerError('bad_postings', 'Invalid ledger line.');
     const side = p.side === 'credit' ? 'credit' : p.side === 'debit' ? 'debit' : null;
     if (!side) throw new LedgerError('bad_side', 'Every ledger line is a debit or a credit.');
     const currency = String(p.currency || 'USD').toUpperCase();
@@ -78,10 +105,10 @@ function post(ctx, { userId, kind, description = null, ref = null, postings }) {
   const net = new Map();
   for (const l of lines) {
     kindOf(l.code);
-    net.set(l.currency, (net.get(l.currency) || 0) + (l.side === 'debit' ? l.amount : -l.amount));
+    net.set(l.currency, (net.get(l.currency) || 0n) + (l.side === 'debit' ? l.amount : -l.amount));
   }
   for (const [currency, drift] of net) {
-    if (drift !== 0) throw new LedgerError('unbalanced', 'Debits and credits do not match in ' + currency + '.');
+    if (drift !== 0n) throw new LedgerError('unbalanced', 'Debits and credits do not match in ' + currency + '.');
   }
 
   const id = newTxnId();
@@ -92,11 +119,11 @@ function post(ctx, { userId, kind, description = null, ref = null, postings }) {
     const ins = ctx.db.prepare('INSERT INTO ledger_postings (txn_id, account_id, side, amount, currency, created_at) VALUES (?, ?, ?, ?, ?, ?)');
     for (const l of lines) {
       const account = ensureAccount(ctx, userId, l.code, l.currency);
-      ins.run(id, account.id, l.side, l.amount, l.currency, t);
+      ins.run(id, account.id, l.side, l.amount.toString(), l.currency, t);
     }
   });
 
-  return { id, kind, description, ref, createdAt: t, lines: lines.map((l) => ({ ...l })) };
+  return { id, kind, description, ref, createdAt: t, lines: lines.map((l) => ({ ...l, amount: toOut(l.amount) })) };
 }
 
 /* books a transaction without letting a bookkeeping problem block the money path */
@@ -105,97 +132,143 @@ function tryBook(ctx, label, fn) {
 }
 
 function accountRows(ctx, userId) {
-  return ctx.db.prepare(`
-    SELECT a.id, a.code, a.name, a.kind, a.currency, a.pot_id,
-           COALESCE(SUM(CASE WHEN p.side = 'debit' THEN p.amount ELSE 0 END), 0) AS debits,
-           COALESCE(SUM(CASE WHEN p.side = 'credit' THEN p.amount ELSE 0 END), 0) AS credits
-    FROM ledger_accounts a
-    LEFT JOIN ledger_postings p ON p.account_id = a.id
-    WHERE a.user_id = ?
-    GROUP BY a.id
-    ORDER BY a.kind, a.code, a.currency
+  const accounts = ctx.db.prepare(`
+    SELECT id, code, name, kind, currency, pot_id
+    FROM ledger_accounts
+    WHERE user_id = ?
+    ORDER BY kind, code, currency
   `).all(userId);
+  const postings = ctx.db.prepare(`
+    SELECT p.account_id, p.side, CAST(p.amount AS TEXT) AS amount
+    FROM ledger_postings p
+    JOIN ledger_accounts a ON a.id = p.account_id
+    WHERE a.user_id = ?
+  `).all(userId);
+  const sums = new Map();
+  for (const p of postings) {
+    let s = sums.get(p.account_id);
+    if (!s) { s = { debits: 0n, credits: 0n }; sums.set(p.account_id, s); }
+    const amt = BigInt(p.amount);
+    if (p.side === 'debit') s.debits += amt;
+    else s.credits += amt;
+  }
+  return accounts.map((a) => {
+    const s = sums.get(a.id) || { debits: 0n, credits: 0n };
+    return { ...a, debits: s.debits, credits: s.credits };
+  });
 }
 
-function signed(row) {
+function signedBig(row) {
   const debitPositive = row.kind === 'asset' || row.kind === 'expense';
-  return debitPositive ? Number(row.debits) - Number(row.credits) : Number(row.credits) - Number(row.debits);
+  return debitPositive ? row.debits - row.credits : row.credits - row.debits;
 }
 
 function balances(ctx, userId) {
   return accountRows(ctx, userId).map((r) => ({
-    code: r.code, name: r.name, kind: r.kind, currency: r.currency, potId: r.pot_id, amount: signed(r),
+    code: r.code, name: r.name, kind: r.kind, currency: r.currency, potId: r.pot_id, amount: toOut(signedBig(r)),
   }));
 }
 
+function balanceOfBig(ctx, userId, code, currency = 'USD') {
+  const acc = ctx.db.prepare('SELECT id, kind FROM ledger_accounts WHERE user_id = ? AND code = ? AND currency = ?')
+    .get(userId, code, String(currency).toUpperCase());
+  if (!acc) return 0n;
+  const rows = ctx.db.prepare('SELECT side, CAST(amount AS TEXT) AS amount FROM ledger_postings WHERE account_id = ?').all(acc.id);
+  let debits = 0n;
+  let credits = 0n;
+  for (const p of rows) {
+    const amt = BigInt(p.amount);
+    if (p.side === 'debit') debits += amt;
+    else credits += amt;
+  }
+  return signedBig({ kind: acc.kind, debits, credits });
+}
+
 function balanceOf(ctx, userId, code, currency = 'USD') {
-  const r = ctx.db.prepare(`
-    SELECT a.kind,
-           COALESCE(SUM(CASE WHEN p.side = 'debit' THEN p.amount ELSE 0 END), 0) AS debits,
-           COALESCE(SUM(CASE WHEN p.side = 'credit' THEN p.amount ELSE 0 END), 0) AS credits
-    FROM ledger_accounts a LEFT JOIN ledger_postings p ON p.account_id = a.id
-    WHERE a.user_id = ? AND a.code = ? AND a.currency = ?
-    GROUP BY a.id
-  `).get(userId, code, String(currency).toUpperCase());
-  return r ? signed(r) : 0;
+  return toOut(balanceOfBig(ctx, userId, code, currency));
 }
 
 function trialBalance(ctx, userId) {
   const drift = new Map();
   for (const r of accountRows(ctx, userId)) {
-    drift.set(r.currency, (drift.get(r.currency) || 0) + Number(r.debits) - Number(r.credits));
+    drift.set(r.currency, (drift.get(r.currency) || 0n) + r.debits - r.credits);
   }
-  const rows = [...drift.entries()].filter(([, v]) => v !== 0);
-  return { balanced: rows.length === 0, drift: rows.map(([currency, amount]) => ({ currency, amount })) };
+  const rows = [...drift.entries()].filter(([, v]) => v !== 0n);
+  return { balanced: rows.length === 0, drift: rows.map(([currency, amount]) => ({ currency, amount: toOut(amount) })) };
 }
 
 function balanceSheet(ctx, userId) {
-  const rows = balances(ctx, userId);
-  const group = (kind) => rows.filter((r) => r.kind === kind).map((r) => ({ code: r.code, name: r.name, currency: r.currency, amount: r.amount }));
-  const sum = (kind, currency) => rows.filter((r) => r.kind === kind && r.currency === currency).reduce((a, r) => a + r.amount, 0);
-  const currencies = [...new Set(rows.map((r) => r.currency))].sort();
-  const revenue = group('revenue');
-  const expense = group('expense');
-  const equityBase = group('equity');
-  const retained = currencies.map((currency) => ({ currency, amount: revenue.filter((r) => r.currency === currency).reduce((a, r) => a + r.amount, 0) - expense.filter((r) => r.currency === currency).reduce((a, r) => a + r.amount, 0) }));
-  const equity = [...equityBase, ...retained.filter((r) => r.amount !== 0).map((r) => ({ code: 'retained', name: 'Retained earnings', currency: r.currency, amount: r.amount }))];
-  const assets = group('asset');
-  const liabilities = group('liability');
-  const totals = currencies.map((currency) => ({
+  const accs = accountRows(ctx, userId).map((r) => ({
+    code: r.code, name: r.name, kind: r.kind, currency: r.currency, amount: signedBig(r),
+  }));
+  const group = (kind) => accs.filter((r) => r.kind === kind).map((r) => ({ code: r.code, name: r.name, currency: r.currency, amount: toOut(r.amount) }));
+  const sumBig = (list, currency) => list.filter((r) => r.currency === currency).reduce((a, r) => a + r.amount, 0n);
+  const currencies = [...new Set(accs.map((r) => r.currency))].sort();
+  const revRows = accs.filter((r) => r.kind === 'revenue');
+  const expRows = accs.filter((r) => r.kind === 'expense');
+  const eqRows = accs.filter((r) => r.kind === 'equity');
+  const retainedBig = currencies.map((currency) => ({
+    code: 'retained', name: 'Retained earnings', currency,
+    amount: sumBig(revRows, currency) - sumBig(expRows, currency),
+  })).filter((r) => r.amount !== 0n);
+  const allEqBig = [...eqRows, ...retainedBig];
+  const assetRows = accs.filter((r) => r.kind === 'asset');
+  const liabRows = accs.filter((r) => r.kind === 'liability');
+  const totalsBig = currencies.map((currency) => ({
     currency,
-    assets: sum('asset', currency),
-    liabilities: sum('liability', currency),
-    equity: equity.filter((r) => r.currency === currency).reduce((a, r) => a + r.amount, 0),
+    assets: sumBig(assetRows, currency),
+    liabilities: sumBig(liabRows, currency),
+    equity: sumBig(allEqBig, currency),
   }));
   return {
     asOf: nowMs(ctx),
-    assets, liabilities, equity, revenue, expense, totals,
-    balanced: totals.every((t) => t.assets === t.liabilities + t.equity),
+    assets: group('asset'),
+    liabilities: group('liability'),
+    equity: allEqBig.map((r) => ({ code: r.code, name: r.name, currency: r.currency, amount: toOut(r.amount) })),
+    revenue: group('revenue'),
+    expense: group('expense'),
+    totals: totalsBig.map((t) => ({ currency: t.currency, assets: toOut(t.assets), liabilities: toOut(t.liabilities), equity: toOut(t.equity) })),
+    balanced: totalsBig.every((t) => t.assets === t.liabilities + t.equity),
     pots: listPots(ctx, userId).pots,
   };
 }
 
 function profitAndLoss(ctx, userId, { from = 0, to = null } = {}) {
-  const end = to == null ? nowMs(ctx) + 1 : Number(to);
-  const rows = ctx.db.prepare(`
-    SELECT a.code, a.name, a.kind, a.currency,
-           COALESCE(SUM(CASE WHEN p.side = 'debit' THEN p.amount ELSE 0 END), 0) AS debits,
-           COALESCE(SUM(CASE WHEN p.side = 'credit' THEN p.amount ELSE 0 END), 0) AS credits
+  const fromMs = from == null || from === '' ? 0 : Number(from);
+  const safeFrom = Number.isFinite(fromMs) ? fromMs : 0;
+  const rawEnd = to == null || to === '' ? nowMs(ctx) + 1 : Number(to);
+  const end = Number.isFinite(rawEnd) ? rawEnd : nowMs(ctx) + 1;
+  const postings = ctx.db.prepare(`
+    SELECT a.id, a.code, a.name, a.kind, a.currency, p.side, CAST(p.amount AS TEXT) AS amount
     FROM ledger_accounts a
     JOIN ledger_postings p ON p.account_id = a.id
     WHERE a.user_id = ? AND a.kind IN ('revenue', 'expense') AND p.created_at >= ? AND p.created_at < ?
-    GROUP BY a.id
-  `).all(userId, Number(from) || 0, end);
-  const revenue = rows.filter((r) => r.kind === 'revenue').map((r) => ({ code: r.code, name: r.name, currency: r.currency, amount: Number(r.credits) - Number(r.debits) }));
-  const expense = rows.filter((r) => r.kind === 'expense').map((r) => ({ code: r.code, name: r.name, currency: r.currency, amount: Number(r.debits) - Number(r.credits) }));
-  const currencies = [...new Set([...revenue, ...expense].map((r) => r.currency))].sort();
-  const net = currencies.map((currency) => ({
-    currency,
-    revenue: revenue.filter((r) => r.currency === currency).reduce((a, r) => a + r.amount, 0),
-    expense: expense.filter((r) => r.currency === currency).reduce((a, r) => a + r.amount, 0),
-    net: revenue.filter((r) => r.currency === currency).reduce((a, r) => a + r.amount, 0) - expense.filter((r) => r.currency === currency).reduce((a, r) => a + r.amount, 0),
-  }));
-  return { from: Number(from) || 0, to: end, revenue, expense, net };
+  `).all(userId, safeFrom, end);
+  const byAcc = new Map();
+  for (const p of postings) {
+    let row = byAcc.get(p.id);
+    if (!row) { row = { code: p.code, name: p.name, kind: p.kind, currency: p.currency, debits: 0n, credits: 0n }; byAcc.set(p.id, row); }
+    const amt = BigInt(p.amount);
+    if (p.side === 'debit') row.debits += amt;
+    else row.credits += amt;
+  }
+  const rows = [...byAcc.values()];
+  const revBig = rows.filter((r) => r.kind === 'revenue').map((r) => ({ code: r.code, name: r.name, currency: r.currency, amount: r.credits - r.debits }));
+  const expBig = rows.filter((r) => r.kind === 'expense').map((r) => ({ code: r.code, name: r.name, currency: r.currency, amount: r.debits - r.credits }));
+  const currencies = [...new Set([...revBig, ...expBig].map((r) => r.currency))].sort();
+  const sumCur = (list, c) => list.filter((r) => r.currency === c).reduce((a, r) => a + r.amount, 0n);
+  const net = currencies.map((currency) => {
+    const rev = sumCur(revBig, currency);
+    const exp = sumCur(expBig, currency);
+    return { currency, revenue: toOut(rev), expense: toOut(exp), net: toOut(rev - exp) };
+  });
+  return {
+    from: safeFrom,
+    to: end,
+    revenue: revBig.map((r) => ({ ...r, amount: toOut(r.amount) })),
+    expense: expBig.map((r) => ({ ...r, amount: toOut(r.amount) })),
+    net,
+  };
 }
 
 /* pots are named sub balances. They are asset accounts, so moving money between a pot and the
@@ -207,10 +280,11 @@ function createPot(ctx, { userId, name, purpose = null, targetAmount = null, cur
   const open = ctx.db.prepare('SELECT COUNT(*) AS n FROM ledger_pots WHERE user_id = ? AND closed_at IS NULL').get(userId).n;
   if (open >= 20) throw new LedgerError('too_many_pots', 'You can keep up to 20 open pots.');
   const cur = String(currency).toUpperCase() === 'NGN' ? 'NGN' : 'USD';
+  const targetVal = targetAmount == null ? null : toUnits(targetAmount).toString();
   const id = newPotId();
   const t = nowMs(ctx);
   ctx.db.prepare('INSERT INTO ledger_pots (id, user_id, name, purpose, currency, target_amount, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(id, userId, clean, purpose ? String(purpose).slice(0, 120) : null, cur, targetAmount == null ? null : toUnits(targetAmount), t);
+    .run(id, userId, clean, purpose ? String(purpose).slice(0, 120) : null, cur, targetVal, t);
   ensureAccount(ctx, userId, 'pot:' + id, cur);
   const account = ctx.db.prepare('SELECT id FROM ledger_accounts WHERE user_id = ? AND code = ? AND currency = ?').get(userId, 'pot:' + id, cur);
   ctx.db.prepare('UPDATE ledger_accounts SET name = ? WHERE id = ?').run(clean.slice(0, 60), account.id);
@@ -218,24 +292,46 @@ function createPot(ctx, { userId, name, purpose = null, targetAmount = null, cur
 }
 
 function potRows(ctx, userId) {
-  return ctx.db.prepare(`
-    SELECT pot.*, COALESCE(SUM(CASE WHEN p.side = 'debit' THEN p.amount ELSE 0 END), 0) AS debits,
-           COALESCE(SUM(CASE WHEN p.side = 'credit' THEN p.amount ELSE 0 END), 0) AS credits
-    FROM ledger_pots pot
-    LEFT JOIN ledger_accounts a ON a.user_id = pot.user_id AND a.code = 'pot:' || pot.id AND a.currency = pot.currency
-    LEFT JOIN ledger_postings p ON p.account_id = a.id
-    WHERE pot.user_id = ?
-    GROUP BY pot.id
-    ORDER BY pot.created_at DESC
+  const pots = ctx.db.prepare(`
+    SELECT id, user_id, name, purpose, currency, CAST(target_amount AS TEXT) AS target_amount, created_at, closed_at
+    FROM ledger_pots
+    WHERE user_id = ?
+    ORDER BY created_at DESC
   `).all(userId);
+  const postings = ctx.db.prepare(`
+    SELECT a.pot_id, p.side, CAST(p.amount AS TEXT) AS amount
+    FROM ledger_postings p
+    JOIN ledger_accounts a ON a.id = p.account_id
+    WHERE a.user_id = ? AND a.pot_id IS NOT NULL
+  `).all(userId);
+  const sums = new Map();
+  for (const p of postings) {
+    let s = sums.get(p.pot_id);
+    if (!s) { s = { debits: 0n, credits: 0n }; sums.set(p.pot_id, s); }
+    const amt = BigInt(p.amount);
+    if (p.side === 'debit') s.debits += amt;
+    else s.credits += amt;
+  }
+  return pots.map((pot) => {
+    const s = sums.get(pot.id) || { debits: 0n, credits: 0n };
+    return { ...pot, debits: s.debits, credits: s.credits };
+  });
 }
 
 function potShape(row) {
-  const balance = Number(row.debits) - Number(row.credits);
+  const balanceBig = row.debits - row.credits;
+  const targetBig = row.target_amount != null ? BigInt(row.target_amount) : null;
+  let progress = null;
+  if (targetBig != null && targetBig > 0n) {
+    if (balanceBig <= 0n) progress = 0;
+    else progress = Math.min(100, Number((balanceBig * 200n + targetBig) / (2n * targetBig)));
+  }
   return {
     id: row.id, name: row.name, purpose: row.purpose, currency: row.currency,
-    targetAmount: row.target_amount, balance, closed: !!row.closed_at,
-    progress: row.target_amount ? Math.min(100, Math.round((balance / Number(row.target_amount)) * 100)) : null,
+    targetAmount: targetBig != null ? toOut(targetBig) : null,
+    balance: toOut(balanceBig),
+    closed: !!row.closed_at,
+    progress,
     createdAt: row.created_at,
   };
 }
@@ -247,10 +343,11 @@ function potView(ctx, userId, potId) {
 }
 
 function listPots(ctx, userId) {
-  const pots = potRows(ctx, userId).filter((r) => !r.closed_at).map(potShape);
+  const rows = potRows(ctx, userId).filter((r) => !r.closed_at);
+  const pots = rows.map(potShape);
   const currency = pots.length ? pots[0].currency : 'USD';
-  const total = pots.filter((p) => p.currency === currency).reduce((a, p) => a + p.balance, 0);
-  return { pots, total, currency };
+  const totalBig = rows.filter((r) => r.currency === currency).reduce((a, r) => a + (r.debits - r.credits), 0n);
+  return { pots, total: toOut(totalBig), currency };
 }
 
 function renamePot(ctx, { userId, potId, name, purpose }) {
@@ -265,8 +362,9 @@ function renamePot(ctx, { userId, potId, name, purpose }) {
 }
 
 function closePot(ctx, { userId, potId }) {
-  const pot = potView(ctx, userId, potId);
-  if (pot.balance !== 0) throw new LedgerError('pot_not_empty', 'Move the money out of the pot before closing it.', 409);
+  const row = potRows(ctx, userId).find((r) => r.id === potId);
+  if (!row) throw new LedgerError('not_found', 'That pot was not found.', 404);
+  if (row.debits - row.credits !== 0n) throw new LedgerError('pot_not_empty', 'Move the money out of the pot before closing it.', 409);
   ctx.db.prepare('UPDATE ledger_pots SET closed_at = ? WHERE id = ? AND user_id = ?').run(nowMs(ctx), potId, userId);
   return { id: potId, closed: true };
 }
@@ -278,7 +376,7 @@ function move(ctx, { userId, fromCode, toCode, amount, currency = 'USD', ref = n
     const potId = (fromCode.startsWith('pot:') ? fromCode : toCode).slice(4);
     potView(ctx, userId, potId);
   }
-  if (String(fromCode).startsWith('pot:') && balanceOf(ctx, userId, fromCode, currency) < units) {
+  if (String(fromCode).startsWith('pot:') && balanceOfBig(ctx, userId, fromCode, currency) < units) {
     throw new LedgerError('insufficient_pot', 'That pot does not hold enough.', 409);
   }
   /* a pot is a label on money the person holds, and some of that money arrived outside DOVI.
@@ -286,7 +384,7 @@ function move(ctx, { userId, fromCode, toCode, amount, currency = 'USD', ref = n
      label still works and the books still balance. */
   const isPot = String(fromCode).startsWith('pot:') || String(toCode).startsWith('pot:');
   let source = fromCode;
-  if (isPot && !String(fromCode).startsWith('pot:') && balanceOf(ctx, userId, fromCode, currency) < units) source = 'external';
+  if (isPot && !String(fromCode).startsWith('pot:') && balanceOfBig(ctx, userId, fromCode, currency) < units) source = 'external';
   return post(ctx, {
     userId, kind, description, ref,
     postings: [
@@ -299,10 +397,11 @@ function move(ctx, { userId, fromCode, toCode, amount, currency = 'USD', ref = n
 /* the money paths call these. Each one is a single balanced transaction. */
 function bookNairaBuy(ctx, { userId, ref, ngnKobo, usdcMicro }) {
   if (!userId) return null;
-  const usd = Number(usdcMicro);
+  const usd = toUnits(usdcMicro);
+  const ngn = ngnKobo == null ? 0n : toNonNegUnits(ngnKobo);
   return post(ctx, {
     userId, kind: 'naira_buy',
-    description: 'Naira paid in and converted, ' + String(ngnKobo || 0) + ' kobo',
+    description: 'Naira paid in and converted, ' + ngn.toString() + ' kobo',
     ref,
     postings: [
       { code: 'wallet_usdc', currency: 'USD', side: 'debit', amount: usd },
@@ -313,10 +412,11 @@ function bookNairaBuy(ctx, { userId, ref, ngnKobo, usdcMicro }) {
 
 function bookNairaSell(ctx, { userId, ref, ngnKobo, usdcMicro }) {
   if (!userId) return null;
-  const usd = Number(usdcMicro);
+  const usd = toUnits(usdcMicro);
+  const ngn = ngnKobo == null ? 0n : toNonNegUnits(ngnKobo);
   return post(ctx, {
     userId, kind: 'naira_sell',
-    description: 'USDC paid out as naira, ' + String(ngnKobo || 0) + ' kobo',
+    description: 'USDC paid out as naira, ' + ngn.toString() + ' kobo',
     ref,
     postings: [
       { code: 'external', currency: 'USD', side: 'debit', amount: usd },
@@ -328,7 +428,7 @@ function bookNairaSell(ctx, { userId, ref, ngnKobo, usdcMicro }) {
 /* naira collected and still held, such as a bank transfer that settled an invoice */
 function bookNairaCollected(ctx, { userId, ref, ngnKobo }) {
   if (!userId) return null;
-  const ngn = Number(ngnKobo);
+  const ngn = toUnits(ngnKobo);
   return post(ctx, {
     userId, kind: 'naira_collected', description: 'Naira collected and held', ref,
     postings: [
@@ -340,7 +440,7 @@ function bookNairaCollected(ctx, { userId, ref, ngnKobo }) {
 
 function bookInvoicePaid(ctx, { userId, ref, amountMicro }) {
   if (!userId) return null;
-  const usd = Number(amountMicro);
+  const usd = toUnits(amountMicro);
   return post(ctx, {
     userId, kind: 'invoice_paid', description: 'Invoice settled', ref,
     postings: [
@@ -354,30 +454,32 @@ function bookInvoicePaid(ctx, { userId, ref, amountMicro }) {
    and the wallet only gains what actually landed. */
 function bookInvoiceSettled(ctx, { userId, ref, grossMicro, netMicro }) {
   if (!userId) return null;
-  const gross = Number(grossMicro); const net = Number(netMicro);
+  const gross = toUnits(grossMicro);
+  const net = toUnits(netMicro);
   const fee = gross - net;
   const postings = [{ code: 'wallet_usdc', currency: 'USD', side: 'debit', amount: net }];
   postings.push({ code: 'revenue_sales', currency: 'USD', side: 'credit', amount: gross });
-  if (fee > 0) postings.push({ code: 'expense_fees', currency: 'USD', side: 'debit', amount: fee });
-  if (fee < 0) postings.push({ code: 'expense_fees', currency: 'USD', side: 'credit', amount: -fee });
+  if (fee > 0n) postings.push({ code: 'expense_fees', currency: 'USD', side: 'debit', amount: fee });
+  if (fee < 0n) postings.push({ code: 'expense_fees', currency: 'USD', side: 'credit', amount: -fee });
   return post(ctx, { userId, kind: 'invoice_paid', description: 'Invoice settled with a rail fee', ref, postings });
 }
 
 /* claim escrow: funding holds the sender's USDC in the contract, a claim spends it, a return puts it back */
 function bookClaimFunded(ctx, { userId, ref, amountMicro, feeMicro }) {
   if (!userId) return null;
-  const amount = Number(amountMicro); const fee = Number(feeMicro) || 0;
+  const amount = toUnits(amountMicro);
+  const fee = feeMicro == null ? 0n : toNonNegUnits(feeMicro);
   const postings = [
-    { code: 'escrow_usdc', currency: 'USD', side: 'debit', amount: amount },
+    { code: 'escrow_usdc', currency: 'USD', side: 'debit', amount },
     { code: 'wallet_usdc', currency: 'USD', side: 'credit', amount: amount + fee },
   ];
-  if (fee > 0) postings.push({ code: 'expense_fees', currency: 'USD', side: 'debit', amount: fee });
+  if (fee > 0n) postings.push({ code: 'expense_fees', currency: 'USD', side: 'debit', amount: fee });
   return post(ctx, { userId, kind: 'claim_funded', description: 'Payment locked in escrow', ref, postings });
 }
 
 function bookClaimSpent(ctx, { userId, ref, amountMicro }) {
   if (!userId) return null;
-  const amount = Number(amountMicro);
+  const amount = toUnits(amountMicro);
   return post(ctx, {
     userId, kind: 'claim_spent', description: 'Escrow paid to the recipient', ref,
     postings: [
@@ -389,20 +491,21 @@ function bookClaimSpent(ctx, { userId, ref, amountMicro }) {
 
 function bookClaimReturned(ctx, { userId, ref, amountMicro, feeMicro }) {
   if (!userId) return null;
-  const amount = Number(amountMicro); const fee = Number(feeMicro) || 0;
+  const amount = toUnits(amountMicro);
+  const fee = feeMicro == null ? 0n : toNonNegUnits(feeMicro);
+  const postings = [
+    { code: 'wallet_usdc', currency: 'USD', side: 'debit', amount: amount + fee },
+    { code: 'escrow_usdc', currency: 'USD', side: 'credit', amount },
+  ];
+  if (fee > 0n) postings.push({ code: 'expense_fees', currency: 'USD', side: 'credit', amount: fee });
   return post(ctx, {
-    userId, kind: 'claim_returned', description: 'Payment taken back', ref,
-    postings: [
-      { code: 'wallet_usdc', currency: 'USD', side: 'debit', amount: amount + fee },
-      { code: 'escrow_usdc', currency: 'USD', side: 'credit', amount },
-      { code: 'expense_fees', currency: 'USD', side: 'credit', amount: fee },
-    ],
+    userId, kind: 'claim_returned', description: 'Payment taken back', ref, postings,
   });
 }
 
 function bookClaimReceived(ctx, { userId, ref, amountMicro }) {
   if (!userId) return null;
-  const amount = Number(amountMicro);
+  const amount = toUnits(amountMicro);
   return post(ctx, {
     userId, kind: 'claim_received', description: 'Payment claimed', ref,
     postings: [
@@ -414,7 +517,7 @@ function bookClaimReceived(ctx, { userId, ref, amountMicro }) {
 
 function bookPayout(ctx, { userId, ref, amountMicro }) {
   if (!userId) return null;
-  const usd = Number(amountMicro);
+  const usd = toUnits(amountMicro);
   return post(ctx, {
     userId, kind: 'payout', description: 'Bank payout', ref,
     postings: [
@@ -426,15 +529,16 @@ function bookPayout(ctx, { userId, ref, amountMicro }) {
 
 function bookSweep(ctx, { userId, ref, ngnKobo, usdcMicro }) {
   if (!userId) return null;
-  const ngn = Number(ngnKobo); const usd = Number(usdcMicro);
+  const usd = toUnits(usdcMicro);
+  const ngn = ngnKobo == null ? 0n : toNonNegUnits(ngnKobo);
   const postings = [{ code: 'wallet_usdc', currency: 'USD', side: 'debit', amount: usd }, { code: 'external', currency: 'USD', side: 'credit', amount: usd }];
-  if (ngn > 0) postings.push({ code: 'external', currency: 'NGN', side: 'debit', amount: ngn }, { code: 'cash_ngn', currency: 'NGN', side: 'credit', amount: ngn });
+  if (ngn > 0n) postings.push({ code: 'external', currency: 'NGN', side: 'debit', amount: ngn }, { code: 'cash_ngn', currency: 'NGN', side: 'credit', amount: ngn });
   return post(ctx, { userId, kind: 'sweep', description: 'Idle naira swept to USDC', ref, postings });
 }
 
 function bookFee(ctx, { userId, ref, amountMicro, currency = 'USD' }) {
   if (!userId) return null;
-  const units = Number(amountMicro);
+  const units = toUnits(amountMicro);
   return post(ctx, {
     userId, kind: 'fee', description: 'Fee charged', ref,
     postings: [

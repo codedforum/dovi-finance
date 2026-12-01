@@ -19,7 +19,22 @@ function fakeChain() {
     transfers: new Map(),
     async getTransfer(h) { return this.transfers.get(h) || null; },
     found: null,
-    async findTransfer() { return this.found; },
+    async findTransfer({ notBeforeMs = null, isUsed = null } = {}) {
+      if (!this.found) return null;
+      const nbMs = notBeforeMs != null ? Number(notBeforeMs) : null;
+      if (Array.isArray(this.found)) {
+        for (let i = this.found.length - 1; i >= 0; i--) {
+          const item = this.found[i];
+          if (!item) continue;
+          if (nbMs != null && item.timestamp != null && Number(item.timestamp) * 1000 < nbMs) continue;
+          if (typeof isUsed === 'function' && await isUsed(item.txHash)) continue;
+          return { txHash: item.txHash };
+        }
+        return null;
+      }
+      if (nbMs != null && this.found.timestamp != null && Number(this.found.timestamp) * 1000 < nbMs) return null;
+      return this.found;
+    },
     async blockNumber() { return 100; },
     events: [],
     async getEvents() { const e = this.events; this.events = []; return e; },

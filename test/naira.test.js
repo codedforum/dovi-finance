@@ -13,7 +13,7 @@ const TX = '0x' + 'ab'.repeat(32);
 
 function world({ kora = null, env = {} } = {}) {
   const ctx = makeCtx({ env: { DOVI_NETWORK: 'sepolia' } });
-  ctx.env = { DOVI_NAIRA: '1', ...env };
+  ctx.env = { DOVI_ENV: 'test', DOVI_KYC_REQUIRED_PAYOUT: '0', DOVI_NAIRA: '1', ...env };
   ctx.fetch = async () => ({ ok: true, json: async () => ({ rates: { NGN: 1500 }, time_last_update_unix: 1 }) });
   ctx.sent = [];
   ctx.sendFail = null;

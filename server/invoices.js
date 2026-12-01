@@ -304,11 +304,69 @@ function publicView(ctx, code) {
   };
 }
 
+const MAX_SESSIONS_PER_HOUR = 5;
+const SESSION_WINDOW_MS = 60 * 60 * 1000;
+
+function formatPaySession(ctx, inv, order, rate) {
+  const now = nowMs(ctx);
+  const pay = order.pay || null;
+  const expiresAt = order.expiresAt || (pay && pay.expiresAt) || null;
+  return {
+    invoiceNumber: inv.invoiceNumber,
+    rate,
+    session: {
+      sessionId: order.id,
+      currency: 'NGN',
+      amountKobo: order.ngnKobo,
+      usdcMicro: order.usdcMicro,
+      rateMilli: order.rateMilli,
+      status: order.status,
+      expiresAt,
+      expiresInSeconds: expiresAt ? Math.max(0, Math.floor((expiresAt - now) / 1000)) : 0,
+      bankDetails: pay ? { bankName: pay.bankName, accountNumber: pay.accountNumber, accountName: pay.accountName, amountExpectedKobo: pay.amountExpectedKobo } : null,
+      destinationAsset: 'USDC',
+      targetChain: 'Base',
+    },
+  };
+}
+
 async function createPaySession(ctx, code) {
   const inv = getInvoice(ctx, code);
   if (!inv) throw new InvoiceError('not_found', 'Invoice not found.', 404);
   if (inv.status === 'paid') throw new InvoiceError('already_paid', 'This invoice has already been settled.', 409);
   if (inv.status === 'cancelled') throw new InvoiceError('cancelled', 'This invoice has been cancelled.', 409);
+
+  const now = nowMs(ctx);
+  const existing = ctx.db.prepare(
+    "SELECT * FROM naira_orders WHERE invoice_code = ? AND side = 'buy' AND status IN ('awaiting_payment', 'crediting') ORDER BY created_at DESC LIMIT 1"
+  ).get(inv.code);
+
+  if (existing) {
+    let pay = null;
+    try { pay = existing.pay_json ? JSON.parse(existing.pay_json) : null; } catch { pay = null; }
+    const exp = existing.expires_at != null ? Number(existing.expires_at) : (pay && pay.expiresAt != null ? Number(pay.expiresAt) : null);
+    const expired = existing.status === 'awaiting_payment' && exp != null && exp <= now;
+    if (!expired) {
+      const rate = existing.rate_milli != null && Number.isFinite(Number(existing.rate_milli)) ? Number(existing.rate_milli) / 1000 : rateNow(ctx);
+      return formatPaySession(ctx, inv, {
+        id: existing.id,
+        ngnKobo: existing.ngn_kobo,
+        usdcMicro: existing.usdc_micro,
+        rateMilli: existing.rate_milli,
+        status: existing.status,
+        expiresAt: exp,
+        pay,
+      }, rate);
+    }
+    ctx.db.prepare("UPDATE naira_orders SET status = 'expired', updated_at = ? WHERE id = ? AND status = 'awaiting_payment'").run(now, existing.id);
+  }
+
+  const recent = ctx.db.prepare(
+    "SELECT COUNT(*) AS n FROM naira_orders WHERE invoice_code = ? AND side = 'buy' AND created_at > ?"
+  ).get(inv.code, now - SESSION_WINDOW_MS).n;
+  if (Number(recent) >= MAX_SESSIONS_PER_HOUR) {
+    throw new InvoiceError('too_many_sessions', 'Too many payment sessions requested for this invoice. Try again later.', 429);
+  }
 
   const live = await ngnQuote(ctx);
   const rate = live.available ? Number(live.rate) : rateNow(ctx);
@@ -321,23 +379,7 @@ async function createPaySession(ctx, code) {
   ctx.db.prepare('UPDATE invoices SET dynamic_account_id = ?, naira_order_id = ?, updated_at = ? WHERE id = ?')
     .run(order.id, order.id, nowMs(ctx), inv.id);
 
-  return {
-    invoiceNumber: inv.invoiceNumber,
-    rate,
-    session: {
-      sessionId: order.id,
-      currency: 'NGN',
-      amountKobo: order.ngnKobo,
-      usdcMicro: order.usdcMicro,
-      rateMilli: order.rateMilli,
-      status: order.status,
-      expiresAt: order.expiresAt || (order.pay && order.pay.expiresAt) || null,
-      expiresInSeconds: order.expiresAt ? Math.max(0, Math.floor((order.expiresAt - nowMs(ctx)) / 1000)) : (order.pay && order.pay.expiresAt ? Math.max(0, Math.floor((order.pay.expiresAt - nowMs(ctx)) / 1000)) : 0),
-      bankDetails: order.pay ? { bankName: order.pay.bankName, accountNumber: order.pay.accountNumber, accountName: order.pay.accountName, amountExpectedKobo: order.pay.amountExpectedKobo } : null,
-      destinationAsset: 'USDC',
-      targetChain: 'Base',
-    },
-  };
+  return formatPaySession(ctx, inv, order, rate);
 }
 
 /* naira is required lazily because the naira rail reads this module back for its quoting helpers */
@@ -354,7 +396,7 @@ function markPaid(ctx, { code, paymentRef = null, method = 'direct', book = true
   const won = ctx.db.prepare("UPDATE invoices SET status = 'paid', payment_ref = ?, settled_via = ?, paid_at = ?, updated_at = ? WHERE id = ? AND status <> 'paid'")
     .run(paymentRef ? String(paymentRef) : 'manual', String(method).slice(0, 20), now, now, inv.id);
   if (book && Number(won.changes)) {
-    ledger.tryBook(ctx, 'invoice paid', () => ledger.bookInvoicePaid(ctx, { userId: inv.userId, ref: inv.code, amountMicro: Number(inv.amountMicro) }));
+    ledger.tryBook(ctx, 'invoice paid', () => ledger.bookInvoicePaid(ctx, { userId: inv.userId, ref: inv.code, amountMicro: inv.amountMicro }));
   }
   return getInvoice(ctx, inv.id);
 }

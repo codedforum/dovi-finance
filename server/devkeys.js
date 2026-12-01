@@ -18,7 +18,38 @@ const SCOPES = ['read', 'write', 'payouts', 'invoices', 'webhooks'];
 const MAX_KEYS = 10;
 const LOG_KEEP = 5000;
 const LOG_RETURN = 100;
+const DAY_MS = 86400000;
+const LEGACY_DAYS = 365;
 const nowMs = (ctx) => (ctx.now ? ctx.now() : Date.now());
+const pathStamp = new WeakMap();
+
+function spanDays(days) {
+  if (days == null || days === '') return LEGACY_DAYS;
+  const n = Number(days);
+  if (!Number.isFinite(n)) return LEGACY_DAYS;
+  return Math.max(1, Math.min(730, n || LEGACY_DAYS));
+}
+
+/* NULL expires_at is the legacy shape: the key dies 365 days after it was created. */
+function effectiveExpiry(row) {
+  if (!row) return 0;
+  if (row.expires_at != null && row.expires_at !== '') {
+    const exp = Number(row.expires_at);
+    return Number.isFinite(exp) ? exp : 0;
+  }
+  const created = Number(row.created_at);
+  if (!Number.isFinite(created)) return 0;
+  return created + LEGACY_DAYS * DAY_MS;
+}
+
+function classify(path) {
+  const p = String(path || '');
+  if (/^\/api\/v1\/payouts/.test(p)) return 'payouts';
+  if (/^\/api\/v1\/invoices/.test(p)) return 'invoices';
+  if (/^\/api\/v1\/webhooks/.test(p)) return 'webhooks';
+  if (p === '/api/v1' || p.startsWith('/api/v1/')) return 'general';
+  return 'denied';
+}
 
 const digest = (token) => crypto.createHash('sha256').update(String(token)).digest('hex');
 
@@ -40,14 +71,15 @@ function create(ctx, { userId, name, scopes = ['*'], days = 365, mode = 'test' }
   if (clean.length < 2) throw new ApiKeyError('bad_name', 'Give the key a name of at least two characters.');
   const open = ctx.db.prepare('SELECT COUNT(*) AS n FROM api_keys WHERE user_id = ? AND revoked_at IS NULL').get(userId).n;
   if (open >= MAX_KEYS) throw new ApiKeyError('too_many_keys', 'You can keep up to ' + MAX_KEYS + ' live keys.');
-  const months = Math.max(1, Math.min(730, Number(days) || 365));
+  const span = spanDays(days);
   const kind = mode === 'live' ? 'live' : 'test';
   const token = PREFIX + kind + '_' + crypto.randomBytes(24).toString('hex');
   const t = nowMs(ctx);
+  const expiresAt = t + span * DAY_MS;
   const res = ctx.db.prepare(`
-    INSERT INTO api_keys (user_id, name, prefix, hash, scopes_json, mode, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `).run(userId, clean, mask(token), digest(token), JSON.stringify(normalizeScopes(scopes)), kind, t);
+    INSERT INTO api_keys (user_id, name, prefix, hash, scopes_json, mode, created_at, expires_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(userId, clean, mask(token), digest(token), JSON.stringify(normalizeScopes(scopes)), kind, t, expiresAt);
   return {
     id: Number(res.lastInsertRowid),
     name: clean,
@@ -55,7 +87,7 @@ function create(ctx, { userId, name, scopes = ['*'], days = 365, mode = 'test' }
     scopes: normalizeScopes(scopes),
     mode: kind,
     createdAt: t,
-    expiresAt: t + months * 86400000,
+    expiresAt,
     key: token,
     note: 'Copy this key now. Only its digest is stored, so it is never shown again.',
   };
@@ -69,6 +101,7 @@ function list(ctx, userId) {
     return {
       id: r.id, name: r.name, prefix: r.prefix, scopes, mode: r.mode,
       requests: Number(r.requests), lastUsedAt: r.last_used_at || null, createdAt: r.created_at,
+      expiresAt: effectiveExpiry(r),
     };
   });
 }
@@ -84,24 +117,35 @@ function resolve(ctx, token) {
   if (!raw.startsWith(PREFIX)) return null;
   const row = ctx.db.prepare('SELECT * FROM api_keys WHERE hash = ? AND revoked_at IS NULL').get(digest(raw));
   if (!row) return null;
+  if (nowMs(ctx) >= effectiveExpiry(row)) return null;
   let scopes = ['*'];
   try { scopes = JSON.parse(row.scopes_json); } catch { /* keep the default */ }
   ctx.db.prepare('UPDATE api_keys SET last_used_at = ?, requests = requests + 1 WHERE id = ?').run(nowMs(ctx), row.id);
   return { keyId: row.id, userId: row.user_id, scopes, mode: row.mode };
 }
 
-function allows(scope, method) {
-  if (scope.includes('*')) return true;
-  if (method === 'GET' || method === 'HEAD') return scope.includes('read') || scope.includes('write') || scope.includes('payouts') || scope.includes('invoices') || scope.includes('webhooks');
-  return scope.includes('write');
+/* Resource scopes grant every method on their own prefix only.
+   read grants GET and HEAD on other /api/v1 paths. write grants every method there.
+   scoped() records the path class so allows() cannot widen a resource scope. */
+function allows(scopes, method) {
+  if (!Array.isArray(scopes)) return false;
+  if (scopes.includes('*')) return true;
+  const kind = pathStamp.get(scopes);
+  const verb = String(method || '').toUpperCase();
+  if (kind === 'payouts' || kind === 'invoices' || kind === 'webhooks') return scopes.includes(kind);
+  if (kind === 'denied') return false;
+  if (verb === 'GET' || verb === 'HEAD') return scopes.includes('read') || scopes.includes('write');
+  return scopes.includes('write');
 }
 
 function scoped(key, path) {
-  if (!key || key.scopes.includes('*')) return true;
-  if (/^\/api\/v1\/payouts/.test(path)) return key.scopes.includes('payouts');
-  if (/^\/api\/v1\/invoices/.test(path)) return key.scopes.includes('invoices');
-  if (/^\/api\/v1\/webhooks/.test(path)) return key.scopes.includes('webhooks');
-  return true;
+  if (!key || !Array.isArray(key.scopes)) return false;
+  const kind = classify(path);
+  pathStamp.set(key.scopes, kind);
+  if (key.scopes.includes('*')) return true;
+  if (kind === 'payouts' || kind === 'invoices' || kind === 'webhooks') return key.scopes.includes(kind);
+  if (kind === 'general') return key.scopes.includes('read') || key.scopes.includes('write');
+  return false;
 }
 
 function record(ctx, { keyId, userId, method, path, status, ms }) {

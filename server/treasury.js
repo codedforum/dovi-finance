@@ -13,6 +13,64 @@ const { formatUsd } = require('./money');
 const nowMs = (ctx) => (ctx.now ? ctx.now() : Date.now());
 const newId = () => 'swp_' + randomBytes(7).toString('hex');
 const newHistoryId = () => 'swh_' + randomBytes(7).toString('hex');
+const SWEEP_PENDING_MS = 3 * 60 * 1000;
+const sweepInflight = new Set();
+
+function nonNegBig(value) {
+  if (value == null || value === '') return 0n;
+  try {
+    if (typeof value === 'bigint') return value > 0n ? value : 0n;
+    if (typeof value === 'number') {
+      if (!Number.isSafeInteger(value)) return null;
+      return value > 0 ? BigInt(value) : 0n;
+    }
+    const s = String(value).trim();
+    if (!/^\d+$/.test(s)) return null;
+    return BigInt(s);
+  } catch {
+    return null;
+  }
+}
+
+function pendingSweep(ctx, userId) {
+  const now = nowMs(ctx);
+  if (!Number.isFinite(now)) return { id: 'clock' };
+  return ctx.db.prepare(`
+    SELECT id FROM treasury_sweep_history
+    WHERE user_id = ? AND status = 'pending' AND created_at >= ?
+    LIMIT 1
+  `).get(userId, now - SWEEP_PENDING_MS);
+}
+
+function markSweepFailed(ctx, historyId) {
+  if (!historyId) return;
+  try {
+    ctx.db.prepare(`UPDATE treasury_sweep_history SET status = 'failed' WHERE id = ? AND status = 'pending'`).run(historyId);
+  } catch { /* a completed row stays completed */ }
+}
+
+function claimSweepRow(ctx, { historyId, sweepId, userId, kobo, usdcMicro, rateMilli, createdAt }) {
+  const cutoff = createdAt - SWEEP_PENDING_MS;
+  begin(ctx.db);
+  try {
+    const res = ctx.db.prepare(`
+      INSERT INTO treasury_sweep_history (
+        id, sweep_id, user_id, amount_kobo, usdc_micro, rate_milli, tx_hash, status, created_at
+      )
+      SELECT ?, ?, ?, ?, ?, ?, NULL, 'pending', ?
+      WHERE NOT EXISTS (
+        SELECT 1 FROM treasury_sweep_history
+        WHERE user_id = ? AND status = 'pending' AND created_at >= ?
+      )
+    `).run(historyId, sweepId, userId, kobo, usdcMicro, rateMilli, createdAt, userId, cutoff);
+    commit(ctx.db);
+    const changes = res && res.changes != null ? Number(res.changes) : 0;
+    return changes === 1;
+  } catch (e) {
+    try { rollback(ctx.db); } catch { /* already closed */ }
+    throw e;
+  }
+}
 
 class TreasuryError extends Error {
   constructor(code, message, status = 400) {
@@ -164,58 +222,64 @@ async function executeSweep(ctx, { userId, allowBelowThreshold = false } = {}) {
   if (!userId) throw new TreasuryError('unauthorized', 'User authentication required.', 401);
   if (!ctx.executor) throw new TreasuryError('executor_unavailable', 'Treasury executor is offline.', 503);
 
-  /* Caller-supplied amountKobo is ignored. The amount is the live cash_ngn balance,
-     debit is booked first, and the whole unit rolls back if the USDC send fails. */
-  begin(ctx.db);
-  let committed = false;
+  /* Caller-supplied amountKobo is ignored. The amount is the live cash_ngn balance.
+     One sweep per user: an in-process lock plus a committed pending history row.
+     The naira debit still rolls back if the USDC send fails. */
+  const lockKey = String(userId);
+  if (sweepInflight.has(lockKey)) return { status: 'skipped', reason: 'sweep_in_progress' };
+  sweepInflight.add(lockKey);
+  let historyId = null;
+  let moneyOpen = false;
   try {
     const policy = ctx.db.prepare('SELECT * FROM treasury_sweeps WHERE user_id = ?').get(userId);
-    if (!policy || policy.enabled !== 1) {
-      rollback(ctx.db);
-      return { status: 'skipped', reason: 'policy_disabled' };
-    }
+    if (!policy || policy.enabled !== 1) return { status: 'skipped', reason: 'policy_disabled' };
+    if (pendingSweep(ctx, userId)) return { status: 'skipped', reason: 'sweep_in_progress' };
 
-    const availableRaw = ledger.balanceOf(ctx, userId, 'cash_ngn', 'NGN');
-    const available = BigInt(Math.max(0, Math.trunc(Number(availableRaw) || 0)));
-    const threshold = BigInt(policy.threshold_amount_kobo);
+    const available = nonNegBig(ledger.balanceOf(ctx, userId, 'cash_ngn', 'NGN'));
+    const threshold = nonNegBig(policy.threshold_amount_kobo);
+    if (available == null || threshold == null) throw new TreasuryError('sweep_failed', 'The sweep amount could not be read.', 500);
     if (available <= 0n) {
-      rollback(ctx.db);
-      return { status: 'skipped', reason: 'insufficient_balance', currentKobo: '0', thresholdKobo: String(threshold) };
+      return { status: 'skipped', reason: 'insufficient_balance', currentKobo: '0', thresholdKobo: threshold.toString() };
     }
     if (!allowBelowThreshold && available < threshold) {
-      rollback(ctx.db);
       return {
         status: 'skipped',
         reason: 'below_threshold',
         currentKobo: available.toString(),
-        thresholdKobo: String(threshold)
+        thresholdKobo: threshold.toString()
       };
     }
 
     const koboToSweep = available;
     const q = await naira.quoteFor(ctx, 'buy', koboToSweep);
+    const usdc = q && q.usdcMicro;
+    const rate = q && q.rateMilli;
+    if (usdc == null || rate == null) throw new TreasuryError('sweep_failed', 'The sweep quote could not be read.', 502);
+    if (pendingSweep(ctx, userId)) return { status: 'skipped', reason: 'sweep_in_progress' };
+
     const destAddr = policy.destination_address;
     const t = nowMs(ctx);
-    const historyId = newHistoryId();
+    historyId = newHistoryId();
+    const claimed = claimSweepRow(ctx, {
+      historyId, sweepId: policy.id, userId, kobo: koboToSweep, usdcMicro: usdc, rateMilli: rate, createdAt: t
+    });
+    if (!claimed) {
+      historyId = null;
+      return { status: 'skipped', reason: 'sweep_in_progress' };
+    }
 
-    ctx.db.prepare(`
-      INSERT INTO treasury_sweep_history (
-        id, sweep_id, user_id, amount_kobo, usdc_micro, rate_milli, tx_hash, status, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)
-    `).run(
-      historyId,
-      policy.id,
-      userId,
-      Number(koboToSweep),
-      Number(q.usdcMicro),
-      Number(q.rateMilli),
-      null,
-      t
-    );
+    begin(ctx.db);
+    moneyOpen = true;
+    const live = nonNegBig(ledger.balanceOf(ctx, userId, 'cash_ngn', 'NGN'));
+    if (live == null || live < koboToSweep) {
+      rollback(ctx.db);
+      moneyOpen = false;
+      return { status: 'skipped', reason: 'insufficient_balance', currentKobo: live == null ? '0' : live.toString(), thresholdKobo: threshold.toString() };
+    }
 
-    ledger.bookSweep(ctx, { userId, ref: historyId, ngnKobo: Number(koboToSweep), usdcMicro: Number(q.usdcMicro) });
+    ledger.bookSweep(ctx, { userId, ref: historyId, ngnKobo: koboToSweep, usdcMicro: usdc });
 
-    const sent = await ctx.executor.sendUsdc({ to: destAddr, amountMicro: q.usdcMicro });
+    const sent = await ctx.executor.sendUsdc({ to: destAddr, amountMicro: usdc });
     if (!sent || !sent.txHash) throw new TreasuryError('sweep_unconfirmed', 'The USDC transfer did not return a transaction id.', 503);
 
     ctx.db.prepare(`
@@ -230,12 +294,12 @@ async function executeSweep(ctx, { userId, allowBelowThreshold = false } = {}) {
           last_rate_milli = ?,
           updated_at = ?
       WHERE id = ?
-    `).run(Number(koboToSweep), Number(q.usdcMicro), t, Number(q.rateMilli), t, policy.id);
+    `).run(koboToSweep, usdc, t, rate, t, policy.id);
 
     ctx.db.prepare(`
       INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at)
       VALUES (?, 'sweep', ?, 'Treasury Auto-Sweep', ?, 'done', ?)
-    `).run(userId, sent.txHash, q.usdcMicro.toString(), t);
+    `).run(userId, sent.txHash, usdc.toString(), t);
 
     audit(ctx.db, {
       actor: 'system',
@@ -244,37 +308,43 @@ async function executeSweep(ctx, { userId, allowBelowThreshold = false } = {}) {
       data: {
         userId,
         amountKobo: koboToSweep.toString(),
-        usdcMicro: q.usdcMicro.toString(),
+        usdcMicro: usdc.toString(),
         txHash: sent.txHash
       }
     });
 
     commit(ctx.db);
-    committed = true;
+    moneyOpen = false;
+    const doneId = historyId;
+    historyId = null;
 
     if (ctx.notify) {
       ctx.notify(userId, {
         type: 'send_confirmed',
-        title: 'Auto-Swept ' + formatUsd(q.usdcMicro),
+        title: 'Auto-Swept ' + formatUsd(usdc),
         body: 'Accumulated fiat revenue was automatically swept into Base USDC in your wallet.',
-        amountMicro: q.usdcMicro.toString()
+        amountMicro: usdc.toString()
       });
     }
 
     return {
       status: 'completed',
-      historyId,
+      historyId: doneId,
       txHash: sent.txHash,
       amountKobo: koboToSweep.toString(),
-      usdcMicro: q.usdcMicro.toString(),
+      usdcMicro: usdc.toString(),
       destinationAddress: destAddr
     };
   } catch (e) {
-    if (!committed) {
+    if (moneyOpen) {
       try { rollback(ctx.db); } catch { /* already rolled back */ }
+      moneyOpen = false;
     }
     if (e instanceof TreasuryError) throw e;
-    throw new TreasuryError('sweep_failed', (e && e.message) || 'The sweep could not be completed.', e && e.status || 502);
+    throw new TreasuryError('sweep_failed', (e && e.message) || 'The sweep could not be completed.', (e && e.status) || 502);
+  } finally {
+    if (historyId) markSweepFailed(ctx, historyId);
+    sweepInflight.delete(lockKey);
   }
 }
 

@@ -6,6 +6,7 @@ const { getAddress: userAddress } = require('./identity');
 const { formatUsd } = require('./money');
 const { audit } = require('./audit');
 const { assetFor } = require('./nearintents');
+const { tx } = require('./db');
 
 class WithdrawError extends Error {
   constructor(code, message, status = 400) { super(message || code); this.name = 'WithdrawError'; this.code = code; this.status = status; }
@@ -77,6 +78,7 @@ async function confirm(ctx, { userId, id, txHash }) {
   if (['done', 'submitted'].includes(w.status)) return view(ctx, w);
   const target = (w.route === 'private' ? w.deposit_address : w.to_address).toLowerCase();
   const from = (userAddress(ctx.db, userId, 'base') || '').toLowerCase();
+  const isUsed = (h) => !!ctx.db.prepare('SELECT 1 FROM consumed_transfers WHERE tx_hash = ? AND NOT (kind = ? AND ref = ?)').get(String(h).toLowerCase(), 'withdraw', id);
   if (txHash) {
     if (!/^0x[0-9a-fA-F]{64}$/.test(String(txHash))) throw new WithdrawError('bad_tx', 'That transaction id is not valid.');
     const t = await ctx.chain.getTransfer(txHash).catch(() => null);
@@ -84,15 +86,30 @@ async function confirm(ctx, { userId, id, txHash }) {
     const hit = (t.transfers || []).find((x) => x.token.toLowerCase() === ctx.cfg.base.usdc.toLowerCase() && x.to.toLowerCase() === target && BigInt(x.value) === BigInt(w.amount_micro) && x.from.toLowerCase() === from);
     if (!hit) throw new WithdrawError('mismatch', 'That transaction does not match this withdrawal.', 409);
   } else {
-    const found = await ctx.chain.findTransfer({ from: userAddress(ctx.db, userId, 'base'), to: w.route === 'private' ? w.deposit_address : w.to_address, value: BigInt(w.amount_micro) }).catch(() => null);
+    const found = await ctx.chain.findTransfer({ from: userAddress(ctx.db, userId, 'base'), to: w.route === 'private' ? w.deposit_address : w.to_address, value: BigInt(w.amount_micro), notBeforeMs: w.created_at, isUsed }).catch(() => null);
     if (!found) throw new WithdrawError('not_confirmed', 'The transfer is not confirmed on Base yet.', 409);
     txHash = found.txHash;
   }
   const now = nowMs(ctx);
-  if (ctx.db.prepare('SELECT 1 FROM withdrawals WHERE tx_hash = ? AND id <> ?').get(txHash, id)) throw new WithdrawError('mismatch', 'That transaction already settled another withdrawal.', 409);
+  const hashLower = String(txHash).toLowerCase();
+  const consumed = ctx.db.prepare('SELECT kind, ref FROM consumed_transfers WHERE tx_hash = ?').get(hashLower);
+  if (consumed && !(consumed.kind === 'withdraw' && consumed.ref === id)) throw new WithdrawError('mismatch', 'That transaction already settled another operation.', 409);
+  if (ctx.db.prepare('SELECT 1 FROM withdrawals WHERE lower(tx_hash) = ? AND id <> ?').get(hashLower, id)) throw new WithdrawError('mismatch', 'That transaction already settled another withdrawal.', 409);
   const next = w.route === 'private' ? 'submitted' : 'done';
-  const won = ctx.db.prepare('UPDATE withdrawals SET status = ?, tx_hash = ?, updated_at = ? WHERE id = ? AND status = ?').run(next, txHash, now, id, 'prepared');
-  if (!Number(won.changes)) return view(ctx, ctx.db.prepare('SELECT * FROM withdrawals WHERE id = ?').get(id));
+  let wonChanges = 0;
+  tx(ctx.db, () => {
+    const won = ctx.db.prepare('UPDATE withdrawals SET status = ?, tx_hash = ?, updated_at = ? WHERE id = ? AND status = ?').run(next, txHash, now, id, 'prepared');
+    wonChanges = Number(won.changes);
+    if (!wonChanges) return;
+    const ins = ctx.db.prepare('INSERT OR IGNORE INTO consumed_transfers (tx_hash, kind, ref, created_at) VALUES (?, ?, ?, ?)').run(hashLower, 'withdraw', id, now);
+    if (!Number(ins.changes)) {
+      const existing = ctx.db.prepare('SELECT kind, ref FROM consumed_transfers WHERE tx_hash = ?').get(hashLower);
+      if (!existing || existing.kind !== 'withdraw' || existing.ref !== id) {
+        throw new WithdrawError('mismatch', 'That transaction already settled another operation.', 409);
+      }
+    }
+  });
+  if (!wonChanges) return view(ctx, ctx.db.prepare('SELECT * FROM withdrawals WHERE id = ?').get(id));
   if (w.route === 'private') {
     try { await ctx.near.submitDeposit(txHash, w.deposit_address); } catch { /* the status poll finds the deposit on its own */ }
   } else {

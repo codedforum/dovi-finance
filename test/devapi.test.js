@@ -13,7 +13,7 @@ const ledger = require('../server/ledger');
 
 function sessionCtx() {
   const ctx = makeCtx({ env: { DOVI_ENV: 'test', DOVI_NAIRA: '1', DOVI_NETWORK: 'sepolia' } });
-  ctx.env = { DOVI_NAIRA: '1' };
+  ctx.env = { DOVI_ENV: 'test', DOVI_KYC_REQUIRED_PAYOUT: '0', DOVI_NAIRA: '1' };
   ctx.fetch = async () => ({ ok: true, json: async () => ({ rates: { NGN: 1500 }, time_last_update_unix: 1 }) });
   ctx.hub = makeHub({ heartbeatMs: 1e9 });
   ctx.notify = makeNotifier(ctx.db, ctx.hub, ctx.now);

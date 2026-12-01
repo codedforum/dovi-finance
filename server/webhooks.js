@@ -103,6 +103,11 @@ function generateSecret() {
   return 'whsec_' + crypto.randomBytes(24).toString('hex');
 }
 
+function secretHint(secret) {
+  const tail = String(secret || '').slice(-4);
+  return 'whsec_' + tail;
+}
+
 function generateSignature(secret, rawPayload, timestamp) {
   const ts = timestamp || Math.floor(Date.now() / 1000);
   const data = 't=' + ts + '.' + rawPayload;
@@ -180,7 +185,7 @@ function listEndpoints(ctx, userId) {
   return rows.map((r) => ({
     id: r.id,
     url: r.url,
-    secret: r.secret,
+    secretHint: secretHint(r.secret),
     events: parseEvents(r.events_json),
     active: !!r.active && !r.disabled_at,
     disabledAt: r.disabled_at || null,
@@ -212,6 +217,7 @@ function setEndpointActive(ctx, { userId, id, active }) {
   if (!ep) throw new WebhookError('not_found', 'Webhook endpoint not found.', 404);
   ctx.db.prepare('UPDATE webhook_endpoints SET active = ?, disabled_at = NULL, consecutive_failures = 0, updated_at = ? WHERE id = ?')
     .run(active ? 1 : 0, nowMs(ctx), id);
+  /* List rows are masked. Delivery signs with webhook_endpoints.secret from the table. */
   return listEndpoints(ctx, userId).find((e) => e.id === Number(id));
 }
 

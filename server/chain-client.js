@@ -83,16 +83,35 @@ function makeChainClient(cfg, client = null) {
       return { status: r.status, transfers };
     },
     /* the public nodes refuse log queries over about 200 blocks, so the search walks back in chunks, newest first */
-    async findTransfer({ from, to, value, lookback = 1200n, step = 190n }) {
+    async findTransfer({ from, to, value, lookback = 1200n, step = 190n, notBeforeMs = null, isUsed = null }) {
       const head = await pc.getBlockNumber();
       const floor = head > lookback ? head - lookback : 0n;
       const event = parseAbiItem('event Transfer(address indexed from,address indexed to,uint256 value)');
+      const targetVal = BigInt(value);
+      const nbMs = notBeforeMs != null ? Number(notBeforeMs) : null;
+      if (nbMs != null && !Number.isFinite(nbMs)) return null;
+      const blockTsCache = new Map();
       let hi = head;
       while (hi >= floor) {
         const lo = hi - step + 1n > floor ? hi - step + 1n : floor;
         const logs = await pc.getLogs({ address: cfg.base.usdc, event, args: { from, to }, fromBlock: lo, toBlock: hi });
-        const hit = logs.filter((l) => l.args.value === BigInt(value)).pop();
-        if (hit) return { txHash: hit.transactionHash };
+        const matches = logs.filter((l) => l.args.value === targetVal);
+        for (let i = matches.length - 1; i >= 0; i--) {
+          const hit = matches[i];
+          if (typeof isUsed === 'function' && await isUsed(hit.transactionHash)) continue;
+          if (nbMs != null) {
+            if (hit.blockNumber == null) continue;
+            const key = String(hit.blockNumber);
+            let tsMs = blockTsCache.get(key);
+            if (tsMs === undefined) {
+              const blk = await pc.getBlock({ blockNumber: BigInt(hit.blockNumber) }).catch(() => null);
+              tsMs = blk && blk.timestamp != null ? Number(blk.timestamp) * 1000 : null;
+              blockTsCache.set(key, tsMs);
+            }
+            if (tsMs == null || tsMs < nbMs) continue;
+          }
+          return { txHash: hit.transactionHash };
+        }
         if (lo <= floor) break;
         hi = lo - 1n;
       }

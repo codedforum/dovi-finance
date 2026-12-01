@@ -9,6 +9,7 @@ const { formatUsd } = require('./money');
 const { audit } = require('./audit');
 const { ngnQuote } = require('./fx');
 const ledger = require('./ledger');
+const { tx } = require('./db');
 
 class NairaError extends Error {
   constructor(code, message, status = 400) { super(message || code); this.name = 'NairaError'; this.code = code; this.status = status; }
@@ -243,7 +244,7 @@ async function creditBuy(ctx, o) {
   const hold = !!(o.invoice_code && ctx.env && ctx.env.DOVI_HOLD_INVOICE_NAIRA === '1');
   if (hold) {
     setStatus(ctx, o.id, 'held', 'held_for_sweep');
-    ledger.tryBook(ctx, 'naira held', () => ledger.bookNairaCollected(ctx, { userId: o.user_id, ref: o.id, ngnKobo: Number(o.ngn_kobo) }));
+    ledger.tryBook(ctx, 'naira held', () => ledger.bookNairaCollected(ctx, { userId: o.user_id, ref: o.id, ngnKobo: o.ngn_kobo }));
     settleInvoice(ctx, o, null);
     if (ctx.notify) ctx.notify(o.user_id, { type: 'send_confirmed', title: 'Invoice paid in naira', privateTitle: 'Your invoice was paid', body: 'The naira is held and your sweep rule moves it to USDC.', amountMicro: o.usdc_micro, action: { label: 'View', href: '/app#activity' } });
     audit(ctx.db, { actor: 'system', action: 'naira.buy_held', subject: o.id, data: { invoiceCode: o.invoice_code } });
@@ -255,11 +256,11 @@ async function creditBuy(ctx, o) {
     ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(o.user_id, 'topup', t.txHash, 'Naira', o.usdc_micro, 'done', nowMs(ctx));
     if (o.invoice_code) {
       const inv = require('./invoices').getInvoice(ctx, o.invoice_code);
-      const gross = inv ? Number(inv.amountMicro) : Number(o.usdc_micro);
-      ledger.tryBook(ctx, 'invoice paid', () => ledger.bookInvoiceSettled(ctx, { userId: o.user_id, ref: o.invoice_code, grossMicro: gross, netMicro: Number(o.usdc_micro) }));
+      const gross = inv ? inv.amountMicro : o.usdc_micro;
+      ledger.tryBook(ctx, 'invoice paid', () => ledger.bookInvoiceSettled(ctx, { userId: o.user_id, ref: o.invoice_code, grossMicro: gross, netMicro: o.usdc_micro }));
       settleInvoice(ctx, o, t.txHash);
     } else {
-      ledger.tryBook(ctx, 'naira buy', () => ledger.bookNairaBuy(ctx, { userId: o.user_id, ref: o.id, ngnKobo: Number(o.ngn_kobo), usdcMicro: Number(o.usdc_micro) }));
+      ledger.tryBook(ctx, 'naira buy', () => ledger.bookNairaBuy(ctx, { userId: o.user_id, ref: o.id, ngnKobo: o.ngn_kobo, usdcMicro: o.usdc_micro }));
     }
     if (ctx.notify) ctx.notify(o.user_id, { type: 'send_confirmed', title: 'Added ' + formatUsd(BigInt(o.usdc_micro)), privateTitle: 'Your naira payment arrived', body: 'Your naira payment arrived as USDC in your DOVI account.', amountMicro: o.usdc_micro, action: { label: 'View', href: '/app#activity' } });
     audit(ctx.db, { actor: 'system', action: 'naira.buy_completed', subject: o.id, data: { txHash: t.txHash } });
@@ -345,6 +346,7 @@ async function sellConfirm(ctx, { userId, id, txHash }) {
   if (o.status !== 'prepared') return view(o);
   const from = userAddress(ctx.db, userId, 'base');
   const target = o.deposit_address.toLowerCase();
+  const isUsed = (h) => !!ctx.db.prepare('SELECT 1 FROM consumed_transfers WHERE tx_hash = ? AND NOT (kind = ? AND ref = ?)').get(String(h).toLowerCase(), 'naira_sell', id);
   if (txHash) {
     if (!/^0x[0-9a-fA-F]{64}$/.test(String(txHash))) throw new NairaError('bad_tx', 'That transaction id is not valid.');
     const t = await ctx.chain.getTransfer(txHash).catch(() => null);
@@ -352,13 +354,29 @@ async function sellConfirm(ctx, { userId, id, txHash }) {
     const hit = (t.transfers || []).find((x) => x.token.toLowerCase() === ctx.cfg.base.usdc.toLowerCase() && x.to.toLowerCase() === target && BigInt(x.value) === BigInt(o.usdc_micro) && x.from.toLowerCase() === String(from).toLowerCase());
     if (!hit) throw new NairaError('mismatch', 'That transaction does not match this order.', 409);
   } else {
-    const found = await ctx.chain.findTransfer({ from, to: o.deposit_address, value: BigInt(o.usdc_micro) }).catch(() => null);
+    const found = await ctx.chain.findTransfer({ from, to: o.deposit_address, value: BigInt(o.usdc_micro), notBeforeMs: o.created_at, isUsed }).catch(() => null);
     if (!found) throw new NairaError('not_confirmed', 'The transfer is not confirmed on Base yet.', 409);
     txHash = found.txHash;
   }
-  if (ctx.db.prepare('SELECT 1 FROM naira_orders WHERE tx_hash = ? AND id <> ?').get(txHash, id)) throw new NairaError('mismatch', 'That transaction already settled another order.', 409);
-  const won = ctx.db.prepare("UPDATE naira_orders SET status = 'processing', tx_hash = ?, payout_at = ?, updated_at = ? WHERE id = ? AND status = 'prepared'").run(txHash, nowMs(ctx) + SIM_PAYOUT_MS, nowMs(ctx), id);
-  if (!Number(won.changes)) return view(load(ctx, id));
+  const hashLower = String(txHash).toLowerCase();
+  const consumed = ctx.db.prepare('SELECT kind, ref FROM consumed_transfers WHERE tx_hash = ?').get(hashLower);
+  if (consumed && !(consumed.kind === 'naira_sell' && consumed.ref === id)) throw new NairaError('mismatch', 'That transaction already settled another operation.', 409);
+  if (ctx.db.prepare('SELECT 1 FROM naira_orders WHERE lower(tx_hash) = ? AND id <> ?').get(hashLower, id)) throw new NairaError('mismatch', 'That transaction already settled another order.', 409);
+  let wonChanges = 0;
+  const now = nowMs(ctx);
+  tx(ctx.db, () => {
+    const won = ctx.db.prepare("UPDATE naira_orders SET status = 'processing', tx_hash = ?, payout_at = ?, updated_at = ? WHERE id = ? AND status = 'prepared'").run(txHash, now + SIM_PAYOUT_MS, now, id);
+    wonChanges = Number(won.changes);
+    if (!wonChanges) return;
+    const ins = ctx.db.prepare('INSERT OR IGNORE INTO consumed_transfers (tx_hash, kind, ref, created_at) VALUES (?, ?, ?, ?)').run(hashLower, 'naira_sell', id, now);
+    if (!Number(ins.changes)) {
+      const existing = ctx.db.prepare('SELECT kind, ref FROM consumed_transfers WHERE tx_hash = ?').get(hashLower);
+      if (!existing || existing.kind !== 'naira_sell' || existing.ref !== id) {
+        throw new NairaError('mismatch', 'That transaction already settled another operation.', 409);
+      }
+    }
+  });
+  if (!wonChanges) return view(load(ctx, id));
   audit(ctx.db, { actor: 'user:' + userId, action: 'naira.sell_confirm', subject: id, data: { txHash } });
   const cur = load(ctx, id);
   const p = getRailById(ctx, cur.rail) || payoutProvider(ctx);
@@ -375,7 +393,7 @@ function finishSell(ctx, o) {
   const b = JSON.parse(o.bank_json);
   ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(o.user_id, 'withdraw', o.tx_hash || o.id, 'naira at ' + b.bankName + ' ' + b.accountNumber.slice(-4), o.usdc_micro, 'done', nowMs(ctx));
   if (ctx.notify) ctx.notify(o.user_id, { type: 'send_confirmed', title: 'Cashed out ' + ngnText(o.ngn_kobo), privateTitle: 'Your naira payout was sent', body: 'Naira is on its way to ' + b.bankName + ' ending ' + b.accountNumber.slice(-4) + '.', amountMicro: o.usdc_micro, action: { label: 'View', href: '/app#activity' } });
-  ledger.tryBook(ctx, 'naira sell', () => ledger.bookNairaSell(ctx, { userId: o.user_id, ref: o.id, ngnKobo: Number(o.ngn_kobo), usdcMicro: Number(o.usdc_micro) }));
+  ledger.tryBook(ctx, 'naira sell', () => ledger.bookNairaSell(ctx, { userId: o.user_id, ref: o.id, ngnKobo: o.ngn_kobo, usdcMicro: o.usdc_micro }));
   audit(ctx.db, { actor: 'system', action: 'naira.sell_completed', subject: o.id, data: {} });
 }
 

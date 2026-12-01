@@ -39,7 +39,7 @@ function fakeRail(over = {}) {
 
 function world({ rail = fakeRail(), env = {} } = {}) {
   const ctx = makeCtx({ env: { DOVI_NETWORK: 'sepolia', DOVI_NAIRA: '1', BANKRAIL_WEBHOOK_SECRET: SECRET, ...env } });
-  ctx.env = { DOVI_NAIRA: '1', BANKRAIL_WEBHOOK_SECRET: SECRET, ...env };
+  ctx.env = { DOVI_ENV: 'test', DOVI_KYC_REQUIRED_PAYOUT: '0', DOVI_NAIRA: '1', BANKRAIL_WEBHOOK_SECRET: SECRET, ...env };
   ctx.fetch = async () => ({ ok: true, json: async () => ({ rates: { NGN: 1500 }, time_last_update_unix: 1 }) });
   ctx.bankrail = rail;
   ctx.sent = [];
@@ -158,7 +158,7 @@ test('rails: health reports the rail, its banks and its recent events', async ()
 
 test('rails: split collection (kora) and payout (bankrail) settles buys and resolves names cleanly', async () => {
   const ctx = makeCtx({ env: { DOVI_NETWORK: 'sepolia', DOVI_NAIRA: '1', DOVI_PAYOUT_PROVIDER: 'bankrail', DOVI_COLLECT_PROVIDER: 'kora' } });
-  ctx.env = { DOVI_NAIRA: '1', DOVI_PAYOUT_PROVIDER: 'bankrail', DOVI_COLLECT_PROVIDER: 'kora', DOVI_NAIRA_LIVE: '1' };
+  ctx.env = { DOVI_ENV: 'test', DOVI_KYC_REQUIRED_PAYOUT: '0', DOVI_NAIRA: '1', DOVI_PAYOUT_PROVIDER: 'bankrail', DOVI_COLLECT_PROVIDER: 'kora', DOVI_NAIRA_LIVE: '1' };
   ctx.fetch = async () => ({ ok: true, json: async () => ({ rates: { NGN: 1500 }, time_last_update_unix: 1 }) });
   ctx.sent = [];
   ctx.executor = {

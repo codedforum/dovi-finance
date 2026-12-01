@@ -7,6 +7,7 @@ const { getAddress } = require('./identity');
 const { resolveRecipient } = require('./auth/resolve');
 const { formatUsd } = require('./money');
 const { audit } = require('./audit');
+const { tx } = require('./db');
 
 class SendError extends Error {
   constructor(code, message, status = 400) { super(message || code); this.name = 'SendError'; this.code = code; this.status = status; }
@@ -34,9 +35,10 @@ async function prepareDirect(ctx, { userId, senderAddress, text, amountMicro }) 
   };
 }
 
-async function confirmDirect(ctx, { userId, txHash = null, from = null, to, amountMicro, label }) {
+async function confirmDirect(ctx, { userId, txHash = null, from = null, to, amountMicro, label, notBeforeMs = null }) {
   const amount = BigInt(amountMicro);
   let hash = txHash;
+  const isUsed = (h) => !!ctx.db.prepare('SELECT 1 FROM consumed_transfers WHERE tx_hash = ?').get(String(h).toLowerCase());
   if (hash) {
     if (!/^0x[0-9a-fA-F]{64}$/.test(String(hash))) throw new SendError('bad_tx', 'That transaction id is not valid.');
     const t = await ctx.chain.getTransfer(hash);
@@ -49,23 +51,40 @@ async function confirmDirect(ctx, { userId, txHash = null, from = null, to, amou
     if (!from) throw new SendError('bad_request', 'Missing sender address.');
     const mine = getAddress(ctx.db, userId, 'base');
     if (!mine || mine.toLowerCase() !== String(from).toLowerCase()) throw new SendError('not_yours', 'That transfer did not come from your wallet.', 403);
-    const found = await ctx.chain.findTransfer({ from: parseAddress(from), to, value: amount });
+    const found = await ctx.chain.findTransfer({ from: parseAddress(from), to, value: amount, notBeforeMs, isUsed });
     if (!found) throw new SendError('not_confirmed', 'The transfer is not confirmed on Base yet.', 409);
     hash = found.txHash;
   }
   const dup = ctx.db.prepare("SELECT 1 FROM activity WHERE kind = 'send' AND ref = ? AND user_id = ?").get(hash, userId);
   if (dup) return { ok: true, duplicate: true, txHash: hash };
-  const now = ctx.now ? ctx.now() : Date.now();
-  recordSpend(ctx.db, userId, amount, now);
-  ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, 'send', hash, label || null, amount.toString(), 'done', now);
-  const rcpt = ctx.db.prepare('SELECT user_id FROM addresses WHERE chain = ? AND lower(address) = lower(?)').get('base', to);
-  if (rcpt) {
-    require('./requests').settlePaid(ctx, { payerUserId: userId, requesterUserId: rcpt.user_id, amountMicro: amount });
-    ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(rcpt.user_id, 'receive', hash, null, amount.toString(), 'done', now);
-    if (ctx.notify) ctx.notify(rcpt.user_id, { type: 'payment_received', title: 'You received ' + formatUsd(amount), privateTitle: 'You received a payment', body: 'It is in your DOVI account.', amountMicro: amount.toString(), action: { label: 'Open', href: '/app' } });
+  const hashLower = String(hash).toLowerCase();
+  const sendRef = String(userId) + ':' + hashLower;
+  const consumed = ctx.db.prepare('SELECT kind, ref FROM consumed_transfers WHERE tx_hash = ?').get(hashLower);
+  if (consumed) {
+    if (consumed.kind === 'send' && consumed.ref === sendRef) return { ok: true, duplicate: true, txHash: hash };
+    throw new SendError('mismatch', 'That transaction already settled another operation.', 409);
   }
-  if (ctx.notify) ctx.notify(userId, { type: 'send_confirmed', title: 'Sent ' + formatUsd(amount) + (label ? ' to ' + label : ''), privateTitle: 'Your payment was sent', body: 'It settled on Base.', amountMicro: amount.toString(), action: { label: 'View', href: '/app#activity' } });
-  audit(ctx.db, { actor: 'user:' + userId, action: 'send.direct', subject: hash, data: { amount, to } });
+  const now = ctx.now ? ctx.now() : Date.now();
+  let duplicate = false;
+  tx(ctx.db, () => {
+    const ins = ctx.db.prepare('INSERT OR IGNORE INTO consumed_transfers (tx_hash, kind, ref, created_at) VALUES (?, ?, ?, ?)').run(hashLower, 'send', sendRef, now);
+    if (!Number(ins.changes)) {
+      const again = ctx.db.prepare("SELECT 1 FROM activity WHERE kind = 'send' AND ref = ? AND user_id = ?").get(hash, userId);
+      if (again) { duplicate = true; return; }
+      throw new SendError('mismatch', 'That transaction already settled another operation.', 409);
+    }
+    recordSpend(ctx.db, userId, amount, now);
+    ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, 'send', hash, label || null, amount.toString(), 'done', now);
+    const rcpt = ctx.db.prepare('SELECT user_id FROM addresses WHERE chain = ? AND lower(address) = lower(?)').get('base', to);
+    if (rcpt) {
+      require('./requests').settlePaid(ctx, { payerUserId: userId, requesterUserId: rcpt.user_id, amountMicro: amount });
+      ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(rcpt.user_id, 'receive', hash, null, amount.toString(), 'done', now);
+      if (ctx.notify) ctx.notify(rcpt.user_id, { type: 'payment_received', title: 'You received ' + formatUsd(amount), privateTitle: 'You received a payment', body: 'It is in your DOVI account.', amountMicro: amount.toString(), action: { label: 'Open', href: '/app' } });
+    }
+    if (ctx.notify) ctx.notify(userId, { type: 'send_confirmed', title: 'Sent ' + formatUsd(amount) + (label ? ' to ' + label : ''), privateTitle: 'Your payment was sent', body: 'It settled on Base.', amountMicro: amount.toString(), action: { label: 'View', href: '/app#activity' } });
+    audit(ctx.db, { actor: 'user:' + userId, action: 'send.direct', subject: hash, data: { amount, to } });
+  });
+  if (duplicate) return { ok: true, duplicate: true, txHash: hash };
   return { ok: true, txHash: hash };
 }
 

@@ -11,6 +11,7 @@ const { getAddress: userAddress } = require('./identity');
 const { formatUsd } = require('./money');
 const { audit } = require('./audit');
 const { bankName } = require('./banks');
+const { tx } = require('./db');
 
 class PayoutError extends Error {
   constructor(code, message, status = 400) {
@@ -274,6 +275,7 @@ async function confirmRun(ctx, { userId, runId, txHash }) {
   if (run.status === 'processing') return detail(ctx, { runId, userId });
   const from = userAddress(ctx.db, userId, 'base');
   const target = String(run.deposit_address).toLowerCase();
+  const isUsed = (h) => !!ctx.db.prepare('SELECT 1 FROM consumed_transfers WHERE tx_hash = ? AND NOT (kind = ? AND ref = ?)').get(String(h).toLowerCase(), 'payout', runId);
   let hash = txHash;
   if (hash) {
     if (!/^0x[0-9a-fA-F]{64}$/.test(String(hash))) throw new PayoutError('bad_tx', 'That transaction id is not valid.');
@@ -282,14 +284,30 @@ async function confirmRun(ctx, { userId, runId, txHash }) {
     const hit = (t.transfers || []).find((x) => x.token.toLowerCase() === ctx.cfg.base.usdc.toLowerCase() && x.to.toLowerCase() === target && BigInt(x.value) >= BigInt(run.total_usdc_micro) && x.from.toLowerCase() === String(from).toLowerCase());
     if (!hit) throw new PayoutError('mismatch', 'That transaction does not cover this run.', 409);
   } else {
-    const found = await ctx.chain.findTransfer({ from, to: run.deposit_address, value: BigInt(run.total_usdc_micro) }).catch(() => null);
+    const found = await ctx.chain.findTransfer({ from, to: run.deposit_address, value: BigInt(run.total_usdc_micro), notBeforeMs: run.created_at, isUsed }).catch(() => null);
     if (!found) throw new PayoutError('not_confirmed', 'The transfer is not confirmed on Base yet.', 409);
     hash = found.txHash;
   }
-  if (ctx.db.prepare('SELECT 1 FROM payout_runs WHERE tx_hash = ? AND id <> ?').get(hash, runId)) throw new PayoutError('mismatch', 'That transaction already settled another run.', 409);
+  const hashLower = String(hash).toLowerCase();
+  const consumed = ctx.db.prepare('SELECT kind, ref FROM consumed_transfers WHERE tx_hash = ?').get(hashLower);
+  if (consumed && !(consumed.kind === 'payout' && consumed.ref === runId)) throw new PayoutError('mismatch', 'That transaction already settled another operation.', 409);
+  if (ctx.db.prepare('SELECT 1 FROM payout_runs WHERE lower(tx_hash) = ? AND id <> ?').get(hashLower, runId)) throw new PayoutError('mismatch', 'That transaction already settled another run.', 409);
 
-  const won = ctx.db.prepare("UPDATE payout_runs SET status = 'processing', tx_hash = ?, updated_at = ? WHERE id = ? AND status = 'draft'").run(hash, nowMs(ctx), runId);
-  if (!Number(won.changes)) return detail(ctx, { runId, userId });
+  let wonChanges = 0;
+  const now = nowMs(ctx);
+  tx(ctx.db, () => {
+    const won = ctx.db.prepare("UPDATE payout_runs SET status = 'processing', tx_hash = ?, updated_at = ? WHERE id = ? AND status = 'draft'").run(hash, now, runId);
+    wonChanges = Number(won.changes);
+    if (!wonChanges) return;
+    const ins = ctx.db.prepare('INSERT OR IGNORE INTO consumed_transfers (tx_hash, kind, ref, created_at) VALUES (?, ?, ?, ?)').run(hashLower, 'payout', runId, now);
+    if (!Number(ins.changes)) {
+      const existing = ctx.db.prepare('SELECT kind, ref FROM consumed_transfers WHERE tx_hash = ?').get(hashLower);
+      if (!existing || existing.kind !== 'payout' || existing.ref !== runId) {
+        throw new PayoutError('mismatch', 'That transaction already settled another operation.', 409);
+      }
+    }
+  });
+  if (!wonChanges) return detail(ctx, { runId, userId });
   audit(ctx.db, { actor: 'user:' + userId, action: 'payout.run_confirmed', subject: runId, data: { txHash: hash } });
 
   const items = itemRows(ctx, runId).filter((i) => i.status === 'pending');

@@ -4,7 +4,27 @@ const { HttpError } = require('../http');
 
 const RP_NAME = 'DOVI';
 const TTL = 5 * 60 * 1000;
+/* Only used when the database double does not actually store rows. */
 const pending = new Map();
+
+function nowOf(ctx) {
+  const n = ctx && typeof ctx.now === 'function' ? Number(ctx.now()) : Date.now();
+  return Number.isFinite(n) ? n : Date.now();
+}
+
+function expired() {
+  return new HttpError(400, 'passkey_expired', 'That passkey request expired. Please try again.');
+}
+
+function challengeFromRow(row) {
+  const uid = row.user_id == null ? null : Number(row.user_id);
+  return {
+    type: row.type,
+    userId: Number.isFinite(uid) ? uid : null,
+    challenge: row.challenge,
+    exp: Number(row.expires_at),
+  };
+}
 
 function b64u(buf) { return Buffer.from(buf).toString('base64url'); }
 function unb64u(s) { return Buffer.from(String(s || ''), 'base64url'); }
@@ -24,24 +44,57 @@ function rp(ctx) {
   return { id: u.hostname, origin: u.origin };
 }
 
-function prune() {
-  const now = Date.now();
-  for (const [k, v] of pending) if (v.exp < now) pending.delete(k);
-}
-
-function remember(type, userId, challenge) {
-  prune();
+function remember(ctx, type, userId, challenge) {
+  const now = nowOf(ctx);
   const id = crypto.randomBytes(16).toString('hex');
-  pending.set(id, { type, userId: userId == null ? null : Number(userId), challenge, exp: Date.now() + TTL });
+  const exp = now + TTL;
+  const uid = userId == null || userId === '' ? null : Number(userId);
+  if (uid != null && !Number.isFinite(uid)) throw new HttpError(400, 'passkey_invalid', 'That passkey request was not readable.');
+  try {
+    ctx.db.prepare('DELETE FROM passkey_challenges WHERE expires_at <= ?').run(now);
+  } catch (e) {
+    if (e && /no such table/i.test(String(e.message || ''))) throw e;
+  }
+  let stored = false;
+  try {
+    ctx.db.prepare('INSERT INTO passkey_challenges (id, type, user_id, challenge, expires_at) VALUES (?, ?, ?, ?, ?)').run(id, type, uid, challenge, exp);
+    const got = ctx.db.prepare('SELECT id FROM passkey_challenges WHERE id = ?').get(id);
+    stored = !!(got && got.id === id);
+  } catch (e) {
+    if (e && /no such table/i.test(String(e.message || ''))) throw e;
+  }
+  if (!stored) pending.set(id, { type, userId: uid, challenge, exp });
   return id;
 }
 
-function take(id, type) {
-  prune();
-  const row = pending.get(String(id || ''));
-  if (!row || row.type !== type) throw new HttpError(400, 'passkey_expired', 'That passkey request expired. Please try again.');
-  pending.delete(String(id));
-  return row;
+/* One statement deletes the matching row, so a second use finds nothing. */
+function take(ctx, id, type) {
+  const now = nowOf(ctx);
+  const key = String(id || '');
+  let row = null;
+  try {
+    row = ctx.db.prepare(`
+      DELETE FROM passkey_challenges
+      WHERE id = ? AND type = ? AND expires_at > ?
+      RETURNING type, user_id, challenge, expires_at
+    `).get(key, type, now) || null;
+  } catch (e) {
+    if (e && /no such table/i.test(String(e.message || ''))) throw e;
+    row = null;
+  }
+  if (row) {
+    pending.delete(key);
+    return challengeFromRow(row);
+  }
+  const mem = pending.get(key);
+  if (!mem) throw expired();
+  if (!(Number(mem.exp) > now)) {
+    pending.delete(key);
+    throw expired();
+  }
+  if (mem.type !== type) throw expired();
+  pending.delete(key);
+  return mem;
 }
 
 // Minimal CBOR reader. Handles definite length maps, arrays, byte and text strings, ints and tags.
@@ -87,6 +140,16 @@ function parseAuthData(buf) {
   return { rpIdHash, flags, counter, credId, cose, next };
 }
 
+function requireVerified(flags) {
+  const bits = Number(flags);
+  if (!Number.isInteger(bits) || bits < 0 || (bits & 0x01) === 0) {
+    throw new HttpError(400, 'passkey_user_presence', 'Confirm it is you to continue.');
+  }
+  if ((bits & 0x04) === 0) {
+    throw new HttpError(400, 'passkey_user_verified', 'Verify it is you to continue.');
+  }
+}
+
 function coseToJwk(cose) {
   if (!(cose instanceof Map)) throw new HttpError(400, 'passkey_invalid', 'That passkey key was not readable.');
   const kty = cose.get(1);
@@ -109,7 +172,7 @@ function clientData(ctx, raw, type, expected) {
 function beginRegistration(ctx, user) {
   const r = rp(ctx);
   const challenge = b64u(crypto.randomBytes(32));
-  const id = remember('reg', user.id, challenge);
+  const id = remember(ctx, 'reg', user.id, challenge);
   const existing = ctx.db.prepare('SELECT credential_id, transports FROM passkeys WHERE user_id = ?').all(user.id);
   const label = String(user.display_name || user.email_hint || ('DOVI user ' + user.id)).slice(0, 60);
   return {
@@ -121,14 +184,14 @@ function beginRegistration(ctx, user) {
       pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
       timeout: 120000,
       attestation: 'none',
-      authenticatorSelection: { residentKey: 'preferred', userVerification: 'preferred' },
+      authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' },
       excludeCredentials: existing.map((e) => ({ type: 'public-key', id: e.credential_id, transports: e.transports ? String(e.transports).split(',') : undefined }))
     }
   };
 }
 
 function finishRegistration(ctx, user, body) {
-  const row = take(body && body.id, 'reg');
+  const row = take(ctx, body && body.id, 'reg');
   if (row.userId !== Number(user.id)) throw new HttpError(401, 'sign_in_required', 'Sign in first.');
   const cd = clientData(ctx, body.clientDataJSON, 'webauthn.create', row.challenge);
   const att = unb64u(body.attestationObject);
@@ -137,6 +200,7 @@ function finishRegistration(ctx, user, body) {
   if (!(obj instanceof Map)) throw new HttpError(400, 'passkey_invalid', 'That passkey attestation was empty.');
   const authDataRaw = obj.get('authData');
   const auth = parseAuthData(authDataRaw);
+  requireVerified(auth.flags);
   if (!auth.credId || !auth.cose) throw new HttpError(400, 'passkey_invalid', 'That passkey carried no credential.');
   if (!auth.rpIdHash.equals(sha256(rp(ctx).id))) throw new HttpError(400, 'passkey_rp', 'That passkey belongs to another site.');
   const credId = b64u(auth.credId);
@@ -153,18 +217,19 @@ function finishRegistration(ctx, user, body) {
 function beginLogin(ctx) {
   const r = rp(ctx);
   const challenge = b64u(crypto.randomBytes(32));
-  const id = remember('login', null, challenge);
-  return { id, options: { challenge, rpId: r.id, timeout: 120000, userVerification: 'preferred', allowCredentials: [] } };
+  const id = remember(ctx, 'login', null, challenge);
+  return { id, options: { challenge, rpId: r.id, timeout: 120000, userVerification: 'required', allowCredentials: [] } };
 }
 
 function finishLogin(ctx, body) {
-  const row = take(body && body.id, 'login');
+  const row = take(ctx, body && body.id, 'login');
   const credId = String(body.credentialId || '');
   const pk = ctx.db.prepare('SELECT * FROM passkeys WHERE credential_id = ?').get(credId);
   if (!pk) throw new HttpError(401, 'passkey_unknown', 'That passkey is not on this account. Try your email code.');
   clientData(ctx, body.clientDataJSON, 'webauthn.get', row.challenge);
   const authData = unb64u(body.authenticatorData);
   const auth = parseAuthData(authData);
+  requireVerified(auth.flags);
   if (!auth.rpIdHash.equals(sha256(rp(ctx).id))) throw new HttpError(400, 'passkey_rp', 'That passkey belongs to another site.');
   const sig = unb64u(body.signature);
   const signed = Buffer.concat([authData, sha256(unb64u(body.clientDataJSON))]);

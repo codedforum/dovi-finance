@@ -39,20 +39,36 @@ class LimitError extends Error {
   }
 }
 
+function parseMinKycTier(raw) {
+  if (raw == null) return 1;
+  const s = String(raw).trim();
+  if (!/^\d+$/.test(s)) return 1;
+  const n = Number(s);
+  return Number.isSafeInteger(n) && n >= 1 ? n : 1;
+}
+
 function checkFiatPayoutAccess(db, env, userId, amountKobo = 0n) {
   if (!userId) throw new LimitError('unauthorized', 'User authentication required.', 401);
   const e = env || {};
   const row = db.prepare('SELECT kyc_tier FROM users WHERE id = ?').get(userId);
-  const tier = row && row.kyc_tier != null ? Number(row.kyc_tier) : 0;
-  if (e.DOVI_KYC_REQUIRED_PAYOUT === '1') {
-    const minTier = Math.max(1, Number(e.DOVI_KYC_MIN_TIER_PAYOUT || 1));
+  const tier = row && row.kyc_tier != null && Number.isFinite(Number(row.kyc_tier)) ? Number(row.kyc_tier) : 0;
+  const isProd = e.DOVI_ENV === 'production';
+  const kycRequired = isProd || e.DOVI_KYC_REQUIRED_PAYOUT !== '0';
+  if (kycRequired) {
+    const minTier = parseMinKycTier(e.DOVI_KYC_MIN_TIER_PAYOUT);
     if (tier < minTier) {
       throw new LimitError('kyc_required', 'Complete identity verification (Tier ' + minTier + ') before making bank payouts.', 403);
     }
   }
+  let kobo = 0n;
+  if (amountKobo != null && amountKobo !== '') {
+    try { kobo = typeof amountKobo === 'bigint' ? amountKobo : BigInt(amountKobo); } catch {
+      throw new LimitError('bad_amount', 'Invalid payout amount.', 400);
+    }
+  }
   const tierCapKey = 'DOVI_TIER' + tier + '_PAYOUT_MAX_KOBO';
   const capRaw = e[tierCapKey];
-  if (capRaw && /^\d+$/.test(String(capRaw)) && BigInt(amountKobo || 0n) > BigInt(capRaw)) {
+  if (capRaw && /^\d+$/.test(String(capRaw)) && kobo > BigInt(capRaw)) {
     throw new LimitError('kyc_tier_cap', 'Verify to a higher tier to unlock larger bank payouts.', 403);
   }
   return { tier };
