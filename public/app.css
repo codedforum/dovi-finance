@@ -476,7 +476,7 @@ button.item:hover{border-color:rgba(12,111,69,.4)}
 .ask-note.soft{border-color:#cfc8ff}.ask-note.bad{border-color:#ff8a7a;color:#9a2a1a}
 .ask-actions{display:flex;gap:8px;margin-top:12px}
 .ask-actions .btn{flex:1}
-.ask-quick{margin:0;display:flex;gap:8px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none;flex-wrap:nowrap}
+.ask-quick{margin:0;display:flex;gap:6px;flex-wrap:wrap;padding-bottom:2px}
 .ask-quick::-webkit-scrollbar{display:none}
 .ask-quick .chip{flex:none;min-height:36px;padding:0 14px;font-weight:700;background:var(--white);border:1px solid var(--line);border-radius:999px;cursor:pointer;transition:transform .15s,border-color .15s}
 .ask-quick .chip:hover{border-color:var(--green-d);transform:translateY(-1px)}
@@ -600,7 +600,10 @@ button.item:hover{border-color:rgba(12,111,69,.4)}
 
 /* Locks and approval */
 .protect{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin:12px 0}
-.protect summary{font-weight:800;cursor:pointer}
+.protect summary{font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px;list-style:none}
+.protect summary::-webkit-details-marker{display:none}
+.protect summary:after{content:"Optional ▾";font-size:12px;font-weight:700;color:var(--muted)}
+details[open].protect summary:after{content:"Close ▴"}
 .protect b{display:block;margin-bottom:4px}
 .lockline{color:var(--green-d);font-weight:700;font-size:13.5px;text-align:center;margin:8px 0}
 

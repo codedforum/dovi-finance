@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const TYPES = { '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml; charset=utf-8', '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json', '.xml': 'application/xml; charset=utf-8' };
+const TYPES = { '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml; charset=utf-8', '.webp': 'image/webp', '.avif': 'image/avif', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json', '.xml': 'application/xml; charset=utf-8' };
 
 class HttpError extends Error {
   constructor(status, code, message) { super(message || code); this.name = 'HttpError'; this.status = status; this.code = code; }
@@ -122,7 +122,7 @@ function serveStatic(publicDir, urlPath, req, res, aliases = {}) {
   const rel = abs.slice(publicDir.length);
   let cache = 'no-cache';
   if (versioned || rel.startsWith(path.sep + 'fonts' + path.sep) || /-2026\d{4}[-.]/.test(rel)) cache = 'public, max-age=31536000, immutable';
-  else if (rel.startsWith(path.sep + 'brand' + path.sep) || /\.(svg|png|webp|jpg|woff2)$/.test(ext) || ext === '.json') cache = 'public, max-age=86400, stale-while-revalidate=604800';
+  else if (rel.startsWith(path.sep + 'brand' + path.sep) || /\.(svg|png|webp|avif|jpg|woff2)$/.test(ext) || ext === '.json') cache = 'public, max-age=86400, stale-while-revalidate=604800';
   const etag = 'W/"' + st.size.toString(16) + '-' + Math.round(st.mtimeMs).toString(16) + '"';
   if (cache === 'no-cache' && req.headers && req.headers['if-none-match'] === etag) { res.writeHead(304, { etag, 'cache-control': cache, ...secHeaders() }); res.end(); return true; }
   res.writeHead(200, { 'content-type': TYPES[ext] || 'application/octet-stream', 'cache-control': cache, 'content-length': st.size, ...(cache === 'no-cache' ? { etag } : {}), ...secHeaders() });

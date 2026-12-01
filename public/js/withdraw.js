@@ -36,10 +36,19 @@ export async function renderWithdraw(root, session, { go }) {
     '<p class="err" id="wmsg" role="alert" hidden></p><button class="btn block mint lg" id="wgo" type="submit">Review withdrawal</button></form>' +
     '<h2 class="sec">Recent withdrawals</h2><div class="list" id="wh"><div class="skeleton" style="height:56px"></div></div>';
   const wng = root.querySelector('#wng');
-  if (wng) wng.addEventListener('click', () => openNairaSell(session, nopt, { onDone: () => { loadHist(); api('/api/wallet/balance?address=' + encodeURIComponent(session.address)).then((b) => { session.balanceMicro = b.micro; root.querySelector('#wb').textContent = usd(b.micro); }).catch(() => {}); } }));
   const bal = root.querySelector('#wb'); const f = root.querySelector('#wf'); const msg = root.querySelector('#wmsg');
-  api('/api/wallet/balance?address=' + encodeURIComponent(session.address)).then((b) => { session.balanceMicro = b.micro; bal.textContent = usd(b.micro); }).catch(() => { bal.textContent = 'Unavailable'; });
-  f.querySelector('#wx').addEventListener('click', () => { if (session.balanceMicro) f.querySelector('#wm').value = (Number(session.balanceMicro) / 1e6).toFixed(6).replace(/0+$/, '').replace(/\.$/, ''); });
+  const refreshBal = () => {
+    if (!session.address) { bal.textContent = 'Connecting…'; return Promise.resolve(); }
+    return api('/api/wallet/balance?address=' + encodeURIComponent(session.address))
+      .then((b) => { session.balanceMicro = b.micro; bal.textContent = usd(b.micro); })
+      .catch(() => { bal.textContent = 'Unavailable'; });
+  };
+  if (wng) wng.addEventListener('click', () => openNairaSell(session, nopt, { onDone: () => { loadHist(); refreshBal(); } }));
+  refreshBal();
+  f.querySelector('#wx').addEventListener('click', () => {
+    if (session.balanceMicro) f.querySelector('#wm').value = (Number(session.balanceMicro) / 1e6).toFixed(6).replace(/0+$/, '').replace(/\.$/, '');
+    else toast({ title: 'Waiting for wallet balance', ms: 2000 });
+  });
   f.querySelectorAll('input[name=rt]').forEach((r) => r.addEventListener('change', () => { route = r.value; f.querySelectorAll('.route').forEach((l) => l.classList.toggle('on', l.querySelector('input').checked)); }));
   const loadHist = () => api('/api/withdraw').then((r) => { const el = root.querySelector('#wh'); if (!el) return; el.innerHTML = r.withdrawals.length ? r.withdrawals.map((w) => '<div class="item"><div class="ico" aria-hidden="true">&#8599;</div><div class="mid"><b>To ' + esc(short(w.to)) + '</b><small>' + esc(w.route === 'private' ? 'Private' : 'Public') + ', ' + esc(w.status) + ', ' + esc(fmtDateTime(w.createdAt)) + '</small></div><div class="amt">' + esc(usd(w.amountMicro)) + '</div></div>').join('') : '<p class="hint">No withdrawals yet.</p>'; }).catch(() => {});
   loadHist();
@@ -48,7 +57,7 @@ export async function renderWithdraw(root, session, { go }) {
     const to = f.querySelector('#wa').value.trim(); const amount = f.querySelector('#wm').value.trim();
     if (!/^0x[0-9a-fA-F]{40}$/.test(to)) { msg.hidden = false; msg.textContent = 'Enter a valid Base wallet address, starting with 0x.'; return; }
     if (!validAmount(amount)) { msg.hidden = false; msg.textContent = 'Enter an amount like 5 or 5.50.'; return; }
-    review({ to, amount, route }, session, () => { f.reset(); loadHist(); api('/api/wallet/balance?address=' + encodeURIComponent(session.address)).then((b) => { bal.textContent = usd(b.micro); }).catch(() => {}); });
+    review({ to, amount, route }, session, () => { f.reset(); loadHist(); refreshBal(); });
   });
 }
 

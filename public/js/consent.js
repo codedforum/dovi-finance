@@ -9,7 +9,7 @@ function mount() {
     + '#cookie-notice p{margin:0;flex:1 1 auto;min-width:0}@keyframes cn-in{from{opacity:0;transform:translateY(8px)}}@media (prefers-reduced-motion:reduce){#cookie-notice{animation:none}}#cookie-notice a{color:#5cf0a0;text-decoration:underline}'
     + '#cookie-notice button{background:#24e47d;color:#07130f;border:0;border-radius:99px;padding:6px 16px;min-height:40px;font:800 13px Inter,system-ui,sans-serif;cursor:pointer}'
     + '#cookie-notice a:focus-visible,#cookie-notice button:focus-visible{outline:3px solid #ffe59b;outline-offset:2px}'
-    + 'body.has-tabs #cookie-notice{bottom:84px}@media (max-width:480px){#cookie-notice{left:12px;width:calc(100vw - 24px)}}';
+    + 'body.has-tabs #cookie-notice{bottom:84px}body:has(.ask-dock) #cookie-notice{top:68px;bottom:auto}@media (max-width:480px){#cookie-notice{left:12px;width:calc(100vw - 24px)}}';
   document.head.appendChild(st);
   const n = document.createElement('div');
   n.id = 'cookie-notice'; n.setAttribute('role', 'region'); n.setAttribute('aria-label', 'Cookie notice');

@@ -336,7 +336,7 @@ async function sellPrepare(ctx, { userId, amountMicro, bank, quoteId = null }) {
     orderId: id, simulated: r.simulated, ngnKobo: q.ngnKobo.toString(), usdcMicro: amount.toString(),
     tx: { to: ctx.cfg.base.usdc, value: '0', data: encodeFunctionData({ abi: TRANSFER_ABI, functionName: 'transfer', args: [deposit, amount] }) },
     preview: { lines: [{ label: 'You send', value: formatUsd(amount) }, { label: 'Rate', value: '₦' + (Number(q.rateMilli) / 1000).toFixed(2) + ' per $1' }, { label: 'Fee', value: (q.feeBps / 100).toFixed(1) + '%' }, { label: 'Bank', value: name + ' ending ' + acct.slice(-4) }, { label: 'Account name', value: resolvedName }, { label: 'You receive', value: ngnText(q.ngnKobo) }],
-      note: r.simulated ? 'Test mode: no real naira moves. Your test USDC is sent and a simulated payout follows.' : 'The naira goes to this bank account. Make sure the details are right, because a wrong account cannot be reversed by DOVI.' },
+      note: r.simulated ? (ctx.cfg.base.testnet ? 'Test mode: no real naira moves. Your test USDC is sent and a simulated payout follows.' : 'Test mode: no real naira reaches a bank yet. Confirm your amount carefully before sending USDC on Base.') : 'The naira goes to this bank account. Make sure the details are right, because a wrong account cannot be reversed by DOVI.' },
   };
 }
 

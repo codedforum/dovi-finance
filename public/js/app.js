@@ -81,7 +81,14 @@ async function gate() {
     $('#view').innerHTML = '<div class="welcome"><div class="w-art"><img src="/brand/dovi-person-20261025-720.webp" srcset="/brand/dovi-person-20261025-480.webp 480w, /brand/dovi-person-20261025-720.webp 720w, /brand/dovi-person-20261025-1024.webp 1024w" sizes="(max-width:860px) 92vw, 420px" alt="" width="1024" height="1536" decoding="async" fetchpriority="high"><span class="orb o1"></span><span class="orb o2"></span><span class="orb o3"></span></div><div class="w-copy"><span class="kick">DOVI</span><h1>Your handle is your <em>payment address.</em></h1><p>Send dollars to anyone on X or email. They claim with one login. No seed phrase, and every send shows a preview first.</p><button class="btn mint lg" id="si" type="button">Sign in</button><p class="hint">Live on Base. Balances are not insured deposits.</p></div></div>';
     $('#si').addEventListener('click', async () => { if (await signInSheet({ next: '/app' })) boot(); });
     if (params.get('autosignin')) $('#si').click();
-    (window.requestIdleCallback || ((f) => setTimeout(f, 1500)))(() => api('/api/public/cdp-config').then((c) => { if (c && c.sdkUrl) { const l = document.createElement('link'); l.rel = 'modulepreload'; l.href = c.sdkUrl; document.head.appendChild(l); } }).catch(() => {}));
+    api('/api/public/cdp-config').then((c) => {
+      const n = $('#net');
+      if (n && c) {
+        if (c.testnet) { n.lastChild.textContent = 'Test network'; n.title = 'Test network, no real money'; n.setAttribute('aria-label', 'Test network, no real money'); n.classList.add('test'); }
+        else { n.lastChild.textContent = 'Base'; n.title = 'Base mainnet, real money'; n.setAttribute('aria-label', 'Base mainnet, real money'); n.classList.remove('test'); }
+      }
+      if (c && c.sdkUrl) { const l = document.createElement('link'); l.rel = 'modulepreload'; l.href = c.sdkUrl; document.head.appendChild(l); }
+    }).catch(() => {});
     return false;
   }
   return me;
@@ -115,7 +122,8 @@ async function boot() {
   frozenBanner(!!me.user.frozen);
   if (me.user.held) { const hb = document.createElement('div'); hb.className = 'freezebar'; hb.setAttribute('role', 'status'); hb.innerHTML = '<span>Your account is on hold, so sending is paused. Contact support from the Help page.</span>'; const tb0 = document.querySelector('.topbar'); if (tb0) tb0.insertAdjacentElement('afterend', hb); }
   document.addEventListener('dovi:freeze', (ev) => frozenBanner(!!ev.detail));
-  startNotifications($('#bell'));
+  const bellBtn = $('#bell'); bellBtn.hidden = false;
+  startNotifications(bellBtn);
   loadWorkspace().catch(() => {});
   api('/api/recovery/mine').then((r) => { if (r && r.incoming && r.incoming.length) { const rb = document.createElement('div'); rb.className = 'freezebar'; rb.setAttribute('role', 'alert'); rb.innerHTML = '<span>Someone asked to move your account to a new login. If this was not you, cancel it in Account.</span><a class="btn sm" href="#account">Open</a>'; const tb1 = document.querySelector('.topbar'); if (tb1) tb1.insertAdjacentElement('afterend', rb); } }).catch(() => {});
   const meBtn = $('#me'); meBtn.hidden = false; meBtn.addEventListener('click', () => openAccountSheet(session, { go }));
