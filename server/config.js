@@ -22,6 +22,20 @@ function extraTokens(env, testnet) {
   return out;
 }
 
+/* '1' and '0' are explicit. Otherwise a test network, or a global cap at or below 10000 USDC, stays in beta. */
+function claimsBeta(env, testnet, globalCapMicro) {
+  const flag = env && env.DOVI_CLAIMS_BETA != null ? String(env.DOVI_CLAIMS_BETA) : '';
+  if (flag === '1') return true;
+  if (flag === '0') return false;
+  if (testnet) return true;
+  try {
+    const cap = typeof globalCapMicro === 'bigint' ? globalCapMicro : BigInt(globalCapMicro);
+    return cap <= 10000000000n;
+  } catch {
+    return true;
+  }
+}
+
 function loadConfig(env = process.env) {
   const root = path.join(__dirname, '..');
   const cfg = {
@@ -58,6 +72,7 @@ function loadConfig(env = process.env) {
       perUserDayCapMicro: int(env, 'DOVI_CAP_PER_USER_DAY_MICRO', 50000000),
       globalCapMicro: int(env, 'DOVI_CAP_GLOBAL_MICRO', 500000000),
       expirySeconds: Number(int(env, 'DOVI_CLAIM_EXPIRY_SECONDS', 604800)),
+      beta: claimsBeta(env, env.DOVI_NETWORK === 'sepolia', int(env, 'DOVI_CAP_GLOBAL_MICRO', 500000000)),
     },
     recovery: { enabled: env.DOVI_RECOVERY === '1', delayMs: Number(env.DOVI_RECOVERY_DELAY_MS || (Math.max(1, Number(env.DOVI_RECOVERY_DELAY_HOURS || 72)) * 3600000)) },
     tokens: extraTokens(env, env.DOVI_NETWORK === 'sepolia'),

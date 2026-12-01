@@ -5,7 +5,17 @@ import { linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from
 
 const NGN = '₦';
 const commas = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-export function ngn(kobo) { const v = BigInt(kobo); const w = v / 100n; const c = v % 100n; return NGN + commas(w) + (c ? '.' + String(c).padStart(2, '0') : ''); }
+export function ngn(kobo) {
+  if (kobo === null || kobo === undefined || kobo === '') return NGN + '0';
+  try {
+    const v = BigInt(kobo);
+    const w = v / 100n;
+    const c = v % 100n;
+    return NGN + commas(w) + (c ? '.' + String(c).padStart(2, '0') : '');
+  } catch {
+    return NGN + '0';
+  }
+}
 const money = (n) => (Math.round(n * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export async function nairaOptions() {

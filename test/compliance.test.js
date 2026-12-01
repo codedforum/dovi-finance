@@ -193,16 +193,18 @@ test('judges page is public, shows live counts and the contract link, and has no
   await close();
 });
 
-test('announcement page is public, names the test network, and makes no mainnet or live-swap claim', async () => {
+test('announcement page is public, names Base mainnet, and keeps honest naira and private-send status', async () => {
   const { call, close } = await boot();
   const r = await call('GET', '/announcement');
   const html = await r.text();
   assert.equal(r.status, 200);
-  assert.match(html, /DOVI is live on the/);
-  assert.match(html, /0x07e5bE5687b739024f28bf8c85faf1d6E14fDbd4/);
-  const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<[^>]+>/g, ' ');
+  assert.match(html, /DOVI is live on/);
+  assert.match(html, /0xaEb374476A6aD16F11d357C79C41Fc8f70788a5D/);
+  assert.doesNotMatch(html, /0x07e5bE5687b739024f28bf8c85faf1d6E14fDbd4/);
+  const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<[^>]+>/g, ' ').replace(/\s+/g, ' ');
   assert.ok(!/[—–·]/.test(text));
-  assert.match(text, /Mainnet\./);
+  assert.match(text, /Real naira\./);
+  assert.match(text, /Private send\. Not open yet\./);
   assert.match(text, /Not live yet/);
   await close();
 });

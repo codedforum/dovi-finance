@@ -6,7 +6,8 @@ import { openSwap, swapOptions } from './swap.js?v=a94284768e';
 import { linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=a94284768e';
 
 let NET = 'Base';
-api('/api/public/cdp-config').then((c) => { NET = c && c.testnet ? 'Base Sepolia' : 'Base'; }).catch(() => {});
+let TESTNET = false;
+const netReady = api('/api/public/cdp-config').then((c) => { TESTNET = !!(c && c.testnet); NET = TESTNET ? 'Base Sepolia' : 'Base'; }).catch(() => {});
 const friendly = (e) => /estimate gas|execution reverted|useroperation reverted/i.test(String(e && e.message)) ? new Error('The network could not prepare this payment. Check that you have enough ' + 'VIBES for the amount, then try again.') : e;
 const STATUS = { funded: 'Waiting', claimed: 'Claimed', returned: 'Returned', expired: 'Expired', pending: 'Pending' };
 
@@ -15,7 +16,7 @@ async function tokenInfo() { try { const o = await api('/api/tokens'); return o 
 /* the home card: balance, send, and open payments in extra tokens */
 /* the token picker on the main Send screen: choosing a test token opens the token send sheet */
 export async function mountSendPicker(root, session) {
-  const info = await tokenInfo(); if (!info || !root.isConnected) return;
+  const [info] = await Promise.all([tokenInfo(), netReady]); if (!info || !root.isConnected) return;
   const form = root.querySelector('#sf'); if (!form) return;
   form.insertAdjacentHTML('afterbegin', tokenSelect(info.tokens, 'USDC', 'tkp'));
   const sel = form.querySelector('#tkp');
@@ -24,7 +25,7 @@ export async function mountSendPicker(root, session) {
 
 export async function mountTokens(root, session) {
   const slot = root.querySelector('#tok'); if (!slot) return;
-  const info = await tokenInfo(); if (!info || !root.isConnected) { slot.innerHTML = ''; return; }
+  const [info] = await Promise.all([tokenInfo(), netReady]); if (!info || !root.isConnected) { slot.innerHTML = ''; return; }
   let mine = { sent: [], incoming: [] };
   try { mine = await api('/api/tokens/mine'); } catch { /* the card still shows the balance */ }
   const t = info.tokens[0];
@@ -50,7 +51,7 @@ export async function mountTokens(root, session) {
 }
 
 export function tokenSelect(list, current, id = 'tks2') {
-  return '<label class="field" for="' + id + '" style="margin-top:0">Token</label><select class="input" id="' + id + '"><option value="USDC"' + (current === 'USDC' ? ' selected' : '') + '>USDC (test dollars)</option>' + list.map((x) => '<option value="' + esc(x.symbol) + '"' + (x.symbol === current ? ' selected' : '') + '>' + esc(x.symbol) + ' (' + esc(x.name) + ', test token)</option>').join('') + '</select>';
+  return '<label class="field" for="' + id + '" style="margin-top:0">Token</label><select class="input" id="' + id + '"><option value="USDC"' + (current === 'USDC' ? ' selected' : '') + '>USDC' + (TESTNET ? ' (test dollars)' : '') + '</option>' + list.map((x) => '<option value="' + esc(x.symbol) + '"' + (x.symbol === current ? ' selected' : '') + '>' + esc(x.symbol) + ' (' + esc(x.name) + ', test token)</option>').join('') + '</select>';
 }
 
 export function openTokenSend(session, tokenList, symbol, onDone) {

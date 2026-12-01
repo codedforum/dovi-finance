@@ -445,9 +445,9 @@ body #cookie-notice{bottom:16px!important;background:var(--ink-2)!important;bord
           </div>
 
           <div class="hero-telemetry" aria-label="Live Base contract metrics">
-            <div class="ht-item"><b id="ht-sent">50</b><span>payments sent</span></div>
-            <div class="ht-item"><b id="ht-vol">$133</b><span>USDC volume</span></div>
-            <div class="ht-item"><b id="ht-blk">#64,054,685</b><span>indexed block</span></div>
+            <div class="ht-item"><b id="ht-sent">0</b><span>payments sent</span></div>
+            <div class="ht-item"><b id="ht-vol">$0</b><span>USDC volume</span></div>
+            <div class="ht-item"><b id="ht-blk">Syncing</b><span>indexed block</span></div>
           </div>
         </div>
       </div>
@@ -670,10 +670,10 @@ body #cookie-notice{bottom:16px!important;background:var(--ink-2)!important;bord
       </figure>
 
       <div class="metrics-strip" id="metrics-strip">
-        <div class="metric"><b id="st-sent">50</b><span>payments indexed on contract</span></div>
-        <div class="metric"><b id="st-handles">5</b><span>unique handles claimed</span></div>
-        <div class="metric"><b id="st-claimed">16</b><span>settled claims executed</span></div>
-        <div class="metric"><b id="st-returned">13</b><span>taken back in full by senders</span></div>
+        <div class="metric"><b id="st-sent">0</b><span>payments indexed on contract</span></div>
+        <div class="metric"><b id="st-handles">0</b><span>unique handles claimed</span></div>
+        <div class="metric"><b id="st-claimed">0</b><span>settled claims executed</span></div>
+        <div class="metric"><b id="st-returned">0</b><span>taken back in full by senders</span></div>
       </div>
 
       <div class="proof-links">
@@ -913,12 +913,15 @@ body #cookie-notice{bottom:16px!important;background:var(--ink-2)!important;bord
   // Hydrate live Base metrics
   fetch('/api/public/stats').then(function(r){return r.ok?r.json():null}).then(function(d){
     if(!d||!d.payments)return;
-    var sent=Number(d.payments.sent||0);
-    var volUsd=Math.round(Number(d.payments.totalMicro||0)/1e6);
-    var claimed=Number(d.payments.claimed||0);
-    var returned=Number(d.payments.returned||0);
-    var handles=Number(d.handlesPaid||0);
-    var blk=d.indexedToBlock?('#'+Number(d.indexedToBlock).toLocaleString('en-US')):'Live';
+    function num(v){if(v==null||v==='')return 0;var n=Number(v);return Number.isFinite(n)?n:0;}
+    var syncing=d.syncing===true;
+    var sent=syncing?0:num(d.payments.sent);
+    var volUsd=syncing?0:Math.round(num(d.payments.totalMicro)/1e6);
+    var claimed=syncing?0:num(d.payments.claimed);
+    var returned=syncing?0:num(d.payments.returned);
+    var handles=syncing?0:num(d.handlesPaid);
+    var blkNum=d.indexedToBlock==null||d.indexedToBlock===''?null:Number(d.indexedToBlock);
+    var blk=syncing?'Syncing':(blkNum!=null&&Number.isFinite(blkNum)&&blkNum?('#'+blkNum.toLocaleString('en-US')):'Live');
     [['ht-sent',sent.toLocaleString('en-US')],['ht-vol','$'+volUsd.toLocaleString('en-US')],['ht-blk',blk],['st-sent',sent.toLocaleString('en-US')],['st-handles',handles.toLocaleString('en-US')],['st-claimed',claimed.toLocaleString('en-US')],['st-returned',returned.toLocaleString('en-US')]].forEach(function(p){
       var el=document.getElementById(p[0]);if(el)el.textContent=p[1];
     });

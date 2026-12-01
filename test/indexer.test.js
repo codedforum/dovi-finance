@@ -16,9 +16,10 @@ test('the indexer shrinks its window to the RPC log range limit and still reache
     },
   };
   const r = await syncEvents(ctx, { startBlock: 0 });
+  const scope = ctx.cfg.base.chainId + ':' + String(ctx.cfg.claim.contract).toLowerCase();
   assert.equal(r.head, 995);
-  assert.equal(ctx.db.prepare("SELECT v FROM kv WHERE k = 'idx:block'").get().v, '995');
-  assert.equal(ctx.db.prepare("SELECT v FROM kv WHERE k = 'idx:step'").get().v, '200');
+  assert.equal(ctx.db.prepare('SELECT v FROM kv WHERE k = ?').get('idx:block:' + scope).v, '995');
+  assert.equal(ctx.db.prepare('SELECT v FROM kv WHERE k = ?').get('idx:step:' + scope).v, '200');
   assert.ok(spans[0] > 200 && spans.slice(1).every((x) => x <= 200));
 });
 

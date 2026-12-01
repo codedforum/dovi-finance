@@ -6,8 +6,8 @@ const GLOBAL_DAY = 2000;
 const MAX_QUEUED = 300;
 const nowMs = (ctx) => (ctx.now ? ctx.now() : Date.now());
 
-function dmText({ amt, from, link, days }) {
-  return [
+function dmText({ amt, from, link, days, testnet = false }) {
+  const lines = [
     '\u{1F4B8} You have ' + amt + ' waiting on DOVI',
     '',
     from + ' sent you ' + amt + ' in USDC.',
@@ -20,8 +20,9 @@ function dmText({ amt, from, link, days }) {
     link,
     '',
     'It is held safely for ' + days + ' days, then it goes back to ' + from + '.',
-    'This is a test payment on Base Sepolia, so no real money yet.',
-  ].join('\n');
+  ];
+  if (testnet === true) lines.push('This is a test payment on Base Sepolia, so no real money yet.');
+  return lines.join('\n');
 }
 
 /* a display name is user typed: letters, digits, spaces, underscore and hyphen only, so it can never carry a link or a tag */
@@ -40,7 +41,8 @@ function queueClaimDm(ctx, row, { from, link, amt }) {
   const queued = ctx.db.prepare("SELECT COUNT(*) AS n FROM x_dms WHERE status = 'queued'").get().n;
   if (day >= GLOBAL_DAY || queued >= MAX_QUEUED) { audit(ctx.db, { actor: 'system', action: 'xdm.capped', subject: row.id, data: { reason: day >= GLOBAL_DAY ? 'global_day' : 'queue_full' } }); return false; }
   const days = Math.max(1, Math.round((Number(row.expiry) - Math.floor(nowMs(ctx) / 1000)) / 86400));
-  const r = ctx.db.prepare('INSERT OR IGNORE INTO x_dms (to_x_id, claim_id, text, status, created_at) VALUES (?, ?, ?, ?, ?)').run(String(row.recipient_provider_id), row.id, dmText({ amt, from, link, days }), 'queued', nowMs(ctx));
+  const testnet = Boolean(ctx && ctx.cfg && ctx.cfg.base && ctx.cfg.base.testnet === true);
+  const r = ctx.db.prepare('INSERT OR IGNORE INTO x_dms (to_x_id, claim_id, text, status, created_at) VALUES (?, ?, ?, ?, ?)').run(String(row.recipient_provider_id), row.id, dmText({ amt, from, link, days, testnet }), 'queued', nowMs(ctx));
   return r.changes > 0;
 }
 

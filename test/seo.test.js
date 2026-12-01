@@ -75,7 +75,7 @@ test('seo: public pages serve unique titles under 60 chars, descriptions under 1
     { path: '/refunds', titleExpected: 'DOVI refund policy' },
     { path: '/cookies', titleExpected: 'DOVI cookie policy' },
     { path: '/data-request', titleExpected: 'Delete or export your data: DOVI' },
-    { path: '/announcement', titleExpected: 'DOVI is live on the Base test network' },
+    { path: '/announcement', titleExpected: 'DOVI is live on Base' },
   ];
 
   const titles = new Set();

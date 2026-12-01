@@ -2,7 +2,7 @@
 
 Send USDC to an X handle or an email. They claim it with one login, no wallet address needed.
 
-Live on Base Sepolia with test USDC: https://dovi.finance. Mainnet is not live yet.
+Live on Base mainnet at https://dovi.finance with USDC. Naira cash out runs in test mode (simulated naira), and confidential/private send is not open yet.
 
 - Demo video (5 minutes): https://dovi.finance/assets/video/dovi-demo.mp4
 - Try it in 60 seconds: https://dovi.finance/judges
@@ -19,9 +19,9 @@ Also in the app: pay many people in one approval, payment links and requests, As
 
 ## On chain
 
-Escrow proxy (UUPS) on Base Sepolia: [0x07e5bE5687b739024f28bf8c85faf1d6E14fDbd4](https://base-sepolia.blockscout.com/address/0x07e5bE5687b739024f28bf8c85faf1d6E14fDbd4)
+Escrow contract on Base mainnet: [0xaEb374476A6aD16F11d357C79C41Fc8f70788a5D](https://basescan.org/address/0xaEb374476A6aD16F11d357C79C41Fc8f70788a5D)
 
-Contracts live in `contracts/src`. `DoviClaimV4.sol` is the current implementation and adds other tokens to the same escrow. `DoviPool.sol` is a small USDC and VIBES test pool.
+Contracts live in `contracts/src`. `DoviClaimV4.sol` is the current implementation and adds other tokens to the same escrow. `DoviPool.sol` is a small USDC and VIBES test pool for the developer test network (`DOVI_NETWORK=sepolia` on Base Sepolia).
 
 ## Stack
 
