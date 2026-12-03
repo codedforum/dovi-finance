@@ -94,6 +94,10 @@ function loadConfig(env = process.env) {
     },
     askDailyFree: Math.max(1, Number(env.DOVI_ASK_DAILY || 100)),
     x: { clientId: env.X_CLIENT_ID || '', clientSecret: env.X_CLIENT_SECRET || '', redirectUri: env.X_REDIRECT_URI || '' },
+    analytics: {
+      posthogKey: String(env.POSTHOG_KEY || '').trim(),
+      posthogHost: String(env.POSTHOG_HOST || 'https://us.i.posthog.com').trim().replace(/\/+$/, ''),
+    },
   };
   if (cfg.claim.feeBps > cfg.claim.maxFeeBps) throw new Error('config_fee_above_max');
   if (cfg.claim.perClaimCapMicro < cfg.claim.minAmountMicro) throw new Error('config_cap_below_min');

@@ -91,6 +91,7 @@ function createApp(ctx) {
       soon: ctx.registry.listChains().filter((x) => x.status === 'soon').map((x) => x.id),
       statusLine: ctx.registry.statusLine(),
       claims: { enabled: !!c.contract && ctx.registry.isLive('base'), feeBps: Number(c.feeBps), feeMinMicro: c.feeMinMicro.toString(), maxFeeBps: Number(c.maxFeeBps), minAmountMicro: c.minAmountMicro.toString(), perClaimCapMicro: c.perClaimCapMicro.toString(), expirySeconds: c.expirySeconds, beta: c.beta === true },
+      analytics: ctx.cfg.analytics && ctx.cfg.analytics.posthogKey ? { posthogKey: ctx.cfg.analytics.posthogKey, posthogHost: ctx.cfg.analytics.posthogHost } : null,
     };
   });
   pub('GET', '/api/public/cdp-config', async () => ({

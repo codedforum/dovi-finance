@@ -208,3 +208,22 @@ test('announcement page is public, names Base mainnet, and keeps honest naira an
   assert.match(text, /Not live yet/);
   await close();
 });
+
+test('analytics config is exposed on /api/status and disclosed in legal pages only when POSTHOG_KEY is set', async () => {
+  const off = await boot();
+  const stOff = await (await off.call('GET', '/api/status')).json();
+  assert.equal(stOff.analytics, null);
+  const privOff = await (await off.call('GET', '/privacy')).text();
+  assert.match(privOff, /no analytics tools/);
+  await off.close();
+
+  const on = await boot({ POSTHOG_KEY: 'phc_test_key_123', POSTHOG_HOST: 'https://us.i.posthog.com/' });
+  const stOn = await (await on.call('GET', '/api/status')).json();
+  assert.deepEqual(stOn.analytics, { posthogKey: 'phc_test_key_123', posthogHost: 'https://us.i.posthog.com' });
+  const privOn = await (await on.call('GET', '/privacy')).text();
+  const cookOn = await (await on.call('GET', '/cookies')).text();
+  assert.match(privOn, /PostHog/);
+  assert.doesNotMatch(privOn, /no analytics tools/);
+  assert.match(cookOn, /PostHog/);
+  await on.close();
+});
