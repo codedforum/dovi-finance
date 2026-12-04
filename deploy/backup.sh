@@ -1,5 +1,5 @@
 #!/bin/bash
-# Nightly SQLite backup with checksum and retention. Offsite copy is a separate, VERIFIED step (see the operations notes).
+# Nightly SQLite backup with checksum and retention. The offsite copy is a separate step you should verify.
 # Run by a wrapper script from cron, never inline. Usage: deploy/backup.sh /srv/dovi /srv/backups/dovi
 set -euo pipefail
 APP="${1:-/srv/dovi}"; DEST="${2:-/srv/backups/dovi}"
