@@ -32,7 +32,7 @@ function fakeRail(over = {}) {
     async disburse() { return { status: 'pending' }; },
     async getPayout() { return { status: 'success' }; },
     async health() { return { ok: true, ms: 12 }; },
-    verifyWebhook(raw, headers, secret) { return makeBankrail({ BANKRAIL_API_KEY: 'test_x' }).verifyWebhook(raw, headers, secret); },
+    verifyWebhook(raw, headers, secret) { return makeBankrail({ BANKRAIL_API_KEY: 'test_x', BANKRAIL_BASE_URL: 'https://sandbox.test' }).verifyWebhook(raw, headers, secret); },
     ...over,
   };
 }

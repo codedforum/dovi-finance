@@ -13,20 +13,20 @@ function reply(status, body, headers = {}) {
   };
 }
 
-test('bankrail: sandbox and production base URLs, and no key means no client', () => {
+test('bankrail: base URL and key are required, and the client follows the environment', () => {
   assert.equal(makeBankrail({}), null);
-  const sandbox = makeBankrail({ BANKRAIL_API_KEY: 'bk_sk_test' });
+  const sandbox = makeBankrail({ BANKRAIL_API_KEY: 'k', BANKRAIL_BASE_URL: 'https://sandbox.test' });
   assert.equal(sandbox.test, true);
-  assert.equal(sandbox.base, 'https://api.bankrail.dev');
-  const live = makeBankrail({ BANKRAIL_API_KEY: 'bk_sk_live', BANKRAIL_MODE: 'live' });
+  assert.equal(sandbox.base, 'https://sandbox.test');
+  const live = makeBankrail({ BANKRAIL_API_KEY: 'k', BANKRAIL_MODE: 'live', BANKRAIL_BASE_URL: 'https://live.test/' });
   assert.equal(live.test, false);
-  assert.equal(live.base, 'https://api.bankrail.co');
-  assert.equal(makeBankrail({ BANKRAIL_API_KEY: 'k', BANKRAIL_BASE_URL: 'https://example.test/' }).base, 'https://example.test');
+  assert.equal(live.base, 'https://live.test');
+  assert.throws(() => makeBankrail({ BANKRAIL_API_KEY: 'k' }), /BANKRAIL_BASE_URL/);
 });
 
 test('bankrail: error types become stable codes, and validation details survive', async () => {
   const f = async () => reply(422, { status: 'error', type: 'error_validation_error', message: 'Bank code is invalid', validations: [{ field: 'bank_code', type: 'error_validation_value_not_supported' }] });
-  const client = makeBankrail({ BANKRAIL_API_KEY: 'k' }, f);
+  const client = makeBankrail({ BANKRAIL_BASE_URL: 'https://sandbox.test', BANKRAIL_API_KEY: 'k' }, f);
   await assert.rejects(client.banks('NG'), (e) => {
     assert.ok(e instanceof BankrailError);
     assert.equal(e.code, 'validation');
@@ -58,7 +58,7 @@ test('bankrail: the bank directory maps to code and name, and is cached', async 
     assert.match(url, /\/bank-codes\/NG$/);
     return reply(200, { status: 'success', data: [{ bank_code: '058', bank_name: 'GTBank', swift_bic: null }, { bank_code: '090267', bank_name: 'Kuda MFB', swift_bic: 'KUDAING' }] });
   };
-  const client = makeBankrail({ BANKRAIL_API_KEY: 'k' }, f);
+  const client = makeBankrail({ BANKRAIL_BASE_URL: 'https://sandbox.test', BANKRAIL_API_KEY: 'k' }, f);
   const first = await client.banks('ng');
   assert.deepEqual(first, [{ code: '058', name: 'GTBank', swift: null }, { code: '090267', name: 'Kuda MFB', swift: 'KUDAING' }]);
   await client.banks();
@@ -76,7 +76,7 @@ test('bankrail: a payout registers the counterparty and payment detail, then sen
     if (url.includes('/transfers?unique_reference=')) return reply(200, { status: 'success', data: [{ id: 'tr_1', status: 'successful', unique_reference: 'n_1' }] });
     return reply(404, { status: 'error', type: 'error_resource_not_found', message: 'nope' });
   };
-  const client = makeBankrail({ BANKRAIL_API_KEY: 'k', BANKRAIL_ACCOUNT_ID: 'acc_ngn' }, f);
+  const client = makeBankrail({ BANKRAIL_BASE_URL: 'https://sandbox.test', BANKRAIL_API_KEY: 'k', BANKRAIL_ACCOUNT_ID: 'acc_ngn' }, f);
   const cp = await client.createCounterparty({ nickname: 'Ada Obi', profile: { first_name: 'Ada', last_name: 'Obi', relationship: 'vendor', email: 'a@b.co', address: { line1: 'x', city: 'Lagos', country: 'NG' } } });
   assert.equal(cp.id, 'cp_1');
   const pd = await client.createPaymentDetail({ counterpartyId: cp.id, bankCode: '058', accountNumber: '0123456789', accountHolderName: 'Ada Obi', bankName: 'GTBank' });
@@ -99,7 +99,7 @@ test('bankrail: a payout registers the counterparty and payment detail, then sen
 });
 
 test('bankrail: a source account is required before paying', async () => {
-  const client = makeBankrail({ BANKRAIL_API_KEY: 'k' }, async () => reply(200, { data: {} }));
+  const client = makeBankrail({ BANKRAIL_BASE_URL: 'https://sandbox.test', BANKRAIL_API_KEY: 'k' }, async () => reply(200, { data: {} }));
   await assert.rejects(client.payBank({ reference: 'x', amountKobo: 1n, paymentDetailId: 'p', counterpartyId: 'c' }), { code: 'no_account' });
 });
 
@@ -110,7 +110,7 @@ test('bankrail: fx quotes and funding sessions use the documented fields', async
     if (url.endsWith('/fx-quotes')) return reply(201, { data: { id: 'fx_1', from: 'USC', to: 'NGN', amount_from: 1000000, amount_to: 1367643, rate: 1367.643, quote: { status: 'active', expires_at: 123, valid_for: 600 } } });
     return reply(201, { data: { id: 'fs_1', status: 'pending', checkout_url: 'https://checkout.bankrail.test/1', unique_reference: 'n_2' } });
   };
-  const client = makeBankrail({ BANKRAIL_API_KEY: 'k', BANKRAIL_ACCOUNT_ID: 'acc' }, f);
+  const client = makeBankrail({ BANKRAIL_BASE_URL: 'https://sandbox.test', BANKRAIL_API_KEY: 'k', BANKRAIL_ACCOUNT_ID: 'acc' }, f);
   const q = await client.fxQuote({ from: 'USC', to: 'NGN', amountFrom: 1000000 });
   assert.equal(q.rate, 1367.643);
   assert.equal(q.status, 'active');
@@ -122,7 +122,7 @@ test('bankrail: fx quotes and funding sessions use the documented fields', async
 
 test('bankrail: the webhook signature is over timestamp dot body, with the full secret', () => {
   const secret = 'whsec_test_abc123';
-  const client = makeBankrail({ BANKRAIL_API_KEY: 'k', BANKRAIL_WEBHOOK_SECRET: secret });
+  const client = makeBankrail({ BANKRAIL_BASE_URL: 'https://sandbox.test', BANKRAIL_API_KEY: 'k', BANKRAIL_WEBHOOK_SECRET: secret });
   const raw = JSON.stringify({ type: 'outflows.completed', data: { id: 'tr_1' } });
   const ts = '2026-11-23T13:00:00.000Z';
   const good = crypto.createHmac('sha256', secret).update(ts + '.' + raw).digest('hex');

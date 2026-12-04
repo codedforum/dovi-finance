@@ -33,7 +33,7 @@ Node.js and SQLite server, viem, Coinbase CDP SDK wallets, Solidity contracts te
 
 ```sh
 npm ci
-npm test                                  # 421 node tests
+npm test                                  # 422 node tests
 BASE_RPC_URL=https://mainnet.base.org npm run forge   # 113 Foundry contract tests, including a mainnet fork attack test
 node tools/check.mjs                      # parse, punctuation, secrets, contract comments
 DOVI_ENV=dev node tools/dev-server.js     # local app with a fake chain and a mock wallet on :3399
