@@ -1,5 +1,7 @@
 # DOVI
 
+[![tests](https://github.com/codedforum/dovi-finance/actions/workflows/test.yml/badge.svg)](https://github.com/codedforum/dovi-finance/actions/workflows/test.yml)
+
 Send USDC to an X handle or an email. They claim it with one login, no wallet address needed.
 
 Live on Base mainnet at https://dovi.finance with USDC. Naira cash out runs in test mode (simulated naira), and confidential/private send is not open yet.
