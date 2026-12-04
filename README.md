@@ -46,7 +46,7 @@ node tools/e2e.cjs                        # browser walkthrough against the dev 
 - `public/` web app
 - `contracts/` Solidity sources and Foundry tests
 - `test/` node tests
-- `docs/` handoff, runbook and the security audit from 2026-11-08 (`the security notes`)
+- `docs/` the whitepaper
 
 ## License
 
