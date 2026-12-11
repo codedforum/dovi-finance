@@ -15,7 +15,7 @@ function world() {
   ctx.lookupDelayMs = 0;
   ctx.chain.onchainSetAutoPay(ADDR.alice, 5000000n, 10000000n);
   ctx.chain.onchainApprove(ADDR.alice, 100000000n);
-  ctx.executor = { calls: [], async createClaimFor(a) { this.calls.push(a); ctx.chain.onchainCreate(a.id, { sender: a.payer, amount: a.amountMicro, fee: 100000n, expiry: a.expiry, recipientHash: a.recipientHash }); return { txHash: '0x' + 'ab'.repeat(32) }; } };
+  ctx.executor = { calls: [], async createClaimFor(a) { this.calls.push(a); ctx.chain.onchainCreate(a.id, { sender: a.payer, amount: a.amountMicro, fee: BigInt(ctx.db.prepare('SELECT fee_micro FROM claims WHERE id = ?').get(a.id).fee_micro), expiry: a.expiry, recipientHash: a.recipientHash }); return { txHash: '0x' + 'ab'.repeat(32) }; } };
   ctx.db.prepare('INSERT INTO autopay (user_id, per_payment_micro, per_day_micro, enabled, created_at, updated_at) VALUES (?, ?, ?, 1, 1, 1)').run(alice.id, '5000000', '10000000');
   return { ctx, alice };
 }

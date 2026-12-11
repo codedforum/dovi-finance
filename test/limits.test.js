@@ -19,7 +19,7 @@ test('rejects zero, bad, below minimum and above the per claim cap with specific
   assert.equal(r(0n).reason, 'bad_amount');
   assert.equal(r('abc').reason, 'bad_amount');
   assert.equal(r(-5n).reason, 'bad_amount');
-  assert.equal(r(999999n).reason, 'below_minimum');
+  assert.equal(r(199999n).reason, 'below_minimum');
   assert.equal(r(10000001n).reason, 'above_cap');
   assert.equal(r(10000000n).ok, true);
   assert.equal(r(1000000n).ok, true);

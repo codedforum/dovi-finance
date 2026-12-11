@@ -334,3 +334,71 @@ test('if the refund itself cannot be sent the order is flagged, and a flagged fa
   assert.equal(done.status, 'refunded'); assert.equal(ctx.sent.length, 1);
   await assert.rejects(naira.refundFailedPayout(ctx, { id: r.orderId }), { code: 'not_refundable' });
 });
+
+test('a sandbox key never runs on mainnet, and a test payment is never credited with mainnet USDC', async () => {
+  const kora = { test: true, initCharge: async () => ({ account: { bankName: 'Test Bank', accountNumber: '0000000000', accountName: 'T' }, amountExpectedKobo: '500000' }), getCharge: async () => ({ status: 'success', amountPaidKobo: '500000' }) };
+  const { ctx, u } = world({ kora });
+  assert.equal(naira.rail(ctx).simulated, true, 'on the test network a sandbox key is fine');
+  const o = await naira.buyStart(ctx, { userId: u.id, amountNgn: '5000' });
+  ctx.cfg.base.testnet = false;
+  assert.equal(naira.rail(ctx), null, 'the same sandbox key is switched off on mainnet');
+  assert.equal((await naira.options(ctx)).available, false);
+  await assert.rejects(naira.buyStart(ctx, { userId: u.id, amountNgn: '5000' }), { code: 'unavailable' });
+  await assert.rejects(naira.sellPrepare(ctx, { userId: u.id, amountMicro: '5000000', bank: BANK }), { code: 'unavailable' });
+  const r = row(ctx, o.id);
+  assert.equal(naira.testPaymentOnMainnet(ctx, r), true);
+  const fresh = await naira.get(ctx, { userId: u.id, id: o.id });
+  assert.equal(fresh.status, 'failed');
+  assert.equal(row(ctx, o.id).detail, 'test_payment_not_credited');
+  assert.equal(ctx.sent.length, 0, 'no USDC left the treasury');
+  assert.ok(ctx.db.prepare("SELECT COUNT(*) n FROM audit WHERE action = 'naira.test_payment_refused' AND subject = ?").get(o.id).n === 1);
+});
+
+// --- the rail that settles the money prices it -------------------------------------------------
+
+function railed({ quote, resolve: res } = {}) {
+  const w = world();
+  w.ctx.env.DOVI_PAYOUT_PROVIDER = 'brails';
+  w.ctx.env.DOVI_COLLECT_PROVIDER = 'brails';
+  w.ctx.brails = { id: 'brails', simulated: true, rate: async () => ({ rate: quote }), resolve: res };
+  return w;
+}
+
+test('the rail quote prices the order on both sides, in the right direction', async () => {
+  // The market stub answers 1500. A rail at 1470 is worse at paying out, better at collecting.
+  const w = railed({ quote: 1470 });
+  const sell = await naira.quoteFor(w.ctx, 'sell', 1000000n);
+  assert.equal(sell.rateMilli, 1470000n);
+  assert.equal(sell.basis, 'rail', 'a payout is priced at what the rail will pay, not at market');
+  // 1 USDC at 1470 less the one percent fee.
+  assert.equal(sell.ngnKobo, 145530n, '1470 naira against the rail, less the one percent fee');
+});
+
+test('a rail quoting far off market is refused rather than filled', async () => {
+  // 1470 against 1500 is fine; 1200 against 1500 is a fifth away and would lose money silently.
+  const wild = railed({ quote: 1200 });
+  await assert.rejects(naira.quoteFor(wild.ctx, 'sell', 1000000n), (e) => e.code === 'rate_off_market');
+  // The bound is configurable, and then it goes through.
+  wild.ctx.env.DOVI_FX_MAX_DRIFT_BPS = '3000';
+  assert.equal((await naira.quoteFor(wild.ctx, 'sell', 1000000n)).rateMilli, 1200000n);
+});
+
+test('a rail that cannot quote falls back to the market, and a broken one does too', async () => {
+  const w = world();
+  w.ctx.env.DOVI_PAYOUT_PROVIDER = 'brails';
+  w.ctx.brails = { id: 'brails', simulated: true };
+  const q = await naira.quoteFor(w.ctx, 'sell', 1000000n);
+  assert.equal(q.basis, 'market');
+  assert.equal(q.basis, 'market');
+  const broken = world();
+  broken.ctx.env.DOVI_PAYOUT_PROVIDER = 'brails';
+  broken.ctx.brails = { id: 'brails', simulated: true, rate: async () => { throw new Error('down'); } };
+  assert.equal((await naira.quoteFor(broken.ctx, 'sell', 1000000n)).basis, 'market');
+});
+
+test('a locked quote is still king over any rail', async () => {
+  const w = railed({ quote: 1470 });
+  const q = await naira.quoteFor(w.ctx, 'sell', 1000000n, 1600000n);
+  assert.equal(q.rateMilli, 1600000n);
+  assert.equal(q.basis, 'lock');
+});

@@ -104,6 +104,8 @@ async function syncEvents(ctx, { startBlock = 0 } = {}) {
       const m = /limited to a (\d+) range|range (?:is )?(?:too large|limited)[^0-9]*(\d+)/i.exec(String(err && (err.details || err.message) || ''));
       const lim = m ? Number(m[1] || m[2]) : 0;
       if (lim >= 10 && lim < step) { step = lim; set(stepKey, step); continue; }
+      /* a lagging RPC node answers head from one backend and logs from another; wait for the next tick */
+      if (/beyond current head|after (?:the )?(?:latest|current) block|block range.*head/i.test(String(err && (err.details || err.message) || ''))) break;
       throw err;
     }
     if (!Array.isArray(events)) break;
@@ -143,6 +145,17 @@ async function reconcile(ctx, list) {
   }
 }
 
+/* Rows written before the scope column existed carry no scope, so a scoped count skips every one of
+   them and the homepage reads zero on a database with real history. This stamps them with the
+   contract they belong to, once at boot, and is a no-op afterwards. Scoped readers need no fallback
+   clause after that: every row either has a scope or never will. */
+function backfillScope(ctx) {
+  const scope = chainScope(ctx);
+  if (!scope) return 0;
+  const r = ctx.db.prepare('UPDATE chain_events SET scope = ? WHERE scope IS NULL').run(scope);
+  return Number(r.changes || 0);
+}
+
 function earnings(ctx) {
   const scope = chainScope(ctx);
   const none = 'on-chain events from the DoviClaim contract, indexed to block none';
@@ -163,4 +176,4 @@ function earnings(ctx) {
   };
 }
 
-module.exports = { syncEvents, earnings, chainScope };
+module.exports = { syncEvents, earnings, chainScope, backfillScope };

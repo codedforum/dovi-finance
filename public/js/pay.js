@@ -1,7 +1,7 @@
-import { api } from './api.js?v=a94284768e';
-import { esc, usd, validAmount } from './format.js?v=a94284768e';
-import { $, errorText, toast, copy } from './ui.js?v=a94284768e';
-import { avatarHtml, wireAvatars, fmtCount } from './people.js?v=a94284768e';
+import { api } from './api.js?v=22c82d45fc';
+import { esc, usd, validAmount } from './format.js?v=22c82d45fc';
+import { $, errorText, toast, copy } from './ui.js?v=22c82d45fc';
+import { avatarHtml, wireAvatars, fmtCount } from './people.js?v=22c82d45fc';
 
 const view = $('#view');
 api('/api/public/cdp-config').then((c) => { const n = document.getElementById('net'); if (n && c) { n.lastChild.textContent = c.testnet ? 'Test network' : 'Base'; n.classList.toggle('test', !!c.testnet); } }).catch(() => {});
@@ -64,7 +64,7 @@ async function main() {
     const payload = JSON.stringify({ to: handle, amount, note, paylink: byCode ? byCode[1] : null });
     const app = ((document.querySelector('meta[name="dovi-app"]') || {}).content || '').replace(/\/+$/, '');
     const b64 = btoa(unescape(encodeURIComponent(payload))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    location.href = (app || '') + '/app?pay=' + b64 + '#send';
+    location.href = (app || '') + '/app?pay=' + b64 + '&autosignin=1#send';
   });
 }
 

@@ -51,9 +51,17 @@ function safeAvatar(url) {
   return /^https:\/\/pbs\.twimg\.com\/[A-Za-z0-9_\/.\-]+$/.test(u) ? u.replace('_normal.', '_400x400.') : null;
 }
 
+function cleanHandle(v) {
+  const s = v ? String(v).trim() : '';
+  if (!s || s === 'your account') return null;
+  if (/^@[^@\s]+@[^@\s]+$/.test(s)) return s.slice(1);
+  if (s.includes('@') && !s.startsWith('@')) return s;
+  return '@' + s.replace(/^@/, '');
+}
+
 function join(ctx, x, refCode, source = 'waitlist') {
   const db = ctx.db; const t = now(ctx);
-  const handle = x.handle ? '@' + String(x.handle).replace(/^@/, '') : null;
+  const handle = cleanHandle(x.handle);
   const name = x.name ? String(x.name).slice(0, 60) : null;
   const avatar = safeAvatar(x.avatar);
   const have = db.prepare('SELECT * FROM waitlist WHERE x_id = ?').get(x.xId);
@@ -74,7 +82,7 @@ function profile(ctx, row) {
   const position = Number(db.prepare('SELECT COUNT(*) AS n FROM waitlist WHERE id <= ?').get(row.id).n);
   const referrals = Number(db.prepare('SELECT COUNT(*) AS n FROM waitlist WHERE referred_by = ?').get(row.id).n);
   const site = (ctx.env && ctx.env.WAITLIST_SITE_URL) || 'https://dovi.finance';
-  return { name: row.name, handle: row.x_handle, avatarUrl: row.avatar_url, email: row.email, refCode: row.ref_code, refLink: site.replace(/\/+$/, '') + '/?ref=' + row.ref_code, referrals, position, joinedAt: row.created_at };
+  return { name: row.name, handle: cleanHandle(row.x_handle), avatarUrl: row.avatar_url, email: row.email, refCode: row.ref_code, refLink: site.replace(/\/+$/, '') + '/?ref=' + row.ref_code, referrals, position, joinedAt: row.created_at };
 }
 
 function setEmail(ctx, row, email) {
@@ -98,12 +106,21 @@ function byCode(ctx, code) {
 
 function forAppUser(ctx, userId) {
   const { userIdentities } = require('./identity');
-  const x = userIdentities(ctx.db, userId).find((i) => i.kind === 'x');
-  if (!x) return null;
-  const have = ctx.db.prepare('SELECT * FROM waitlist WHERE x_id = ?').get(String(x.provider_id));
+  const ids = userIdentities(ctx.db, userId);
+  const x = ids.find((i) => i.kind === 'x');
+  if (x) {
+    const have = ctx.db.prepare('SELECT * FROM waitlist WHERE x_id = ?').get(String(x.provider_id));
+    if (have) return have;
+    const u = ctx.db.prepare('SELECT display_name FROM users WHERE id = ?').get(userId);
+    return join(ctx, { xId: String(x.provider_id), handle: x.label ? String(x.label).replace(/^@/, '') : null, name: u && u.display_name && !String(u.display_name).startsWith('@') ? u.display_name : null, avatar: null }, null, 'app').row;
+  }
+  const key = 'u:' + String(userId);
+  const have = ctx.db.prepare('SELECT * FROM waitlist WHERE x_id = ?').get(key);
   if (have) return have;
   const u = ctx.db.prepare('SELECT display_name FROM users WHERE id = ?').get(userId);
-  return join(ctx, { xId: String(x.provider_id), handle: x.label ? String(x.label).replace(/^@/, '') : null, name: u && u.display_name && !String(u.display_name).startsWith('@') ? u.display_name : null, avatar: null }, null, 'app').row;
+  const email = ids.find((i) => i.kind === 'email' || i.kind === 'google');
+  const label = email ? email.label : (u && u.display_name) || 'your account';
+  return join(ctx, { xId: key, handle: label, name: u && u.display_name ? u.display_name : null, avatar: null }, null, 'app').row;
 }
 
 function announceRecipients(ctx, campaign) {

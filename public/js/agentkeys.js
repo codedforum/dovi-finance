@@ -1,7 +1,7 @@
-import { api } from './api.js?v=a94284768e';
-import { esc, usd, validAmount, fmtDateTime } from './format.js?v=a94284768e';
-import { busy, copy, errorText, toast, sheet } from './ui.js?v=a94284768e';
-import { backBar } from './flow.js?v=a94284768e';
+import { api } from './api.js?v=22c82d45fc';
+import { esc, usd, validAmount, fmtDateTime } from './format.js?v=22c82d45fc';
+import { busy, copy, errorText, toast, sheet } from './ui.js?v=22c82d45fc';
+import { backBar } from './flow.js?v=22c82d45fc';
 
 const rowHtml = (k) => '<div class="item"><div class="mid"><div class="t">' + esc(k.name) + ' <span class="status ' + (k.status === 'active' ? 'done' : 'draft') + '">' + esc(k.status) + '</span></div>' +
   '<div class="d">' + esc(usd(k.perPaymentMicro)) + ' per payment, ' + esc(usd(k.perDayMicro)) + ' per day</div>' +
@@ -12,9 +12,10 @@ const rowHtml = (k) => '<div class="item"><div class="mid"><div class="t">' + es
 const configFor = (url, key) => JSON.stringify({ mcpServers: { dovi: { type: 'http', url, headers: { Authorization: 'Bearer ' + key } } } }, null, 2);
 
 export async function renderAgentKeys(root, session, { go }) {
-  root.innerHTML = backBar('Agent keys', 'Let an AI agent pay for you, inside limits it cannot raise.') + '<div class="skeleton" style="height:200px"></div>';
+  const nav = { back: 'business', backLabel: 'Business' };
+  root.innerHTML = backBar('Agent keys', 'Let an AI agent pay for you, inside limits it cannot raise.', '', nav) + '<div class="skeleton" style="height:200px"></div>';
   let st; let ap;
-  try { [st, ap] = await Promise.all([api('/api/agent-keys'), api('/api/autopay')]); } catch (e) { root.innerHTML = backBar('Agent keys') + '<p class="err">' + esc(errorText(e)) + '</p>'; return; }
+  try { [st, ap] = await Promise.all([api('/api/agent-keys'), api('/api/autopay')]); } catch (e) { root.innerHTML = backBar('Agent keys', '', '', nav) + '<p class="err">' + esc(errorText(e)) + '</p>'; return; }
   const form = ap.enabled
     ? '<form class="card" id="kf" novalidate><label class="field" for="kn" style="margin-top:0">Name</label><input class="input" id="kn" maxlength="40" placeholder="For example, my research agent" autocomplete="off">' +
       '<label class="field" for="kp">Most per payment</label><div class="amount-wrap"><span class="cur" aria-hidden="true">$</span><input class="input" id="kp" inputmode="decimal" value="' + esc(String(Math.min(Number(ap.perPaymentMicro) / 1e6, 5))) + '"></div>' +
@@ -22,7 +23,7 @@ export async function renderAgentKeys(root, session, { go }) {
       '<label class="field" for="kl">The key works for</label><select class="input" id="kl"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option><option value="never">Never expires</option></select>' +
       '<p class="hint">Never more than your Pay from X limits: ' + esc(usd(ap.perPaymentMicro)) + ' per payment, ' + esc(usd(ap.perDayMicro)) + ' per day.</p><p class="err" id="km" role="alert" hidden></p><button class="btn block mint lg" id="kgo" type="submit">Create key</button></form>'
     : '<div class="card"><p><b>Turn on Pay from X first.</b> Its limits are the ceiling for every agent key.</p><a class="btn mint" href="#autopay">Set limits</a></div>';
-  root.innerHTML = backBar('Agent keys', 'Let an AI agent pay for you, inside limits it cannot raise.') +
+  root.innerHTML = backBar('Agent keys', 'Let an AI agent pay for you, inside limits it cannot raise.', '', nav) +
     '<div class="card"><p>Connect Claude, Cursor or any MCP agent. It can check limits, quote and send a payment to an X handle or an email. It cannot change limits, withdraw or read your history.</p><div class="lrow"><div class="lb"><b class="mono">' + esc(st.mcpUrl) + '</b></div><button class="btn sm ghost" id="cu" type="button">Copy</button></div></div>' +
     form + '<h2 class="sec">Your keys</h2>' + (st.keys.length ? '<div class="list">' + st.keys.map(rowHtml).join('') + '</div>' : '<div class="empty"><p>No keys yet.</p></div>') +
     '<p class="hint" style="margin-top:12px">Only give the agent a recipient and an amount yourself. A key that never expires works until you revoke it, so revoke it when the agent is done. Revoke any key at any time and it stops at once.' + (st.available ? '' : ' Sending is not switched on yet, so a key can quote but not send.') + '</p>';

@@ -11,7 +11,9 @@ const { show } = require('./tokens');
 class SwapError extends Error { constructor(code, message, status = 400) { super(message || code); this.name = 'SwapError'; this.code = code; this.status = status; } }
 
 function legs(ctx) {
-  const t = (ctx.cfg.tokens || [])[0];
+  // The pool holds ONE token. Picking list position meant a stock added ahead of VIBES silently
+  // repointed the swap card, its reserves and its price at the wrong contract (BadToken).
+  const t = (ctx.cfg.tokens || []).find((x) => x.swap !== false);
   if (!ctx.cfg.pool || !t) return null;
   return { pool: ctx.cfg.pool.address, usdc: { symbol: 'USDC', address: ctx.cfg.base.usdc, decimals: 6 }, token: { symbol: t.symbol, address: t.address, decimals: t.decimals } };
 }

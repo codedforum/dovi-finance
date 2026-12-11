@@ -17,7 +17,7 @@ function world() {
   ctx.lookupDelayMs = 0;
   ctx.chain.onchainSetAutoPay(ADDR.alice, 5000000n, 10000000n);
   ctx.chain.onchainApprove(ADDR.alice, 100000000n);
-  ctx.executor = { calls: [], claimed: [], async claimFor(a) { this.claimed.push(a); ctx.chain.onchainClaim(a.id); return { txHash: '0x' + 'ef'.repeat(32) }; }, async createClaimFor(a) { this.calls.push(a); ctx.chain.onchainCreate(a.id, { sender: a.payer, amount: a.amountMicro, fee: 100000n, expiry: a.expiry, recipientHash: a.recipientHash }); return { txHash: '0x' + 'cd'.repeat(32) }; } };
+  ctx.executor = { calls: [], claimed: [], async claimFor(a) { this.claimed.push(a); ctx.chain.onchainClaim(a.id); return { txHash: '0x' + 'ef'.repeat(32) }; }, async createClaimFor(a) { this.calls.push(a); ctx.chain.onchainCreate(a.id, { sender: a.payer, amount: a.amountMicro, fee: BigInt(ctx.db.prepare('SELECT fee_micro FROM claims WHERE id = ?').get(a.id).fee_micro), expiry: a.expiry, recipientHash: a.recipientHash }); return { txHash: '0x' + 'cd'.repeat(32) }; } };
   ctx.db.prepare('INSERT INTO autopay (user_id, per_payment_micro, per_day_micro, enabled, created_at, updated_at) VALUES (?, ?, ?, 1, 1, 1)').run(alice.id, '5000000', '10000000');
   return { ctx, alice };
 }
@@ -111,7 +111,7 @@ test('limits: per payment, per day, allowance, balance, self and unknown handle 
   const run = (t) => xpay.processMention(w.ctx, mention(t));
   assert.equal((await run('@DoviFinance send @bob 6 usdc')).detail, 'above_autopay');
   assert.equal((await run('@DoviFinance send @nobodyhere 2 usdc')).detail, 'recipient');
-  assert.equal((await run('@DoviFinance send @alice 2 usdc')).detail, 'recipient');
+  assert.equal((await run('@DoviFinance send @alice 2 usdc')).detail, 'self_send');
   w.ctx.chain.onchainApprove(ADDR.alice, 1000000n);
   assert.equal((await run('@DoviFinance send @bob 2 usdc')).detail, 'allowance');
   w.ctx.chain.onchainApprove(ADDR.alice, 100000000n);
@@ -138,7 +138,7 @@ test('settings: enable needs X linked, validates limits, builds approve then set
   const e = user(w.ctx, 'email:e@mail.com', [['email', 'e@mail.com', 'e@mail.com']]);
   setAddress(w.ctx.db, e.id, 'base', ADDR.bob, w.ctx.now());
   assert.throws(() => xpay.prepareEnable(w.ctx, { userId: e.id, perPaymentMicro: 2000000n, perDayMicro: 4000000n }), { code: 'x_required' });
-  assert.throws(() => xpay.prepareEnable(w.ctx, { userId: w.alice.id, perPaymentMicro: 500000n, perDayMicro: 4000000n }), { code: 'below_minimum' });
+  assert.throws(() => xpay.prepareEnable(w.ctx, { userId: w.alice.id, perPaymentMicro: 100000n, perDayMicro: 4000000n }), { code: 'below_minimum' });
   assert.throws(() => xpay.prepareEnable(w.ctx, { userId: w.alice.id, perPaymentMicro: 30000000n, perDayMicro: 40000000n }), { code: 'above_cap' });
   assert.throws(() => xpay.prepareEnable(w.ctx, { userId: w.alice.id, perPaymentMicro: 4000000n, perDayMicro: 2000000n }), { code: 'bad_limits' });
   const p = xpay.prepareEnable(w.ctx, { userId: w.alice.id, perPaymentMicro: 3000000n, perDayMicro: 6000000n });

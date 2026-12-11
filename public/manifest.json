@@ -1,17 +1,33 @@
 {
-  "name": "DOVI",
+  "id": "/app",
+  "name": "DOVI Finance",
   "short_name": "DOVI",
-  "description": "Send dollars to anyone by handle. They claim with one login. Live on Base.",
-  "start_url": "/app",
+  "description": "Send dollars to anyone by X handle or email. They claim with one login. Live on Base.",
+  "start_url": "/app?source=pwa",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#f3f1e9",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "background_color": "#07130f",
   "theme_color": "#07130f",
+  "lang": "en",
+  "dir": "ltr",
+  "categories": ["finance", "productivity"],
+  "prefer_related_applications": false,
   "icons": [
-    {
-      "src": "/mark.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
-    }
+    { "src": "/brand/pwa/icon-any-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/brand/pwa/icon-any-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/brand/pwa/icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/brand/pwa/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/mark.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "Send dollars", "short_name": "Send", "url": "/app?source=shortcut#send", "icons": [{ "src": "/brand/pwa/icon-any-192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Activity", "short_name": "Activity", "url": "/app?source=shortcut#activity", "icons": [{ "src": "/brand/pwa/icon-any-192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Withdraw", "short_name": "Withdraw", "url": "/app?source=shortcut#withdraw", "icons": [{ "src": "/brand/pwa/icon-any-192.png", "sizes": "192x192", "type": "image/png" }] }
+  ],
+  "screenshots": [
+    { "src": "/brand/pwa/shot-home-390.webp", "sizes": "780x1688", "type": "image/webp", "form_factor": "narrow", "label": "Your handle is your payment address" },
+    { "src": "/brand/pwa/shot-app-390.webp", "sizes": "780x1688", "type": "image/webp", "form_factor": "narrow", "label": "Send, claim and track dollars on Base" },
+    { "src": "/brand/pwa/shot-wide-1280.webp", "sizes": "1280x800", "type": "image/webp", "form_factor": "wide", "label": "DOVI on desktop" }
   ]
 }

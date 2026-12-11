@@ -20,6 +20,13 @@ function setHold(ctx, { userId, on, reason = null, actor }) {
   if (on) ctx.db.prepare('UPDATE users SET admin_frozen_at = ?, admin_frozen_reason = ? WHERE id = ?').run(now, reason ? String(reason).slice(0, 200) : null, u.id);
   else ctx.db.prepare('UPDATE users SET admin_frozen_at = NULL, admin_frozen_reason = NULL WHERE id = ?').run(u.id);
   audit(ctx.db, { actor, action: on ? 'admin.hold' : 'admin.release', subject: u.id, data: { reason: reason ? String(reason).slice(0, 200) : null } });
+  if (ctx.notify) {
+    try {
+      ctx.notify(u.id, on
+        ? { type: 'system', title: 'Your account is on hold', privateTitle: 'Your account is on hold', body: 'Sending is paused. Contact support from the Help page.', action: { label: 'Open', href: '/app#account' } }
+        : { type: 'system', title: 'Your account is no longer on hold', privateTitle: 'Your account is active again', body: 'Sending works again.', action: { label: 'Open', href: '/app#account' } });
+    } catch { /* the hold still stands */ }
+  }
   return { userId: u.id, held: !!on };
 }
 
@@ -48,12 +55,32 @@ function limitsFor(db, userId) {
 
 function cleanText(s, n) { return String(s == null ? '' : s).replace(/[\u2014\u2013\u00b7]/g, ',').replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n); }
 
-function setBanner(ctx, { text, tone = 'info', hours = null, actor }) {
+function cleanLinkUrl(v) {
+  if (v == null || String(v).trim() === '') return null;
+  let u = String(v).trim();
+  if (u.startsWith('#')) u = '/app' + u;
+  if (u.length > 240 || /[\s<>'"\\]/.test(u)) throw new ControlError('bad_link', 'Link must be a valid https:// URL or /app path.');
+  if (u.startsWith('/')) {
+    if (u.startsWith('//')) throw new ControlError('bad_link', 'Link must be a valid https:// URL or /app path.');
+    return u;
+  }
+  try {
+    const parsed = new URL(u);
+    if (parsed.protocol !== 'https:') throw new Error('scheme');
+    return parsed.href.slice(0, 240);
+  } catch {
+    throw new ControlError('bad_link', 'Link must start with https:// or /app.');
+  }
+}
+
+function setBanner(ctx, { text, tone = 'info', hours = null, linkUrl = null, linkLabel = null, actor }) {
   const now = ctx.now ? ctx.now() : Date.now();
   const t = cleanText(text, 200);
   if (!t) { ctx.db.prepare('DELETE FROM kv WHERE k = ?').run(BANNER_KEY); audit(ctx.db, { actor, action: 'admin.banner.clear' }); return { banner: null }; }
   const until = hours ? now + Math.min(Number(hours), 24 * 14) * 3600000 : null;
-  const b = { text: t, tone: TONES.has(tone) ? tone : 'info', until };
+  const cleanUrl = cleanLinkUrl(linkUrl);
+  const cleanLabel = cleanUrl ? (cleanText(linkLabel, 32) || 'Open') : null;
+  const b = { text: t, tone: TONES.has(tone) ? tone : 'info', until, ...(cleanUrl ? { linkUrl: cleanUrl, linkLabel: cleanLabel } : {}) };
   ctx.db.prepare('INSERT INTO kv (k, v, updated_at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at').run(BANNER_KEY, JSON.stringify(b), now);
   audit(ctx.db, { actor, action: 'admin.banner.set', data: b });
   return { banner: b };
@@ -65,7 +92,9 @@ function getBanner(ctx) {
   let b; try { b = JSON.parse(r.v); } catch { return null; }
   const now = ctx.now ? ctx.now() : Date.now();
   if (!b || !b.text || (b.until && b.until < now)) return null;
-  return { text: b.text, tone: b.tone === 'warn' ? 'warn' : 'info' };
+  const out = { text: b.text, tone: b.tone === 'warn' ? 'warn' : 'info' };
+  if (b.linkUrl) { out.linkUrl = String(b.linkUrl); out.linkLabel = b.linkLabel ? String(b.linkLabel) : 'Open'; }
+  return out;
 }
 
 function listUsers(ctx, { q = '', limit = 50 } = {}) {

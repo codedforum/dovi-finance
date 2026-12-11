@@ -100,6 +100,11 @@ test('invoices: cancel and mark paid transitions', async () => {
   assert.equal(paid.status, 'paid');
   assert.equal(paid.paymentRef, '0xtesttx123');
   assert.ok(paid.paidAt > 0);
+  const pays = ctx.events.filter((e) => e.type === 'invoice_paid' && e.ref === inv2.code);
+  assert.equal(pays.length, 1);
+  assert.equal(pays[0].privateTitle, 'Your invoice was paid');
+  invoices.markPaid(ctx, { code: inv2.code, paymentRef: '0xtesttx123' });
+  assert.equal(ctx.events.filter((e) => e.type === 'invoice_paid' && e.ref === inv2.code).length, 1);
 
   assert.throws(() => {
     invoices.cancelInvoice(ctx, { userId: u.id, id: inv2.id });

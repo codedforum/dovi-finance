@@ -142,9 +142,15 @@ test('scoped events are counted and claims without a scoped created event are no
   assert.equal(compute(ctx).syncing, false);
   assert.equal(compute(ctx).indexedToBlock, 100);
   put(ctx, 'idx:head:' + scope, '1101');
-  assert.equal(compute(ctx).syncing, true);
+  const lag = compute(ctx);
+  assert.equal(lag.syncing, false, 'a lagging indexer serves the last good snapshot');
+  assert.equal(lag.stale, true);
+  assert.equal(lag.indexedToBlock, 100);
+  assert.equal(lag.payments.sent, 3);
   put(ctx, 'idx:head:' + scope, '5000');
-  assert.equal(compute(ctx).syncing, true);
+  assert.equal(compute(ctx).stale, true);
+  ctx.db.prepare('DELETE FROM kv WHERE k = ?').run('stats:last_good:' + scope);
+  assert.equal(compute(ctx).syncing, true, 'with no snapshot a lagging indexer still says syncing');
   ctx.db.prepare('DELETE FROM kv WHERE k = ?').run('idx:head:' + scope);
   assert.equal(compute(ctx).syncing, false);
   assert.equal(compute(ctx).indexedToBlock, 100);
@@ -238,19 +244,26 @@ test('claims.beta follows the global cap and the override, including /api/status
   assert.equal(await statusBeta({ DOVI_CAP_GLOBAL_MICRO: '10000000001', DOVI_CLAIMS_BETA: '1' }), true);
 });
 
-test('the live page has no hardcoded contract address and the homepage counters start at zero', () => {
+test('the live page has no hardcoded contract address and the homepage avoids zero or syncing hero optics', () => {
   const live = fs.readFileSync(path.join(__dirname, '../public/js/live.js'), 'utf8');
   assert.equal(/0x[0-9a-fA-F]{40}/.test(live), false);
   assert.match(live, /d\.contract && d\.explorerAddress/);
   assert.match(live, /Counting Base mainnet payments from the escrow contract\. Numbers appear when indexing catches up\./);
   const home = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
-  assert.match(home, /id="ht-sent">0</);
-  assert.match(home, /id="ht-vol">\$0</);
-  assert.match(home, /id="ht-blk">Syncing</);
-  assert.match(home, /id="st-sent">0</);
-  assert.match(home, /id="st-handles">0</);
-  assert.match(home, /id="st-claimed">0</);
-  assert.match(home, /id="st-returned">0</);
+  // The hero stats cover both rails, so the slots are payments, stock trades and the indexed block.
+  // The two counts are numbers, not words, so a visitor always sees a figure in a count slot; the
+  // block height is a word because it is a label about the chain, not a tally.
+  assert.match(home, /id="ht-sent">Live</);
+  assert.match(home, /id="ht-stk">Base</);
+  assert.match(home, /id="ht-blk">Base</);
+  assert.match(home, /id="st-claimed">Live</);
+  assert.match(home, /id="st-handles">Base</);
+  assert.match(home, /id="st-stock">Live</);
+  assert.match(home, /id="st-accts">Live</);
+  assert.equal(home.includes('>Syncing<'), false);
   assert.equal(home.includes('64,054,685'), false);
-  assert.match(home, /d\.syncing===true/);
+  // The hero's script left the page for its own module when the inline block went away, so the
+  // optics are checked across both.
+  const heroJs = fs.readFileSync(path.join(__dirname, '../public/js/home-sections.js'), 'utf8');
+  assert.match(heroJs, /d\.syncing===true/);
 });

@@ -1,8 +1,8 @@
-import { esc, usd } from './format.js?v=a94284768e';
-import { sheet, copy, toast, errorText } from './ui.js?v=a94284768e';
-import * as wallet from './wallet.js?v=a94284768e';
-import { until } from './api.js?v=a94284768e';
-import { particles } from './fx.js?v=a94284768e';
+import { esc, usd } from './format.js?v=22c82d45fc';
+import { sheet, copy, toast, errorText } from './ui.js?v=22c82d45fc';
+import * as wallet from './wallet.js?v=22c82d45fc';
+import { until } from './api.js?v=22c82d45fc';
+import { particles } from './fx.js?v=22c82d45fc';
 
 export function backBar(title, sub, help, { back = 'home', backLabel = 'Home' } = {}) {
   return '<div class="pghead"><div class="pgtop"><a class="back" href="#' + esc(back) + '" aria-label="Back to ' + esc(backLabel) + '">&larr; ' + esc(backLabel) + '</a>' + (help ? '<a class="back" href="/help#' + esc(help) + '" target="_blank" rel="noopener">How it works</a>' : '') + '</div><h1>' + esc(title) + '</h1>' + (sub ? '<p class="hint">' + esc(sub) + '</p>' : '') + '</div>';
@@ -20,13 +20,27 @@ export function stepper(el) {
   return (id, state, detail) => { const li = el.querySelector('li[data-s="' + id + '"]'); if (!li) return; li.className = state; const sm = li.querySelector('small'); if (sm) sm.textContent = detail || ''; };
 }
 
+/* A step that is waiting must look like it is waiting: the text carries the seconds, so a slow
+   wallet or a slow chain reads as slow rather than as a frozen screen. */
+function ticking(onStep, which, label) {
+  const started = Date.now();
+  const paint = () => {
+    const sec = Math.round((Date.now() - started) / 1000);
+    onStep(which, 'active', label + (sec >= 5 ? ', ' + sec + 's' : ''));
+  };
+  paint();
+  const iv = setInterval(paint, 1000);
+  return () => clearInterval(iv);
+}
+
 /* runs wallet transactions then waits for the app to see them on chain */
 export async function sendAndConfirm({ txs, confirm, onStep }) {
-  onStep('send', 'active', 'Approve in your wallet. Network fees are covered.');
-  await wallet.sendCalls(txs.map((t) => ({ to: t.to, data: t.data })));
+  let stop = ticking(onStep, 'send', 'Confirm in your wallet');
+  try { await wallet.sendCalls(txs.map((t) => ({ to: t.to, data: t.data }))); } finally { stop(); }
   onStep('send', 'done');
-  let n = 0; onStep('confirm', 'active', 'Waiting for the network');
-  const out = await until(() => { n++; if (n > 1) onStep('confirm', 'active', 'Still confirming, check ' + n); return confirm(); }, { tries: 40, delay: 2000 });
+  stop = ticking(onStep, 'confirm', 'Waiting for the network');
+  let out;
+  try { out = await until(confirm, { tries: 40, delay: 2000 }); } finally { stop(); }
   onStep('confirm', 'done'); onStep('done', 'done');
   return out;
 }

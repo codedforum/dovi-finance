@@ -1,11 +1,27 @@
-import { api } from './api.js?v=a94284768e';
-import { esc, safeHref, timeAgo } from './format.js?v=a94284768e';
-import { toast, sheet } from './ui.js?v=a94284768e';
+import { api } from './api.js?v=22c82d45fc';
+import { esc, safeHref, timeAgo } from './format.js?v=22c82d45fc';
+import { toast, sheet } from './ui.js?v=22c82d45fc';
 
-const ICON = { payment_received: '↙', claim_created: '✉', claim_opened: '👀', claim_completed: '✓', claim_expiring: '⏳', claim_returned: '↩', request_received: '✋', send_confirmed: '✓', send_failed: '!', swap_completed: '⇄', cap_reached: '!', security_login: '🔒', system: 'i' };
-const TONE = { send_failed: 'bad', cap_reached: 'warn-t', claim_expiring: 'warn-t', security_login: 'warn-t' };
+const ICON = { payment_received: '↙', claim_created: '✉', claim_opened: '👀', claim_completed: '✓', claim_expiring: '⏳', claim_returned: '↩', request_received: '✋', send_confirmed: '✓', send_failed: '!', swap_completed: '⇄', cap_reached: '!', security_login: '🔒', system: 'i', dm_failed: '!', dm_skipped: '✉', recovery: '🔒', intent_updated: '⇄', invoice_paid: '🧾', withdraw_failed: '!', giveaway_drawn: '🎁', new_address: '🔒', announcement: '📣', naira_rate: '₦', stock_bought: '↗', stock_sold: '↙', stock_note: '⇄' };
+const TONE = { send_failed: 'bad', dm_failed: 'bad', cap_reached: 'warn-t', claim_expiring: 'warn-t', security_login: 'warn-t', recovery: 'warn-t', withdraw_failed: 'bad', new_address: 'warn-t' };
+const INBOUND = ['payment_received', 'claim_completed', 'send_confirmed', 'claim_returned', 'invoice_paid', 'naira_rate', 'stock_bought'];
 
 let unread = 0; let es = null; let poll = null; let bellEl = null;
+
+// announcements always open the news screen, including older rows that stored plain /app
+function hrefOf(n) { return n.type === 'announcement' ? '/app#news' : safeHref(n.action.href); }
+
+/* A row opens the claim sheet only when its own destination carries a claim id. Not every notice
+   uses ref for one: a stock fill or a swap puts a transaction hash there, and a modal that went
+   looking for a claim under it answered "not available" on a trade that had just gone through. */
+function claimOf(n) {
+  if (!n.action || !n.action.href) return null;
+  try {
+    const u = new URL(n.action.href, location.origin);
+    const id = u.searchParams.get('claim') || u.searchParams.get('tclaim');
+    return id && /^0x[0-9a-f]{64}$/i.test(id) ? id : null;
+  } catch { return null; }
+}
 
 export function iconFor(type) { return ICON[type] || 'i'; }
 
@@ -22,7 +38,7 @@ function paintBadge() {
 function onNotification(n) {
   unread++;
   paintBadge();
-  toast({ title: n.title, body: n.body, icon: iconFor(n.type), tone: TONE[n.type] || '', action: n.action ? { label: n.action.label, href: safeHref(n.action.href), claim: /^0x[0-9a-f]{64}$/i.test(n.ref || '') ? n.ref : null } : null });
+  toast({ title: n.title, body: n.body, icon: iconFor(n.type), tone: TONE[n.type] || '', action: n.action ? { label: n.action.label, href: hrefOf(n), claim: claimOf(n) } : null });
   document.dispatchEvent(new CustomEvent('dovi:notification', { detail: n }));
 }
 
@@ -47,17 +63,44 @@ async function pollOnce() {
 
 export function stopNotifications() { if (es) es.close(); if (poll) clearInterval(poll); es = null; poll = null; }
 
+/* The whole row is the target, not a small button inside it: a notification is a thing to open, so
+   tapping anywhere on it goes where it points. Rows with no action still fall back to the app root,
+   because a row you cannot tap is a row you have to squint at. */
 export function renderItem(n) {
-  const href = n.action ? safeHref(n.action.href) : null;
-  return '<div class="item' + (n.read ? '' : ' unread') + '" data-id="' + n.id + '"><div class="ico' + (['payment_received', 'claim_completed', 'send_confirmed', 'claim_returned'].includes(n.type) ? ' in' : '') + '" aria-hidden="true">' + esc(iconFor(n.type)) + '</div><div class="mid"><div class="t">' + esc(n.title) + '</div><div class="d">' + esc(n.body) + '</div><div class="d">' + esc(timeAgo(n.createdAt)) + '</div>' + (href ? '<div class="row-acts"><a class="btn sm mint"' + (/^0x[0-9a-f]{64}$/i.test(n.ref || '') ? ' data-claim="' + esc(n.ref) + '"' : '') + ' href="' + esc(href) + '">' + esc(n.action.label) + '</a></div>' : '') + '</div></div>';
+  const href = n.action ? hrefOf(n) : '/app';
+  const cid = claimOf(n);
+  const claim = cid ? ' data-claim="' + esc(cid) + '"' : '';
+  return '<a class="item' + (n.read ? '' : ' unread') + '" href="' + esc(href) + '"' + claim + ' data-id="' + n.id + '"><div class="ico' + (INBOUND.includes(n.type) ? ' in' : '') + '" aria-hidden="true">' + esc(iconFor(n.type)) + '</div><div class="mid"><div class="t">' + esc(n.title) + '</div><div class="d">' + esc(n.body) + '</div><div class="d">' + esc(timeAgo(n.createdAt)) + '</div><div class="row-acts"><span class="btn sm mint">' + esc((n.action && n.action.label) || 'Open') + '</span></div></div></a>';
 }
 
+const TABS = [['', 'All'], ['money', 'Money'], ['links', 'Links'], ['claims', 'Claims'], ['security', 'Security'], ['news', 'News']];
 export async function openPanel() {
-  const s = sheet('<h2>Notifications</h2><p class="hint">Your latest updates.</p><div class="list" id="np"><div class="skeleton" style="height:64px"></div><div class="skeleton" style="height:64px"></div></div><p style="margin-top:16px"><a class="btn ghost block" href="/notifications">See all notifications</a></p>', { label: 'Notifications' });
-  try {
-    const r = await api('/api/notifications?limit=8');
-    const box = s.el.querySelector('#np');
-    box.innerHTML = r.notifications.length ? r.notifications.map(renderItem).join('') : '<div class="empty"><div class="big" aria-hidden="true">🔔</div><h3>You are all caught up</h3><p>New payments and updates show up here.</p></div>';
-    if (r.unread) { const m = await api('/api/notifications/read', { method: 'POST', body: { ids: 'all' } }); unread = m.unread; paintBadge(); }
-  } catch (e) { s.el.querySelector('#np').innerHTML = '<p class="err">' + esc(e.message) + '</p>'; }
+  document.querySelectorAll('.toasts .toast').forEach((t) => t.remove()); // the drawer shows them all, so a toast would only cover its header
+  const s = sheet('<div class="nd-head"><h2>Notifications</h2><button class="btn sm ghost" id="nd-all" type="button">Mark all read</button></div><div class="nd-tabs" role="tablist" aria-label="Filter notifications">' + TABS.map(([g, l], i) => '<button type="button" role="tab" class="nd-tab" data-g="' + g + '" aria-selected="' + (i ? 'false' : 'true') + '">' + l + '</button>').join('') + '</div><div class="list" id="np"><div class="skeleton" style="height:64px"></div><div class="skeleton" style="height:64px"></div></div><p style="margin-top:14px"><a class="btn ghost block" href="/notifications">See all notifications</a></p>', { label: 'Notifications', cls: 'ndrawer' });
+  const box = s.el.querySelector('#np');
+  const setUnread = (n) => { unread = n; paintBadge(); s.el.querySelector('#nd-all').disabled = !n; };
+  const load = async (group) => {
+    box.innerHTML = '<div class="skeleton" style="height:64px"></div>';
+    try {
+      const r = await api('/api/notifications?limit=50' + (group ? '&group=' + encodeURIComponent(group) : ''));
+      const rows = r.notifications || [];
+      setUnread(r.unread);
+      box.innerHTML = rows.length ? rows.map(renderItem).join('') : '<div class="empty"><div class="big" aria-hidden="true">🔔</div><h3>You are all caught up</h3><p>Payments, links, claims, security and news show up here.</p></div>';
+      if (rows.length === 50) box.insertAdjacentHTML('beforeend', '<p class="hint">Older updates are on the full list.</p>');
+    } catch (e) { box.innerHTML = '<p class="err">' + esc(e.message) + '</p>'; }
+  };
+  s.el.querySelectorAll('.nd-tab').forEach((b) => b.addEventListener('click', () => {
+    s.el.querySelectorAll('.nd-tab').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+    load(b.dataset.g);
+  }));
+  // tapping an unread item marks just that one read
+  box.addEventListener('click', async (e) => {
+    const it = e.target.closest('.item.unread'); if (!it) return;
+    it.classList.remove('unread');
+    try { const m = await api('/api/notifications/read', { method: 'POST', body: { ids: [Number(it.dataset.id)] } }); setUnread(m.unread); } catch { it.classList.add('unread'); /* stays unread on the server, show it that way */ }
+  });
+  s.el.querySelector('#nd-all').addEventListener('click', async () => {
+    try { const m = await api('/api/notifications/read', { method: 'POST', body: { ids: 'all' } }); box.querySelectorAll('.item.unread').forEach((x) => x.classList.remove('unread')); setUnread(m.unread); } catch (e) { toast({ title: 'Could not mark read', body: e.message, tone: 'bad', icon: '!' }); }
+  });
+  await load('');
 }

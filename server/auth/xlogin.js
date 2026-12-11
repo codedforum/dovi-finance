@@ -32,22 +32,28 @@ async function finishXLogin(ctx, { code, state, nonce = null }) {
   const row = ctx.db.prepare('SELECT v FROM kv WHERE k = ?').get('xstate:' + state);
   if (!row) throw new XLoginError('x_bad_state', 'That sign in link is not valid. Please try again.');
   ctx.db.prepare('DELETE FROM kv WHERE k = ?').run('xstate:' + state);
-  const st = JSON.parse(row.v);
+  let st = null;
+  try { st = JSON.parse(row.v); } catch { throw new XLoginError('x_bad_state', 'That sign in link is not valid. Please try again.'); }
+  const fail = (code, message) => {
+    const err = new XLoginError(code, message);
+    if (st && st.returnTo) err.returnTo = st.returnTo;
+    throw err;
+  };
   const now = ctx.now ? ctx.now() : Date.now();
-  if (now - st.t > TTL_MS) throw new XLoginError('x_expired', 'That sign in took too long. Please try again.');
-  if (st.nsh && (!nonce || crypto.createHash('sha256').update(String(nonce)).digest('hex') !== st.nsh)) throw new XLoginError('x_bad_state', 'That sign in link is not valid. Please try again.');
+  if (now - st.t > TTL_MS) fail('x_expired', 'That sign in took too long. Please try again.');
+  if (st.nsh && (!nonce || crypto.createHash('sha256').update(String(nonce)).digest('hex') !== st.nsh)) fail('x_bad_state', 'That sign in link is not valid. Please try again.');
 
   const body = new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: st.redirectUri || x.redirectUri, code_verifier: st.verifier, client_id: x.clientId });
   const headers = { 'content-type': 'application/x-www-form-urlencoded' };
   if (x.clientSecret) headers.authorization = 'Basic ' + Buffer.from(x.clientId + ':' + x.clientSecret).toString('base64');
   const tr = await f('https://api.twitter.com/2/oauth2/token', { method: 'POST', headers, body });
-  if (!tr.ok) throw new XLoginError('x_token_failed', 'X did not accept the sign in.');
+  if (!tr.ok) fail('x_token_failed', 'X did not accept the sign in.');
   const tok = await tr.json();
-  if (!tok.access_token) throw new XLoginError('x_token_failed', 'X did not accept the sign in.');
+  if (!tok.access_token) fail('x_token_failed', 'X did not accept the sign in.');
   const mr = await f('https://api.twitter.com/2/users/me?user.fields=profile_image_url', { headers: { authorization: 'Bearer ' + tok.access_token } });
-  if (!mr.ok) throw new XLoginError('x_profile_failed', 'Could not read your X profile.');
+  if (!mr.ok) fail('x_profile_failed', 'Could not read your X profile.');
   const me = (await mr.json()).data;
-  if (!me || !/^\d+$/.test(String(me.id))) throw new XLoginError('x_profile_failed', 'Could not read your X profile.');
+  if (!me || !/^\d+$/.test(String(me.id))) fail('x_profile_failed', 'Could not read your X profile.');
   return { xId: String(me.id), handle: me.username, name: me.name, avatar: me.profile_image_url || null, linkUserId: st.linkUserId, extra: st.extra || null, returnTo: st.returnTo };
 }
 

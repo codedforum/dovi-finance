@@ -109,6 +109,7 @@ function judges(ctx) {
   const feePct = (Number(ctx.cfg.claim.feeBps) / 100).toString();
   const feeMin = (Number(ctx.cfg.claim.feeMinMicro) / 1e6).toFixed(2);
   const days = Math.round(Number(ctx.cfg.claim.expirySeconds) / 86400);
+  const googleOn = !!(ctx.env && ctx.env.GOOGLE_CLIENT_ID);
   const VIDEO = 'https://dovi.finance/assets/video/dovi-demo.mp4';
   const REPO = 'https://github.com/codedforum/dovi-finance';
   const css = '<style>.jl{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 4px}.jl a{display:inline-flex;align-items:center;min-height:42px;padding:0 14px;border:1px solid var(--line);border-radius:999px;background:var(--white);color:var(--ink);font-weight:700;font-size:13.5px;text-decoration:none}.jl a.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}'
@@ -122,7 +123,7 @@ function judges(ctx) {
     + '<h2>What it is and why</h2><p>Sending dollars to someone usually needs their wallet address. With DOVI you only need their X handle or email. The money waits in an escrow contract on Base until they sign in once and claim it, and if nobody claims, the sender takes it back. For someone in Nigeria, the next step is cashing out to their bank in naira, so DOVI builds that in too.</p>'
 
     + '<h2>Try DOVI in 60 seconds</h2><ol>'
-    + '<li><a href="/app">Open DOVI</a> and sign in with X, Google or an email code. A Coinbase wallet is created for you, with no seed phrase to save.</li>'
+    + '<li><a href="/app">Open DOVI</a> and sign in with X' + (googleOn ? ', Google' : '') + ' or an email code. A Coinbase wallet is created for you, with no seed phrase to save.</li>'
     + '<li>' + (st.testnet ? 'Open Add money and get test USDC from the faucet. If the shared faucet is busy, the sheet points you to the Circle faucet.' : 'Open Add money to fund with USDC on Base through Coinbase or Transak, or send USDC directly to your account address.') + '</li>'
     + '<li>Choose Send, type an X handle or a second email you control, pick an amount and review. The review shows the exact fee before you approve: ' + esc(feePct) + '% with a $' + esc(feeMin) + ' minimum for a new recipient, and no DOVI fee for someone already on DOVI.</li>'
     + '<li>Open the claim link in a private window and sign in as the recipient. They claim in one step.</li>'
@@ -130,7 +131,7 @@ function judges(ctx) {
     + '<li>Open the receipt. Each payment has a proof page that links to its transaction on the block explorer.</li></ol>'
 
     + '<h2>Naira: dollars in, naira out <span class="jtag">Test mode</span></h2>'
-    + '<p>DOVI connects USDC to Nigerian bank accounts through licensed banking and payment partners. On dovi.finance today, naira settlement runs in test mode so no real naira reaches a bank yet. The screens say Test mode wherever this applies.</p>'
+    + '<p>On dovi.finance today, naira settlement runs in test mode so no real naira reaches a bank yet. The screens say Test mode wherever this applies.</p>'
     + '<div style="margin:16px 0;border-radius:18px;overflow:hidden;border:1px solid var(--line);background:var(--white)">'
     + '<picture><source srcset="/brand/naira-cashout.avif" type="image/avif"><img src="/brand/naira-cashout.webp" alt="Naira cash out illustration in dark green 3d glass showing bank payout" width="1600" height="905" style="display:block;width:100%;max-width:100%;height:auto;border-radius:18px"></picture>'
     + '</div>'

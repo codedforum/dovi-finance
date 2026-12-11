@@ -3,9 +3,10 @@ const path = require('node:path');
 const { HttpError, makeRouter, json, readJson, readRaw, clientIp, makeLimiter, originOk, secHeaders, serveStatic } = require('./http');
 const { sessionIdentity, sessionInfo, issueSession, cookieFor, clearCookie, COOKIE } = require('./auth/session');
 const { loginWithIdentity, userFromSession } = require('./auth/login');
-const { startXLogin, finishXLogin, XLoginError } = require('./auth/xlogin');
+const { startXLogin, finishXLogin, XLoginError, safePath } = require('./auth/xlogin');
 const passkey = require('./auth/passkey');
-const { resolveRecipient, lookupXHandle } = require('./auth/resolve');
+const txpin = require('./txpin');
+const { resolveRecipient, lookupXHandle, localXIdentity } = require('./auth/resolve');
 const waitlist = require('./waitlist');
 const paylinks = require('./paylinks');
 const receipts = require('./receipts');
@@ -20,7 +21,9 @@ const send = require('./send');
 const requests = require('./requests');
 const batch = require('./batch');
 const withdraw = require('./withdraw');
+const intents = require('./intents');
 const naira = require('./naira');
+const cards = require('./cards');
 const dynamicAccounts = require('./dynamic-accounts');
 const treasury = require('./treasury');
 const invoices = require('./invoices');
@@ -32,6 +35,13 @@ const webhooks = require('./webhooks');
 const devkeys = require('./devkeys');
 const controls = require('./controls');
 const tokens = require('./tokens');
+const stocknav = require('./stocknav');
+const market = require('./market');
+const aerodrome = require('./aerodrome');
+const bills = require('./bills');
+const onramp = require('./onramp');
+const uniswap = require('./uniswapv3');
+const swapselect = require('./swap-select');
 const recovery = require('./recovery');
 const swap = require('./swap');
 const xpay = require('./xpay');
@@ -91,6 +101,7 @@ function createApp(ctx) {
       soon: ctx.registry.listChains().filter((x) => x.status === 'soon').map((x) => x.id),
       statusLine: ctx.registry.statusLine(),
       claims: { enabled: !!c.contract && ctx.registry.isLive('base'), feeBps: Number(c.feeBps), feeMinMicro: c.feeMinMicro.toString(), maxFeeBps: Number(c.maxFeeBps), minAmountMicro: c.minAmountMicro.toString(), perClaimCapMicro: c.perClaimCapMicro.toString(), expirySeconds: c.expirySeconds, beta: c.beta === true },
+      configDrift: Array.isArray(ctx.configDrift) ? ctx.configDrift : [],
       analytics: ctx.cfg.analytics && ctx.cfg.analytics.posthogKey ? { posthogKey: ctx.cfg.analytics.posthogKey, posthogHost: ctx.cfg.analytics.posthogHost } : null,
     };
   });
@@ -98,6 +109,7 @@ function createApp(ctx) {
     enabled: Boolean(ctx.env.CDP_PROJECT_ID) || !!ctx.devMock, projectId: ctx.env.DOVI_CDP_PROJECT_ID || ctx.env.CDP_PROJECT_ID || null,
     sdkUrl: sdkUrl(ctx), chains: ctx.registry.listChains().filter((x) => x.status === 'live').map((x) => x.id),
     network: ctx.cfg.base.cdpNetwork, chainId: ctx.cfg.base.chainId, testnet: !!ctx.cfg.base.testnet,
+    builderCode: (ctx.env && ctx.env.BASE_BUILDER_CODE) || 'bc_9f8u399o',
     googleClientId: ctx.env.GOOGLE_CLIENT_ID || null, emailAuth: true, lockEnabled: !!ctx.cfg.claim.lockEnabled, inviteOnly: !!ctx.cfg.inviteOnly, xAuth: !!(ctx.cfg.x.clientId && ctx.cfg.x.redirectUri), mock: !!ctx.devMock,
   }));
 
@@ -135,25 +147,40 @@ function createApp(ctx) {
     audit(ctx.db, { actor: 'user:' + l.user.id, action: 'auth.google' });
     return { ok: true, email: g.email, name: g.name, __cookie: issueSession(ctx, req, l.identity, { secure }) };
   }, { rl: ['auth', 12] });
-  pub('GET', '/api/auth/x/start', async ({ req, user, query, res }) => {
-    const inv = query.get('invite'); const { url, nonce } = startXLogin(ctx, { linkUserId: user ? user.id : null, returnTo: query.get('return') || '/app', extra: inv && waitlist.normRef(inv) ? { kind: 'login', invite: waitlist.normRef(inv) } : null });
-    return { __redirect: url, __cookie: xsCookie(nonce) };
+  const xFailTo = (back, code) => {
+    const safe = safePath(back || '/app');
+    const h = safe.indexOf('#');
+    const path = h < 0 ? safe : safe.slice(0, h);
+    const hash = h < 0 ? '' : safe.slice(h);
+    return path + (path.includes('?') ? '&' : '?') + 'login_error=' + encodeURIComponent(code || 'x_failed') + hash;
+  };
+  pub('GET', '/api/auth/x/start', async ({ user, query }) => {
+    const back = query.get('return') || '/app';
+    try {
+      const inv = query.get('invite'); const { url, nonce } = startXLogin(ctx, { linkUserId: user ? user.id : null, returnTo: back, extra: inv && waitlist.normRef(inv) ? { kind: 'login', invite: waitlist.normRef(inv) } : null });
+      return { __redirect: url, __cookie: xsCookie(nonce) };
+    } catch (e) {
+      if (e instanceof XLoginError) return { __redirect: xFailTo(back, e.code) };
+      throw e;
+    }
   }, { rl: ['auth', 12], soft: true });
   pub('GET', '/api/auth/x/callback', async ({ query, req }) => {
+    let back = '/app';
     try {
       const r = await finishXLogin(ctx, { code: query.get('code'), state: query.get('state'), nonce: xsRead(req) });
-      if (r.extra && r.extra.kind === 'waitlist') throw new XLoginError('x_bad_state', 'That sign in link is not valid. Please try again.');
+      back = r.returnTo || '/app';
+      if (r.extra && r.extra.kind === 'waitlist') { back = '/app'; throw new XLoginError('x_bad_state', 'That sign in link is not valid. Please try again.'); }
       const l = loginWithIdentity(ctx, { kind: 'x', providerId: r.xId, label: '@' + r.handle, linkToUserId: r.linkUserId, invite: r.extra && r.extra.invite });
       if (!r.linkUserId && l.user.display_name == null) ctx.db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run('@' + r.handle, l.user.id);
+      try { waitlist.join(ctx, { xId: r.xId, handle: r.handle, name: r.name, avatar: r.avatar }, r.extra && r.extra.invite, 'app'); } catch { /* avatar cache best effort */ }
       audit(ctx.db, { actor: 'user:' + l.user.id, action: 'auth.x' });
-      const back = r.returnTo || '/app';
       if (r.linkUserId) {
         const h = back.indexOf('#'); const path = h < 0 ? back : back.slice(0, h); const hash = h < 0 ? '' : back.slice(h);
         return { __redirect: path + (path.includes('?') ? '&' : '?') + 'linked=x' + hash, __cookie: xsClear() };
       }
       return { __redirect: back, __cookie: [issueSession(ctx, req, l.identity, { secure }), xsClear()] };
     } catch (e) {
-      if (e instanceof XLoginError || e.code === 'identity_taken' || e.code === 'invite_required') return { __redirect: '/app?login_error=' + encodeURIComponent(e.code || 'x_failed') };
+      if (e instanceof XLoginError || e.code === 'identity_taken' || e.code === 'invite_required') return { __redirect: xFailTo(e.returnTo || back, e.code) };
       throw e;
     }
   }, { rl: ['auth', 20] });
@@ -224,10 +251,22 @@ function createApp(ctx) {
   pub('GET', '/.well-known/jwks.json', async () => ctx.cdpAuth.jwks());
 
   /* me */
-  authed('GET', '/api/me', async ({ user }) => ({
-    user: { id: user.id, frozen: !!user.frozen_at, held: !!user.admin_frozen_at, name: user.display_name, identities: userIdentities(ctx.db, user.id).map((i) => ({ kind: i.kind, label: i.label || i.provider_id })), address: getAddress(ctx.db, user.id, 'base') },
-    unread: notifications.unreadCount(ctx.db, user.id),
-  }));
+  authed('GET', '/api/me', async ({ user, identity }) => {
+    const ids = userIdentities(ctx.db, user.id);
+    const xId = ids.find((i) => i.kind === 'x');
+    let avatarUrl = null;
+    if (xId) {
+      try {
+        const w = ctx.db.prepare('SELECT avatar_url FROM waitlist WHERE x_id = ?').get(String(xId.provider_id));
+        if (w && w.avatar_url) avatarUrl = w.avatar_url;
+      } catch { /* ignore */ }
+    }
+    return {
+      user: { id: user.id, frozen: !!user.frozen_at, held: !!user.admin_frozen_at, name: user.display_name, avatarUrl, identities: ids.map((i) => ({ kind: i.kind, label: i.label || i.provider_id })), address: getAddress(ctx.db, user.id, 'base') },
+      unread: notifications.unreadCount(ctx.db, user.id),
+      admin: require('./admincheck').isAdmin(ctx, user, identity),
+    };
+  });
   authed('GET', '/api/me/workspace', async ({ user }) => {
     const row = ctx.db.prepare('SELECT v FROM kv WHERE k = ?').get('ws:' + user.id);
     return { mode: row && row.v === 'business' ? 'business' : 'personal' };
@@ -241,7 +280,15 @@ function createApp(ctx) {
     const out = require('./me').summary(ctx, user);
     const x = userIdentities(ctx.db, user.id).find((i) => i.kind === 'x');
     out.profile = null;
-    if (x) { try { out.profile = (await lookupXHandle(ctx, String(x.label || '').replace(/^@/, ''))).profile; } catch { out.profile = null; } }
+    if (x) {
+      try { out.profile = (await lookupXHandle(ctx, String(x.label || '').replace(/^@/, ''))).profile; } catch { out.profile = null; }
+      const wl = ctx.db.prepare('SELECT avatar_url, name FROM waitlist WHERE x_id = ?').get(String(x.provider_id));
+      if (out.profile && out.profile.avatarUrl && wl && out.profile.avatarUrl !== wl.avatar_url) {
+        try { ctx.db.prepare('UPDATE waitlist SET avatar_url = ? WHERE x_id = ?').run(out.profile.avatarUrl, String(x.provider_id)); } catch { /* ignore */ }
+      } else if ((!out.profile || !out.profile.avatarUrl) && wl && wl.avatar_url) {
+        out.profile = Object.assign({ name: wl.name || user.display_name || x.label, handle: x.label }, out.profile || {}, { avatarUrl: wl.avatar_url });
+      }
+    }
     return out;
   }, { rl: ['money', 30] });
   authed('POST', '/api/me/address', async ({ user, body }) => {
@@ -289,6 +336,7 @@ function createApp(ctx) {
     if (ctx.db.prepare("SELECT 1 FROM activity WHERE user_id = ? AND kind = 'topup' AND ref = ?").get(user.id, ref)) return { ok: true, duplicate: true };
     const prov = { faucet: 'Test faucet', coinbase: 'Coinbase', transak: 'Transak' }[String(body.provider)] || 'Add money';
     ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(user.id, 'topup', ref, prov, added.toString(), 'done', ctx.now());
+    try { ctx.notify(user.id, { type: 'payment_received', title: 'Money added', privateTitle: 'Money was added', body: prov + ' added it to your DOVI account.', amountMicro: added.toString(), ref, action: { label: 'View', href: '/app#activity' } }); } catch { /* the top-up is already recorded */ }
     return { ok: true, addedMicro: added.toString() };
   }, { rl: ['money', 30] });
 
@@ -319,17 +367,50 @@ function createApp(ctx) {
     audit(ctx.db, { actor: 'user:' + user.id, action: 'session.logout_all' });
     return { ok: true, __cookie: clearCookie({ secure }) };
   }, { rl: ['auth', 10] });
-  const prefView = (userId) => { const p = ctx.db.prepare('SELECT * FROM notification_prefs WHERE user_id = ?').get(userId) || {}; return { money: p.money == null ? true : !!p.money, claims: p.claims == null ? true : !!p.claims, quietOn: !!p.quiet_on, quietStart: p.quiet_start == null ? 1320 : p.quiet_start, quietEnd: p.quiet_end == null ? 420 : p.quiet_end, tzOffset: p.tz_offset || 0 }; };
+  const prefView = (userId) => { const p = ctx.db.prepare('SELECT * FROM notification_prefs WHERE user_id = ?').get(userId) || {}; return { money: p.money == null ? true : !!p.money, claims: p.claims == null ? true : !!p.claims, links: p.links == null ? true : !!p.links, news: p.news == null ? true : !!p.news, security: true, quietOn: !!p.quiet_on, quietStart: p.quiet_start == null ? 1320 : p.quiet_start, quietEnd: p.quiet_end == null ? 420 : p.quiet_end, tzOffset: p.tz_offset || 0 }; };
   authed('GET', '/api/notification-settings', async ({ user }) => prefView(user.id));
   authed('POST', '/api/notification-settings', async ({ user, body }) => {
     const cur = prefView(user.id);
     const bool = (v, d) => (v == null ? d : !!v);
     const mins = (v, d) => { const n = Number(v); return Number.isInteger(n) && n >= 0 && n < 1440 ? n : d; };
     const tz = Number(body.tzOffset); const tzOffset = Number.isInteger(tz) && tz >= -720 && tz <= 840 ? tz : cur.tzOffset;
-    ctx.db.prepare('INSERT INTO notification_prefs (user_id, money, claims, quiet_on, quiet_start, quiet_end, tz_offset) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET money = excluded.money, claims = excluded.claims, quiet_on = excluded.quiet_on, quiet_start = excluded.quiet_start, quiet_end = excluded.quiet_end, tz_offset = excluded.tz_offset')
-      .run(user.id, bool(body.money, cur.money) ? 1 : 0, bool(body.claims, cur.claims) ? 1 : 0, bool(body.quietOn, cur.quietOn) ? 1 : 0, mins(body.quietStart, cur.quietStart), mins(body.quietEnd, cur.quietEnd), tzOffset);
+    ctx.db.prepare('INSERT INTO notification_prefs (user_id, money, claims, links, news, quiet_on, quiet_start, quiet_end, tz_offset) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET money = excluded.money, claims = excluded.claims, links = excluded.links, news = excluded.news, quiet_on = excluded.quiet_on, quiet_start = excluded.quiet_start, quiet_end = excluded.quiet_end, tz_offset = excluded.tz_offset')
+      .run(user.id, bool(body.money, cur.money) ? 1 : 0, bool(body.claims, cur.claims) ? 1 : 0, bool(body.links, cur.links) ? 1 : 0, bool(body.news, cur.news) ? 1 : 0, bool(body.quietOn, cur.quietOn) ? 1 : 0, mins(body.quietStart, cur.quietStart), mins(body.quietEnd, cur.quietEnd), tzOffset);
     return prefView(user.id);
   }, { rl: ['money', 30] });
+
+  /* web push: subscriptions belong to the signed-in user, private payloads by default */
+  const pushApi = () => ctx.push || { enabled: false, publicKey: null };
+  authed('GET', '/api/push/settings', async ({ user, query }) => {
+    const p = pushApi();
+    const ep = query.get('endpoint');
+    return { enabled: !!p.enabled, publicKey: p.enabled ? p.publicKey : null, devices: p.enabled ? p.count(user.id) : 0, subscribed: !!(p.enabled && ep && p.has(user.id, ep)), showAmounts: p.enabled ? p.showAmounts(user.id) : false };
+  });
+  authed('POST', '/api/push/subscribe', async ({ user, body }) => {
+    const p = pushApi();
+    if (!p.enabled) throw new HttpError(503, 'push_unavailable', 'Notifications are not available right now.');
+    const r = p.save(user.id, body.subscription, body.label);
+    if (!r.ok) throw new HttpError(400, 'bad_subscription', 'That notification subscription is not valid.');
+    audit(ctx.db, { actor: 'user:' + user.id, action: 'push.subscribe' });
+    return { ok: true, devices: p.count(user.id) };
+  }, { rl: ['push', 10] });
+  authed('POST', '/api/push/unsubscribe', async ({ user, body }) => {
+    const p = pushApi();
+    if (!p.enabled) return { ok: true, removed: 0 };
+    const removed = p.remove(user.id, body.all === true ? null : String(body.endpoint || ''));
+    return { ok: true, removed, devices: p.count(user.id) };
+  }, { rl: ['push', 20] });
+  authed('POST', '/api/push/preferences', async ({ user, body }) => {
+    const p = pushApi();
+    if (!p.enabled) throw new HttpError(503, 'push_unavailable', 'Notifications are not available right now.');
+    return { showAmounts: p.setShowAmounts(user.id, body.showAmounts === true) };
+  }, { rl: ['push', 20] });
+  authed('POST', '/api/push/test', async ({ user }) => {
+    const p = pushApi();
+    if (!p.enabled) throw new HttpError(503, 'push_unavailable', 'Notifications are not available right now.');
+    const r = await p.sendRaw(user.id, { title: 'DOVI notifications are on', body: 'You will hear from us when money moves.', tag: 'dovi-test', url: '/app#you' });
+    return { ok: true, sent: r.sent };
+  }, { rl: ['push', 3] });
 
   /* account freeze */
   authed('POST', '/api/account/freeze', async ({ user }) => {
@@ -339,10 +420,16 @@ function createApp(ctx) {
     return { ok: true, frozen: true };
   }, { rl: ['auth', 10] });
   authed('POST', '/api/account/unfreeze', async ({ user }) => {
-    ctx.db.prepare('UPDATE users SET frozen_at = NULL WHERE id = ?').run(user.id);
+    const r = ctx.db.prepare('UPDATE users SET frozen_at = NULL WHERE id = ? AND frozen_at IS NOT NULL').run(user.id);
     audit(ctx.db, { actor: 'user:' + user.id, action: 'account.unfreeze' });
+    if (Number(r.changes)) { try { ctx.notify(user.id, { type: 'system', title: 'Your account is unfrozen', privateTitle: 'Your account is unfrozen', body: 'Sending works again.', action: { label: 'Open', href: '/app#account' } }); } catch { /* the account is already unfrozen */ } }
     return { ok: true, frozen: false };
   }, { rl: ['auth', 10] });
+  authed('GET', '/api/account/lock', async ({ user }) => txpin.status(ctx, user));
+  authed('POST', '/api/account/pin', async ({ user, body }) => txpin.setPin(ctx, { userId: user.id, pin: body.pin, current: body.current }), { rl: ['auth', 10] });
+  authed('POST', '/api/account/pin/check', async ({ user, body }) => txpin.checkPin(ctx, { userId: user.id, pin: body.pin }), { rl: ['auth', 15] });
+  authed('POST', '/api/account/stepup/begin', async ({ user }) => passkey.beginStepUp(ctx, user), { rl: ['auth', 20] });
+  authed('POST', '/api/account/stepup/finish', async ({ user, body }) => { passkey.finishStepUp(ctx, user, body); return { stepUp: txpin.issue(ctx, user.id) }; }, { rl: ['auth', 20] });
 
   /* proof receipt pages */
   authed('POST', '/api/receipts', async ({ user, body }) => receipts.create(ctx, { userId: user.id, claimId: body.claimId }), { rl: ['money', 20] });
@@ -360,7 +447,10 @@ function createApp(ctx) {
     if (!v) throw new HttpError(404, 'not_found', 'That giveaway was not found.');
     return v;
   }, { rl: ['pay', 60] });
-  authed('GET', '/api/giveaways', async ({ user }) => ({ enabled: !!ctx.cfg.giveaway, giveaways: giveaway.list(ctx, user.id), maxWinners: giveaway.MAX_WINNERS }));
+  authed('GET', '/api/giveaways', async ({ user }) => {
+    const x = require('./identity').userIdentities(ctx.db, user.id).find((i) => i.kind === 'x');
+    return { enabled: !!ctx.cfg.giveaway, hasX: !!x, xHandle: x ? x.label : null, giveaways: giveaway.list(ctx, user.id), maxWinners: giveaway.MAX_WINNERS };
+  });
   authed('POST', '/api/giveaways', async ({ user, body }) => {
     assertActive(user);
     if (!ctx.cfg.giveaway) throw new HttpError(503, 'giveaways_off', 'Giveaways are not switched on yet.');
@@ -369,7 +459,7 @@ function createApp(ctx) {
     const winners = Number(body.winners); const hours = Number(body.hours);
     if (!Number.isInteger(winners) || winners < 1 || winners > giveaway.MAX_WINNERS) throw new HttpError(400, 'winners', 'Pick between 1 and ' + giveaway.MAX_WINNERS + ' winners.');
     if (!(hours >= 1 / 6 && hours <= 168)) throw new HttpError(400, 'duration', 'A giveaway runs from 10 minutes to 7 days.');
-    const reqs = { like: !!body.like, rt: !!body.rt, comment: !!body.comment, quote: !!body.quote, follow: false };
+    const reqs = { like: !!body.like, rt: !!body.rt, comment: !!body.comment, quote: !!body.quote, follow: !!body.follow };
     if (!reqs.rt && !reqs.comment && !reqs.quote) throw new HttpError(400, 'requirements', 'Choose at least one thing that can be checked: retweet, reply or quote. Likes cannot be checked on X.');
     let prizeMicro = null; if (body.prize) prizeMicro = parseUsd(body.prize).toString();
     const x = require('./identity').userIdentities(ctx.db, user.id).find((i) => i.kind === 'x');
@@ -385,8 +475,36 @@ function createApp(ctx) {
   authed('POST', '/api/giveaways/:id/cancel', async ({ user, params }) => ({ giveaway: giveaway.cancel(ctx, { userId: user.id, id: params.id }) }), { rl: ['money', 20] });
   authed('GET', '/api/giveaways/:id/pay', async ({ user, params }) => giveaway.payLines(ctx, { userId: user.id, id: params.id }));
 
-  pub('GET', '/api/public/fx', async () => require('./fx').ngnQuote(ctx), { rl: ['pay', 60] });
+  // A bare rate with no amount, and an amount-aware quote when one is given. Public and
+  // rate limited: a partner can price a screen without a session.
+  pub('GET', '/api/public/fx', async ({ query }) => {
+    const amount = Number(query.get('amount'));
+    if (!(amount > 0)) return require('./fx').ngnQuote(ctx);
+    return require('./fx').quote(ctx, { side: String(query.get('side') || 'sell'), amount: Math.round(amount) });
+  }, { rl: ['pay', 60] });
   pub('GET', '/api/public/stats', async () => require('./stats').cached(ctx), { rl: ['pay', 60] });
+  let pubStocksCache = null;
+  pub('GET', '/api/public/stocks', async () => {
+    const now = ctx.now ? ctx.now() : Date.now();
+    if (pubStocksCache && now - pubStocksCache.at < 30000) return pubStocksCache.v;
+    const raw = tokens.options(ctx).tokens.filter((t) => !t.test);
+    const syms = raw.map((t) => t.symbol);
+    const [nav, sparks] = await Promise.all([
+      stocknav.prices(ctx, syms).catch(() => ({})),
+      stocknav.sparks(ctx, syms).catch(() => ({})),
+    ]);
+    const stocks = raw.map((t) => {
+      const p = nav[t.symbol] || null;
+      const pts = Array.isArray(sparks[t.symbol]) ? sparks[t.symbol] : [];
+      const first = pts.length >= 2 ? pts[0] : null;
+      const last = pts.length >= 2 ? pts[pts.length - 1] : null;
+      const changePct = first && first > 0 && last != null ? Math.round(((last - first) / first) * 10000) / 100 : null;
+      return { symbol: t.symbol, name: t.name, logo: t.logo || null, priceUsd: p && Number.isFinite(Number(p.priceUsd)) ? Number(p.priceUsd) : null, changePct, points: pts };
+    }).sort((a, b) => String(a.symbol).localeCompare(String(b.symbol)));
+    const out = { ok: true, market: market.state(now), stocks };
+    pubStocksCache = { at: now, v: out };
+    return out;
+  }, { rl: ['pay', 60] });
   authed('GET', '/api/statements', async ({ user }) => ({ months: require('./statements').months(ctx, user.id) }));
   authed('GET', '/api/statements/:month/pdf', async ({ user, params, res }) => {
     const st = require('./statements').build(ctx, user.id, params.month);
@@ -404,11 +522,12 @@ function createApp(ctx) {
     return st;
   }, { rl: ['money', 30] });
   /* pay-me and payment links */
-  pub('GET', '/api/pay/handle/:handle', async ({ params }) => {
+  pub('GET', '/api/pay/handle/:handle', async ({ req, params }) => {
+    if (req.headers.origin && !originOk(req, ctx.cfg.publicUrl)) throw new HttpError(403, 'bad_origin', 'That request was blocked.');
     let x;
     try { x = await lookupXHandle(ctx, String(params.handle).replace(/^@/, '').slice(0, 15)); } catch (e) { throw new HttpError(404, e.code || 'not_found', e.message || 'We could not find that account.'); }
     return { handle: x.label, profile: x.profile || null };
-  }, { rl: ['pay', 40] });
+  }, { rl: ['x_lookup', 15] });
   pub('GET', '/api/paylinks/:code', async ({ params }) => {
     const v = paylinks.publicView(ctx, params.code);
     if (!v || !v.active) throw new HttpError(404, 'link_off', 'This payment link is not active.');
@@ -452,7 +571,14 @@ function createApp(ctx) {
   authed('POST', '/api/claims/:id/funded', async ({ user, params, body }) => claims.confirmFunded(ctx, { claimId: params.id, userId: user.id, txHash: body.txHash }), { rl: ['money', 60] });
   pub('GET', '/api/claims/:id', async ({ params }) => {
     const v = claims.publicView(ctx, params.id);
-    if (v.kind === 'x') { try { const h = String(v.to || '').replace(/^@/, ''); v.toProfile = (await lookupXHandle(ctx, h)).profile; } catch { v.toProfile = null; } }
+    if (v.kind === 'x') {
+      const h = String(v.to || '').replace(/^@/, '');
+      try { v.toProfile = (await lookupXHandle(ctx, h)).profile; }
+      catch {
+        const local = localXIdentity(ctx.db, h);
+        v.toProfile = (local && local.profile) || (/^[A-Za-z0-9_]{1,15}$/.test(h) ? { name: '', avatarUrl: 'https://unavatar.io/x/' + encodeURIComponent(h) + '?fallback=false', followers: null, verified: false, bio: '' } : null);
+      }
+    }
     return v;
   }, { rl: ['public', 120] });
   authed('GET', '/api/claims/:id/detail', async ({ user, params }) => claims.detailFor(ctx, params.id, user.id), { rl: ['money', 60] });
@@ -478,10 +604,308 @@ function createApp(ctx) {
   authed('GET', '/api/tokens', async ({ user }) => {
     const o = tokens.options(ctx);
     const addr = getAddress(ctx.db, user.id, 'base');
-    return { ...o, balances: o.enabled && addr ? await tokens.balances(ctx, addr) : {} };
+    // A USD price per asset, from the Chainlink NAV feed on Base. Unknown is null, never zero.
+    let prices = {};
+    try { prices = await stocknav.prices(ctx, o.tokens.map((t) => t.symbol)); } catch (e) { prices = {}; }
+    const priced = o.tokens.map((t) => Object.assign({}, t, {
+      priceUsd: prices[t.symbol] ? prices[t.symbol].priceUsd : null,
+      priceAt: prices[t.symbol] ? prices[t.symbol].updatedAt : null,
+      priceStale: prices[t.symbol] ? prices[t.symbol].stale : null,
+    }));
+    return { ...o, market: market.state(ctx.now ? ctx.now() : Date.now()), tokens: priced, balances: o.enabled && addr ? await tokens.balances(ctx, addr) : {} };
   }, { rl: ['bal', 120] });
+  // Buy a tokenized stock with USDC, quoted and built on chain from Aerodrome reserves.
+  // No aggregator API: the venue, the pools, the fee and the NAV price are all read live.
+  // Two venues, both quoted on chain, neither behind an API key. The better usable fill wins.
+  /* One quote path for both directions. Buying is sized in dollars; selling is sized in the token's
+     own base units, because a holder thinks in shares and not in what they are worth today. */
+  async function stockQuote({ symbol, usd = null, units = null, direction = 'buy' }) {
+    const t = tokens.options(ctx).tokens.find((x) => String(x.symbol).toUpperCase() === String(symbol).toUpperCase());
+    if (!t) return { error: 'unknown_token' };
+    if (direction === 'buy' && (!(usd > 0) || usd > 10000)) return { error: 'bad_amount' };
+    let amountInMicro;
+    if (direction === 'sell') {
+      amountInMicro = String(units == null ? '' : units).trim();
+      if (!/^\d+$/.test(amountInMicro) || BigInt(amountInMicro) <= 0n) return { error: 'bad_amount' };
+    } else amountInMicro = String(Math.round(usd * 1e6));
+    const nav = await stocknav.prices(ctx, [t.symbol]);
+    const navPrice = (nav[t.symbol] || {}).priceUsd || null;
+    const [a, u, cl] = await Promise.all([
+      aerodrome.quote(ctx.cfg, { token: t.address, amountInMicro, navPrice, direction }).catch(() => null),
+      uniswap.quote(ctx.cfg, { token: t.address, amountInMicro, navPrice, direction }).catch(() => null),
+      // Concentrated liquidity is where these tokens actually trade, so it is asked first class.
+      require('./slipstream').quote(ctx.cfg, { token: t.address, usdc: ctx.cfg.base.usdc, amountInMicro, decimals: t.decimals, navPrice, direction }).catch(() => null),
+    ]);
+    const best = swapselect.choose([a, u, cl].filter(Boolean));
+    if (!best) return { error: 'no_route' };
+    // The session travels with the quote, so the screen can say "overnight" or "closed" rather
+    // than presenting an untested price as if the book were live.
+    return { token: t, amountInMicro, best, market: market.state(ctx.now ? ctx.now() : Date.now()) };
+  }
+
+  authed('GET', '/api/stocks/swap/quote', async ({ query }) => {
+    const r = await stockQuote({ symbol: query.get('symbol'), usd: Number(query.get('usd')) });
+    if (r.error) return { ok: false, error: r.error };
+    // The floor is stated with the quote, not left for the build to invent, so the sheet can name
+    // the worst fill the person is about to accept. Aerodrome quotes carry their own; Uniswap's is
+    // the same one percent that its build would apply.
+    const minOut = r.best.minOut || String((BigInt(r.best.amountOut) * 99n) / 100n);
+    return Object.assign({ ok: true, symbol: r.token.symbol, name: r.token.name, decimals: r.token.decimals, venue: r.best.venue, usable: r.best.usable === true, minOut, market: r.market }, r.best);
+  }, { rl: ['bal', 60] });
+
+  authed('POST', '/api/stocks/swap/build', async ({ user, body }) => {
+    assertActive(user);
+    const r = await stockQuote({ symbol: body.symbol, usd: Number(body.usd) });
+    if (r.error) return { ok: false, error: r.error };
+    if (r.best.usable !== true) return { ok: false, error: r.best.reason || 'thin_liquidity', venue: r.best.venue, impactPct: r.best.impactPct };
+    try { market.assertTradable(ctx, r.token.symbol); } catch (e) { return { ok: false, error: e.code, message: e.message, market: r.market }; }
+    const addr = getAddress(ctx.db, user.id, 'base');
+    if (!addr) return { ok: false, error: 'no_wallet' };
+    const args = { token: r.token.address, amountInMicro: r.amountInMicro, minOutMicro: body.minOut ? String(body.minOut) : null, recipient: addr };
+    // Build with the venue that won the quote, so what was shown is what gets signed.
+    let built;
+    try {
+      const common = Object.assign({ quote: r.best, usdc: ctx.cfg.base.usdc, decimals: r.token.decimals }, args);
+      built = r.best.venue === 'uniswap' ? await uniswap.build(ctx.cfg, common)
+        : r.best.venue === 'aero-cl' ? await require('./slipstream').build(ctx.cfg, common)
+        : await aerodrome.build(ctx.cfg, common);
+    } catch (e) {
+      // A refusal is a real answer, not a crash: the pool moved, the amount is off, or the route
+      // is gone. Say which, so the sheet can offer a next step instead of "Something went wrong".
+      const code = String((e && e.message) || 'build_failed');
+      const why = code === 'swap_thin_liquidity' ? 'The pool is too thin for this size right now. Try a smaller amount.'
+        : code === 'swap_no_price' ? 'The market price is not available right now, so this trade cannot be priced.'
+        : code === 'no_route' ? 'There is no route for this trade right now.'
+        : code === 'swap_bad_min_out' ? 'The amount is too small to protect with a minimum. Try a slightly larger amount.'
+        : 'The trade could not be prepared. Try again in a moment.';
+      return { ok: false, error: code, message: why, venue: r.best.venue };
+    }
+    return Object.assign({ ok: true, symbol: r.token.symbol, name: r.token.name, usd: Number(body.usd), venue: r.best.venue }, built);
+  }, { rl: ['money', 30] });
+
+  /* Flash, the aggregated market venue, for the size our own pools cannot fill well. The key stays
+     here; the browser gets a price, the transactions to send, and the payload to sign. */
+  const flash = require('./flash');
+  authed('GET', '/api/stocks/flash/quote', async ({ user, query }) => {
+    if (!flash.enabled(ctx.env)) return { ok: false, error: 'off' };
+    const t = tokens.options(ctx).tokens.find((x) => String(x.symbol).toUpperCase() === String(query.get('symbol')).toUpperCase());
+    if (!t) return { ok: false, error: 'unknown_token' };
+    const direction = query.get('units') != null ? 'sell' : 'buy';
+    const amountInMicro = direction === 'sell' ? String(query.get('units') || '').trim() : String(Math.round(Number(query.get('usd')) * 1e6));
+    if (!/^\d+$/.test(amountInMicro) || BigInt(amountInMicro) <= 0n) return { ok: false, error: 'bad_amount' };
+    const addr = getAddress(ctx.db, user.id, 'base');
+    if (!addr) return { ok: false, error: 'no_wallet' };
+    try {
+      const q = await flash.quote(ctx.env, { token: t.address, usdc: ctx.cfg.base.usdc, amountInMicro, direction, decimals: t.decimals, funder: addr });
+      return Object.assign({ ok: true, symbol: t.symbol, name: t.name, decimals: t.decimals, address: addr }, q);
+    } catch (e) { return { ok: false, error: e.code || 'flash_failed', message: e.message }; }
+  }, { rl: ['bal', 40] });
+
+  // The approval the order needs, read from the chain so the sheet can wait for it to land
+  // instead of signing an order the settlement would then fail to pull funds for.
+  authed('GET', '/api/stocks/flash/allowance', async ({ user, query }) => {
+    const t = tokens.options(ctx).tokens.find((x) => String(x.symbol).toUpperCase() === String(query.get('symbol')).toUpperCase());
+    if (!t) return { ok: false, error: 'unknown_token' };
+    const addr = getAddress(ctx.db, user.id, 'base');
+    if (!addr) return { ok: false, error: 'no_wallet' };
+    const spender = parseAddress(query.get('spender'));
+    const token = query.get('direction') === 'sell' ? t.address : ctx.cfg.base.usdc;
+    try { return { ok: true, allowance: String(await ctx.chain.tokenAllowance(token, addr, spender)) }; } catch { return { ok: false, error: 'unreadable' }; }
+  }, { rl: ['bal', 60] });
+
+  authed('POST', '/api/stocks/flash/order', async ({ user, body }) => {
+    assertActive(user);
+    if (!flash.enabled(ctx.env)) return { ok: false, error: 'off' };
+    const t = tokens.options(ctx).tokens.find((x) => String(x.symbol).toUpperCase() === String(body.symbol).toUpperCase());
+    if (!t) return { ok: false, error: 'unknown_token' };
+    const direction = body.direction === 'sell' ? 'sell' : 'buy';
+    const amountInMicro = String(body.amountInMicro || '').trim();
+    if (!/^\d+$/.test(amountInMicro) || BigInt(amountInMicro) <= 0n) return { ok: false, error: 'bad_amount' };
+    const addr = getAddress(ctx.db, user.id, 'base');
+    if (!addr) return { ok: false, error: 'no_wallet' };
+    try {
+      const r = await flash.order(ctx.env, {
+        targetAsset: t.address, contraAsset: ctx.cfg.base.usdc, side: direction,
+        // The size is rebuilt here from the base units, never taken from the client.
+        qty: flash.qtyText(amountInMicro, direction, t.decimals),
+        funderAddress: addr, quoteId: body.quoteId || null,
+        evmOrderTypedData: body.orderTypedData || null, userSignature: body.userSignature,
+        evmPermitTypedData: body.permitTypedData || null, evmPermitSignature: body.permitSignature || null,
+        maxSlippage: body.maxSlippage || null,
+      });
+      // The fill is booked from the chain like every other trade, so this only nudges it.
+      setTimeout(() => { try { require('./positions').sync(ctx, { userId: user.id, symbol: t.symbol }).catch(() => {}); } catch { /* the order is what matters */ } }, 4000);
+      return Object.assign({ ok: true, symbol: t.symbol }, r);
+    } catch (e) { return { ok: false, error: e.code || 'flash_failed', message: e.message }; }
+  }, { rl: ['money', 20] });
+
+  /* Selling a held stock back to USDC. Sized in token units, and checked against the chain balance
+     rather than the database, so a position the reader has not caught up with cannot be oversold. */
+  authed('GET', '/api/stocks/sell/quote', async ({ user, query }) => {
+    const r = await stockQuote({ symbol: query.get('symbol'), units: query.get('units'), direction: 'sell' });
+    if (r.error) return { ok: false, error: r.error };
+    const addr = getAddress(ctx.db, user.id, 'base');
+    let held = '0';
+    try { held = String(await ctx.chain.tokenBalance(r.token.address, addr)); } catch (e) { held = '0'; }
+    if (BigInt(r.amountInMicro) > BigInt(held)) return { ok: false, error: 'over_held', held };
+    return Object.assign({ ok: true, symbol: r.token.symbol, name: r.token.name, decimals: r.token.decimals, units: r.amountInMicro, held, venue: r.best.venue, usable: r.best.usable === true, market: r.market }, r.best);
+  }, { rl: ['bal', 60] });
+
+  authed('POST', '/api/stocks/sell/build', async ({ user, body }) => {
+    assertActive(user);
+    const addr = getAddress(ctx.db, user.id, 'base');
+    if (!addr) return { ok: false, error: 'no_wallet' };
+    const r = await stockQuote({ symbol: body.symbol, units: body.units, direction: 'sell' });
+    if (r.error) return { ok: false, error: r.error };
+    let held;
+    try { held = await ctx.chain.tokenBalance(r.token.address, addr); } catch (e) { held = 0n; }
+    if (BigInt(r.amountInMicro) > BigInt(held)) return { ok: false, error: 'over_held', held: String(held) };
+    if (r.best.usable !== true) return { ok: false, error: r.best.reason || 'thin_liquidity', venue: r.best.venue, impactPct: r.best.impactPct };
+    try { market.assertTradable(ctx, r.token.symbol); } catch (e) { return { ok: false, error: e.code, message: e.message, market: r.market }; }
+    const args = { token: r.token.address, amountInMicro: r.amountInMicro, minOutMicro: body.minOut ? String(body.minOut) : null, recipient: addr, direction: 'sell' };
+    const common = Object.assign({ quote: r.best, usdc: ctx.cfg.base.usdc, decimals: r.token.decimals }, args);
+    const built = r.best.venue === 'uniswap' ? await uniswap.build(ctx.cfg, common)
+      : r.best.venue === 'aero-cl' ? await require('./slipstream').build(ctx.cfg, common)
+      : await aerodrome.build(ctx.cfg, common);
+    return Object.assign({ ok: true, symbol: r.token.symbol, name: r.token.name, units: r.amountInMicro, venue: r.best.venue }, built);
+  }, { rl: ['money', 30] });
+
+  /* holdings, read back from the chain so a closed tab cannot lose a buy */
+  authed('GET', '/api/stocks/positions', async ({ user }) => ({ ok: true, ...(await require('./positions').list(ctx, user.id)) }), { rl: ['bal', 120] });
+  // Every stock trade in one list, so history does not mean opening each stock in turn.
+  authed('GET', '/api/stocks/orders', async ({ user, query }) => Object.assign({ ok: true }, require('./positions').orders(ctx, { userId: user.id, limit: query.get('limit'), before: query.get('before') })), { rl: ['bal', 60] });
+
+  authed('POST', '/api/stocks/positions/sync', async ({ user, body }) => {
+    assertActive(user);
+    // Both directions are read back the same way, so the caller says which one happened. Without
+    // this a sale was never booked: the position never fell and no sell notice was ever written.
+    const positions = require('./positions');
+    const walk = body.direction === 'sell' ? positions.syncSell : positions.sync;
+    return Object.assign({ ok: true }, await walk(ctx, { userId: user.id, symbol: body.symbol }));
+  }, { rl: ['bal', 60] });
+
+  /* A day of oracle closes per stock, for the sparkline on the list. One request for the whole
+     screen, and every value is the same feed the trade screens quote from. */
+  authed('GET', '/api/stocks/sparks', async () => {
+    const list = tokens.options(ctx).tokens.filter((t) => !t.test).map((t) => t.symbol);
+    let sparks = {};
+    try { sparks = await stocknav.sparks(ctx, list); } catch { sparks = {}; }
+    const out = {};
+    for (const s of list) {
+      const p = sparks[s] || [];
+      if (p.length < 2) continue;
+      const first = p[0]; const last = p[p.length - 1];
+      out[s] = { points: p, changePct: first > 0 ? Math.round(((last - first) / first) * 10000) / 100 : null };
+    }
+    return { ok: true, sparks: out };
+  }, { rl: ['bal', 60] });
+
+  /* One stock, in full: the definitive NAV price and its chart, the on-chain price for a size you
+     would actually trade, your own position, and your fills. `swap` and `sell` are two segments and
+     so are matched before this one. */
+  authed('GET', '/api/stocks/:symbol', async ({ user, params, query }) => {
+    const t = tokens.options(ctx).tokens.find((x) => String(x.symbol).toUpperCase() === String(params.symbol).toUpperCase());
+    if (!t) return { ok: false, error: 'unknown_token' };
+    const range = String(query.get('range') || '1D').toUpperCase();
+    const probeUsd = Math.min(25, Math.max(1, Number(query.get('usd')) || 10));
+    const addr = getAddress(ctx.db, user.id, 'base');
+    const [nav, q, ser, held, liveQty] = await Promise.all([
+      stocknav.prices(ctx, [t.symbol]).catch(() => ({})),
+      stockQuote({ symbol: t.symbol, usd: probeUsd }).catch(() => ({ error: 'no_route' })),
+      stocknav.series(ctx, t.symbol, range).catch(() => ({ range, points: [], changePct: null })),
+      require('./positions').list(ctx, user.id).catch(() => ({ positions: [] })),
+      (addr && ctx.chain && typeof ctx.chain.tokenBalance === 'function')
+        ? ctx.chain.tokenBalance(t.address, addr).catch(() => null)
+        : Promise.resolve(null),
+    ]);
+    const def = nav[t.symbol] || null;
+    let onchain = null;
+    if (!q.error && q.best && Number(q.best.amountOutText) > 0) {
+      const price = probeUsd / Number(q.best.amountOutText);
+      onchain = { venue: q.best.venue, priceUsd: Math.round(price * 1e8) / 1e8, impactPct: q.best.impactPct == null ? null : q.best.impactPct, usable: q.best.usable === true, hopsCount: q.best.hopsCount, probeUsd };
+    }
+    const deltaBps = onchain && def && def.priceUsd > 0 ? Math.round(((onchain.priceUsd - def.priceUsd) / def.priceUsd) * 10000) : null;
+    let position = (held && Array.isArray(held.positions))
+      ? held.positions.find((p) => String(p.symbol).toUpperCase() === t.symbol.toUpperCase()) || null
+      : null;
+    // Live on-chain balance is the source of truth so Holdings and Stock Detail always agree.
+    if (liveQty != null) {
+      if (liveQty > 0n) {
+        const priceUsd = def ? def.priceUsd : null;
+        const valueMicro = priceUsd != null ? ((liveQty * BigInt(Math.round(priceUsd * 1e6))) / (10n ** BigInt(t.decimals))).toString() : (position ? position.valueMicro : null);
+        const trackedQty = position && position.qty ? BigInt(position.qty) : 0n;
+        const trackedCost = position && position.costMicro != null ? BigInt(position.costMicro) : null;
+        // Scale cost basis to liveQty using average buy price so untracked transfers never inflate P&L.
+        const scaledCost = trackedCost != null && trackedCost > 0n && trackedQty > 0n
+          ? ((trackedCost * liveQty) / trackedQty).toString()
+          : (position ? position.costMicro : null);
+        const pnlMicro = valueMicro != null && scaledCost != null && BigInt(scaledCost) > 0n
+          ? (BigInt(valueMicro) - BigInt(scaledCost)).toString()
+          : null;
+        position = Object.assign({ symbol: t.symbol, decimals: t.decimals, costMicro: null, realizedMicro: null }, position || {}, {
+          qty: liveQty.toString(),
+          priceUsd,
+          valueMicro,
+          costMicro: scaledCost,
+          pnlMicro,
+        });
+      } else if (liveQty === 0n) {
+        position = null;
+      }
+    }
+    const activity = ctx.db.prepare('SELECT direction, qty, decimals, price_usd, usd_micro, buy_tx, created_at FROM stock_fills WHERE user_id = ? AND symbol = ? ORDER BY created_at DESC LIMIT 20').all(user.id, t.symbol);
+    return {
+      ok: true, symbol: t.symbol, name: t.name, decimals: t.decimals, logo: t.logo || null,
+      priceUsd: def ? def.priceUsd : null, priceAt: def ? def.updatedAt : null, priceStale: def ? def.stale : null,
+      series: ser, onchain, deltaBps, position, activity,
+      market: market.state(ctx.now ? ctx.now() : Date.now()),
+    };
+  }, { rl: ['bal', 90] });
+
+  /* naira on-ramp: a one-time bank account, Switch delivers USDC to the person's own address */
+  authed('GET', '/api/onramp/terms', async () => {
+    if (!onramp.configured(ctx)) return { ok: true, enabled: false };
+    const t = await onramp.terms(ctx);
+    return { ok: true, enabled: true, rate: t.rate, minimumKobo: t.minimumKobo, asset: t.asset, stale: !!t.stale };
+  }, { rl: ['bal', 60] });
+  authed('GET', '/api/onramp/mine', async ({ user }) => ({ orders: onramp.listFor(ctx, user.id) }), { rl: ['bal', 60] });
+  authed('POST', '/api/onramp/create', async ({ user, body }) => {
+    assertActive(user);
+    const addr = getAddress(ctx.db, user.id, 'base');
+    if (!addr) return { ok: false, error: 'no_wallet' };
+    const amountNgn = Number(body.amountNgn);
+    if (!(amountNgn > 0)) return { ok: false, error: 'bad_amount' };
+    const out = await onramp.initiate(ctx, { userId: user.id, amountNgn, walletAddress: addr });
+    return Object.assign({ ok: true }, out);
+  }, { rl: ['money', 20] });
+  authed('GET', '/api/onramp/:id', async ({ user, params }) => Object.assign({ ok: true }, await onramp.refresh(ctx, { userId: user.id, reference: String(params.id) })), { rl: ['bal', 120] });
+
+  /* bills: airtime, data, TV and electricity, paid in USDC and delivered by the aggregator */
+  authed('GET', '/api/bills/catalog', async () => bills.catalog(ctx), { rl: ['bal', 30] });
+  authed('GET', '/api/bills/variations/:service', async ({ params }) => ({ variations: await bills.variations(ctx, String(params.service)) }), { rl: ['bal', 60] });
+  authed('GET', '/api/bills/mine', async ({ user }) => ({ orders: bills.listFor(ctx, user.id) }), { rl: ['bal', 60] });
+  authed('POST', '/api/bills/quote', async ({ body }) => ({ ok: true, quote: await bills.quote(ctx, { serviceId: String(body.serviceId || ''), amountNgn: body.amountNgn }) }), { rl: ['money', 30] });
+  authed('POST', '/api/bills/prepare', async ({ user, body }) => {
+    assertActive(user);
+    const out = await bills.prepare(ctx, { userId: user.id, billersCode: body.billersCode, serviceId: body.serviceId, variationCode: body.variationCode, amountNgn: body.amountNgn, phone: body.phone });
+    return Object.assign({ ok: true }, out);
+  }, { rl: ['money', 20] });
+  authed('POST', '/api/bills/confirm', async ({ user, body }) => bills.confirm(ctx, { userId: user.id, ref: String(body.ref || ''), txHash: String(body.txHash || '') }), { rl: ['money', 30] });
+  /* The provider's callback. Unauthenticated by nature, so it answers with the one literal body
+     VTPass retries on and does the work afterwards: a reversal can give back USDC, and waiting for
+     that before answering is how a slow chain turns one callback into a retry storm. */
+  pub('POST', '/api/bills/webhook', async ({ body }) => {
+    const job = bills.webhook(ctx, body || {}).catch((e) => console.error('[dovi] bill webhook', e.message));
+    setImmediate(() => job);
+    return { response: 'success' };
+  }, { rl: ['pub', 240] });
+
   authed('GET', '/api/tokens/mine', async ({ user }) => tokens.listFor(ctx, user.id), { rl: ['bal', 120] });
-  pub('GET', '/api/tokens/claim/:id', async ({ params }) => tokens.publicView(ctx, params.id), { rl: ['public', 120] });
+  pub('GET', '/api/tokens/claim/:id', async ({ params }) => {
+    const v = tokens.publicView(ctx, params.id);
+    try { const p = await stocknav.prices(ctx, [v.symbol]); if (p[v.symbol]) { v.priceUsd = p[v.symbol].priceUsd; v.priceStale = p[v.symbol].stale; } } catch (e) {}
+    return v;
+  }, { rl: ['public', 120] });
   authed('POST', '/api/tokens/draft', async ({ user, body }) => {
     assertActive(user);
     const r = await resolveRecipient(ctx, body.to);
@@ -502,7 +926,7 @@ function createApp(ctx) {
   }, { rl: ['money', 30] });
   authed('POST', '/api/send/confirmed', async ({ user, body }) => {
     const amount = parseUsd(body.amount);
-    const out = await send.confirmDirect(ctx, { userId: user.id, txHash: body.txHash || null, from: body.address || null, to: parseAddress(body.to), amountMicro: amount, label: body.label });
+    const out = await send.confirmDirect(ctx, { userId: user.id, txHash: body.txHash || null, from: body.address || null, to: parseAddress(body.to), amountMicro: amount, label: body.label, note: body.note || null });
     const pl = body.paylink ? paylinks.get(ctx, String(body.paylink)) : null;
     if (pl && pl.userId !== user.id && out && (out.txHash || body.txHash || out.id)) paylinks.record(ctx, { paylinkId: pl.id, kind: 'direct', ref: out.txHash || body.txHash || out.id, amountMicro: amount, payerUserId: user.id });
     return out;
@@ -516,14 +940,28 @@ function createApp(ctx) {
   authed('POST', '/api/withdraw/:id/confirm', async ({ user, params, body }) => withdraw.confirm(ctx, { userId: user.id, id: params.id, txHash: body.txHash }), { rl: ['money', 90] });
   authed('GET', '/api/withdraw/:id', async ({ user, params }) => withdraw.get(ctx, { userId: user.id, id: params.id }), { rl: ['money', 90] });
   authed('GET', '/api/withdraw', async ({ user }) => ({ withdrawals: withdraw.list(ctx, user.id) }));
+  authed('GET', '/api/intents/options', async () => intents.options(ctx), { rl: ['bal', 120] });
+  authed('GET', '/api/intents/quotes', async ({ user }) => ({ quotes: intents.list(ctx, user.id) }), { rl: ['bal', 120] });
+  authed('POST', '/api/intents/deposit', async ({ user, body }) => assertActive(user) || intents.quoteDeposit(ctx, { userId: user.id, chain: body.chain, amountMicro: parseUsd(body.amount) }), { rl: ['money', 20] });
+  authed('POST', '/api/intents/deposit/:id/submit', async ({ user, params, body }) => intents.submit(ctx, { userId: user.id, id: params.id, txHash: body.txHash }), { rl: ['money', 60] });
+  authed('POST', '/api/intents/withdraw', async ({ user, body }) => assertActive(user) || intents.quoteWithdraw(ctx, { userId: user.id, chain: body.chain, to: body.to, amountMicro: parseUsd(body.amount) }), { rl: ['money', 20] });
+  authed('GET', '/api/intents/:id', async ({ user, params }) => intents.get(ctx, { userId: user.id, id: params.id }), { rl: ['bal', 120] });
+
   authed('GET', '/api/naira/options', async () => naira.options(ctx), { rl: ['bal', 120] });
   authed('POST', '/api/naira/buy', async ({ user, body }) => assertActive(user) || naira.buyStart(ctx, { userId: user.id, amountNgn: body.amountNgn, quoteId: body.quoteId || null }), { rl: ['money', 20] });
   authed('POST', '/api/naira/buy/:id/test-paid', async ({ user, params }) => naira.buyTestPaid(ctx, { userId: user.id, id: params.id }), { rl: ['money', 20] });
-  authed('POST', '/api/naira/sell/prepare', async ({ user, body }) => assertActive(user) || naira.sellPrepare(ctx, { userId: user.id, amountMicro: parseUsd(body.amount), bank: body.bank || {}, quoteId: body.quoteId || null }), { rl: ['money', 20] });
+  authed('POST', '/api/naira/sell/prepare', async ({ req, user, body }) => assertActive(user) || naira.sellPrepare(ctx, { userId: user.id, amountMicro: parseUsd(body.amount), bank: body.bank || {}, quoteId: body.quoteId || null, idempotencyKey: body.idempotencyKey || req.headers['idempotency-key'] || null }), { rl: ['money', 20] });
   authed('POST', '/api/naira/sell/:id/confirm', async ({ user, params, body }) => naira.sellConfirm(ctx, { userId: user.id, id: params.id, txHash: body.txHash }), { rl: ['money', 90] });
   authed('POST', '/api/naira/resolve', async ({ body }) => naira.resolveAccount(ctx, { bankCode: body.bankCode, accountNumber: body.accountNumber }), { rl: ['money', 40] });
   authed('GET', '/api/naira/orders/:id', async ({ user, params }) => naira.get(ctx, { userId: user.id, id: params.id }), { rl: ['money', 120] });
   authed('GET', '/api/naira/orders', async ({ user }) => ({ orders: naira.list(ctx, user.id) }));
+  authed('GET', '/api/v1/cards', async ({ user }) => cards.overview(ctx, user.id), { rl: ['money', 120], keyAuth: true });
+  authed('POST', '/api/v1/cards', async ({ user, body }) => assertActive(user) || cards.create(ctx, user.id, body || {}), { rl: ['money', 10], keyAuth: true });
+  authed('POST', '/api/v1/cards/:id/reveal', async ({ user, params }) => cards.reveal(ctx, user.id, params.id), { rl: ['money', 40], keyAuth: true });
+  authed('POST', '/api/v1/cards/:id/freeze', async ({ user, params }) => cards.freeze(ctx, user.id, params.id), { rl: ['money', 40], keyAuth: true });
+  authed('POST', '/api/v1/cards/:id/unfreeze', async ({ user, params }) => cards.unfreeze(ctx, user.id, params.id), { rl: ['money', 40], keyAuth: true });
+  authed('GET', '/api/v1/cards/:id/transactions', async ({ user, params }) => cards.transactions(ctx, user.id, params.id), { rl: ['money', 60], keyAuth: true });
+  authed('DELETE', '/api/v1/cards/:id', async ({ user, params }) => cards.remove(ctx, user.id, params.id), { rl: ['money', 20], keyAuth: true });
   authed('POST', '/api/v1/accounts/dynamic-session', async ({ user, body }) => assertActive(user) || dynamicAccounts.createDynamicSession(ctx, { userId: user.id, amount: body.amount || body.amountNgn, currency: body.currency, expiresInMinutes: body.expiresInMinutes, metadata: body.metadata }), { rl: ['money', 20], keyAuth: true });
   authed('GET', '/api/v1/accounts/dynamic-session/:id', async ({ user, params }) => dynamicAccounts.getDynamicSession(ctx, { userId: user.id, sessionId: params.id }), { rl: ['money', 120], keyAuth: true });
   authed('POST', '/api/v1/accounts/dynamic-session/:id/simulate-deposit', async ({ user, params }) => dynamicAccounts.simulateDeposit(ctx, { userId: user.id, sessionId: params.id }), { rl: ['money', 20], keyAuth: true });
@@ -603,7 +1041,7 @@ function createApp(ctx) {
   }, { rl: ['pay', 60] });
   authed('GET', '/api/v1/rails/limits', async () => ({ limits: await rails.limits(ctx) }), { keyAuth: true });
   admin('GET', '/api/admin/rails', async () => ({ health: await rails.health(ctx), events: rails.events(ctx, { limit: 30 }) }));
-  pub('POST', '/api/bankrail/webhook', async ({ rawBody, req }) => rails.inbound(ctx, { raw: rawBody || '', headers: req.headers }), { rl: ['public', 600], rawBody: true });
+  pub('POST', '/api/nuvion/webhook', async ({ rawBody, req }) => rails.inbound(ctx, { raw: rawBody || '', headers: req.headers }), { rl: ['public', 600], rawBody: true });
 
   /* live and locked rates */
   pub('GET', '/api/v1/rates', async () => ({ rate: await rates.live(ctx) }), { rl: ['pay', 120] });
@@ -688,7 +1126,38 @@ function createApp(ctx) {
 
   /* activity, notifications, agent, reports */
   const actFilter = (query) => ({ q: query.get('q') || '', group: query.get('group') || '', since: query.get('since'), until: query.get('until') });
-  authed('GET', '/api/activity', async ({ user, query }) => ({ activity: listActivity(ctx.db, user.id, { limit: query.get('limit'), before: query.get('before'), ...actFilter(query) }) }));
+  /* The EIP-712 message a smart wallet must actually sign: the original hash wrapped with the
+     chain id and the account, so a signature cannot be replayed. Built here because this side has
+     the hasher; nothing is signed server side. */
+  authed('POST', '/api/wallet/typed-data', async ({ user, body }) => {
+    const addr = getAddress(ctx.db, user.id, 'base');
+    if (!addr) throw new HttpError(409, 'no_wallet', 'There is no wallet on this account yet.');
+    let td = body && body.typedData;
+    if (typeof td === 'string') td = JSON.parse(td);
+    if (!td || typeof td !== 'object' || !td.domain || !td.types || !td.primaryType || !td.message) throw new HttpError(400, 'bad_typed_data', 'That signing request was not readable.');
+    const { hashTypedData } = require('viem');
+    const originalHash = hashTypedData(td);
+    const chainId = Number(ctx.cfg.base.chainId || 8453);
+    return {
+      replaySafe: {
+        domain: { name: 'Coinbase Smart Wallet', version: '1', chainId, verifyingContract: addr },
+        types: {
+          EIP712Domain: [{ name: 'name', type: 'string' }, { name: 'version', type: 'string' }, { name: 'chainId', type: 'uint256' }, { name: 'verifyingContract', type: 'address' }],
+          CoinbaseSmartWalletMessage: [{ name: 'hash', type: 'bytes32' }],
+        },
+        primaryType: 'CoinbaseSmartWalletMessage',
+        message: { hash: originalHash },
+      },
+    };
+  }, { rl: ['auth', 60] });
+
+  authed('GET', '/api/activity', async ({ user, query }) => {
+    // Money that arrived from outside the app is only known on chain, and this is where someone
+    // looks for it, so it is booked before the list is read. A scan in flight or throttled is fine:
+    // the row shows on the next open, and the notice arrives either way.
+    await require('./inbound').scan(ctx, user.id).catch(() => {});
+    return { activity: listActivity(ctx.db, user.id, { limit: query.get('limit'), before: query.get('before'), ...actFilter(query) }) };
+  });
   authed('GET', '/api/activity/export', async ({ user, query, res }) => {
     const csv = require('./activity').exportCsv(ctx.db, user.id, actFilter(query));
     audit(ctx.db, { actor: 'user:' + user.id, action: 'activity.export' });
@@ -747,7 +1216,77 @@ function createApp(ctx) {
   admin('GET', '/api/admin/users', async ({ query }) => ({ users: controls.listUsers(ctx, { q: query ? query.get('q') || '' : '', limit: query ? query.get('limit') : null }) }));
   admin('POST', '/api/admin/users/:id/hold', async ({ user, params, body }) => controls.setHold(ctx, { userId: params.id, on: !!body.on, reason: body.reason, actor: 'admin:' + user.id }));
   admin('POST', '/api/admin/users/:id/limits', async ({ user, params, body }) => controls.setLimits(ctx, { userId: params.id, perClaimMicro: body.perClaimMicro, perDayMicro: body.perDayMicro, actor: 'admin:' + user.id }));
-  admin('POST', '/api/admin/banner', async ({ user, body }) => controls.setBanner(ctx, { text: body.text, tone: body.tone, hours: body.hours, actor: 'admin:' + user.id }));
+  admin('POST', '/api/admin/banner', async ({ user, body }) => {
+    if (body.hours != null && body.hours !== '') {
+      const h = Number(body.hours);
+      if (!Number.isInteger(h) || h < 1 || h > 336) throw new HttpError(400, 'bad_hours', 'Hours must be between 1 and 336.');
+    }
+
+    const r = controls.setBanner(ctx, { text: body.text, tone: body.tone, hours: body.hours, linkUrl: body.linkUrl, linkLabel: body.linkLabel, actor: 'admin:' + user.id });
+    // an admin can also send the announcement to everyone's notifications (opt in per call, people can turn news off).
+    // The fan-out runs in small chunks after this response, so the admin gets an immediate answer.
+    if (r.banner && body.notify === true && ctx.notify) {
+      const stats = require('./announce').broadcast(ctx, { text: r.banner.text, linkUrl: r.banner.linkUrl || null, linkLabel: r.banner.linkLabel || null, actor: 'admin:' + user.id });
+      return { ...r, announce: { ref: stats.ref, queued: stats.users } };
+    }
+    return r;
+  });
+
+  // admin announcement screen: what is live now, how many people a notify would reach, and recent sends from the audit log
+  admin('GET', '/api/admin/announce', async () => {
+    const banner = controls.getBanner(ctx);
+    const users = Number(ctx.db.prepare('SELECT COUNT(*) AS n FROM users').get().n);
+    const recent = ctx.db.prepare("SELECT ts, actor, action, data FROM audit WHERE action IN ('admin.banner.set', 'admin.banner.clear', 'admin.announce', 'admin.announce.start') ORDER BY id DESC LIMIT 40").all().map((r) => {
+      let d = null; try { d = r.data ? JSON.parse(r.data) : null; } catch { d = null; }
+      let who = String(r.actor).replace(/^admin:/, '');
+      const uid = Number(who);
+      if (Number.isInteger(uid) && uid > 0) { const u = ctx.db.prepare('SELECT display_name FROM users WHERE id = ?').get(uid); if (u && u.display_name) who = u.display_name; }
+      return { at: r.ts, who, kind: r.action.replace('admin.', ''), text: d && d.text ? String(d.text).slice(0, 200) : null, tone: d && d.tone ? d.tone : null, linkUrl: d && d.linkUrl ? String(d.linkUrl) : null, linkLabel: d && d.linkLabel ? String(d.linkLabel) : null, queued: d && d.users != null ? d.users : null, notified: d && d.notified != null ? d.notified : null, ref: d && d.ref ? String(d.ref) : null };
+    });
+    /* a start row is only shown when its broadcast never wrote a finished row */
+    const finished = new Set(recent.filter((r) => r.kind === 'announce' && r.ref).map((r) => r.ref));
+    const recentOut = recent.filter((r) => r.kind !== 'announce.start' || !finished.has(r.ref)).slice(0, 20)
+      .map((r) => (r.kind === 'announce.start' ? { ...r, kind: 'announce', unfinished: true } : r));
+    return { banner, users, recent: recentOut };
+  });
+
+  admin('GET', '/api/admin/overview', async () => {
+    const now = ctx.now ? ctx.now() : Date.now();
+    const d0 = new Date(now);
+    const startOfTodayUtc = Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth(), d0.getUTCDate());
+    const last24h = now - 86400000;
+    const n = (sql, ...args) => Number(ctx.db.prepare(sql).get(...args).n || 0);
+    const totalUsers = n('SELECT COUNT(*) AS n FROM users');
+    const newToday = n('SELECT COUNT(*) AS n FROM users WHERE created_at >= ?', startOfTodayUtc);
+    const new24h = n('SELECT COUNT(*) AS n FROM users WHERE created_at >= ?', last24h);
+    const activeToday = n('SELECT COUNT(DISTINCT user_id) AS n FROM user_sessions WHERE last_seen_at >= ?', startOfTodayUtc);
+    const active24h = n('SELECT COUNT(DISTINCT user_id) AS n FROM user_sessions WHERE last_seen_at >= ?', last24h);
+    const txToday = n('SELECT COUNT(*) AS n FROM activity WHERE created_at >= ?', startOfTodayUtc);
+    const activeTxToday = n('SELECT COUNT(DISTINCT user_id) AS n FROM activity WHERE created_at >= ?', startOfTodayUtc);
+    const pushSubs = n('SELECT COUNT(DISTINCT user_id) AS n FROM push_subscriptions');
+    const referredUsers = n('SELECT COUNT(*) AS n FROM users WHERE invited_by IS NOT NULL');
+    const heldUsers = n('SELECT COUNT(*) AS n FROM users WHERE admin_frozen_at IS NOT NULL');
+    const openClaims = n("SELECT COUNT(*) AS n FROM claims WHERE status IN ('funded', 'pending')");
+    const waitlistCount = n('SELECT COUNT(*) AS n FROM waitlist');
+    const activeUsersToday = ctx.db.prepare("SELECT u.id, u.display_name AS name, MAX(s.last_seen_at) AS lastSeen, u.admin_frozen_at AS heldAt, (SELECT label FROM identities i WHERE i.user_id = u.id AND i.kind = 'x' LIMIT 1) AS xLabel, (SELECT label FROM identities i WHERE i.user_id = u.id AND i.kind IN ('email', 'google') LIMIT 1) AS mailLabel FROM user_sessions s JOIN users u ON u.id = s.user_id WHERE s.last_seen_at >= ? GROUP BY u.id ORDER BY lastSeen DESC LIMIT 50").all(startOfTodayUtc)
+      .map((r) => ({ id: r.id, name: r.name || ('user #' + r.id), target: r.xLabel || r.mailLabel || null, lastSeen: r.lastSeen, held: !!r.heldAt }));
+    const activeUsers24h = ctx.db.prepare("SELECT u.id, u.display_name AS name, MAX(s.last_seen_at) AS lastSeen, u.admin_frozen_at AS heldAt, (SELECT label FROM identities i WHERE i.user_id = u.id AND i.kind = 'x' LIMIT 1) AS xLabel, (SELECT label FROM identities i WHERE i.user_id = u.id AND i.kind IN ('email', 'google') LIMIT 1) AS mailLabel FROM user_sessions s JOIN users u ON u.id = s.user_id WHERE s.last_seen_at >= ? GROUP BY u.id ORDER BY lastSeen DESC LIMIT 50").all(last24h)
+      .map((r) => ({ id: r.id, name: r.name || ('user #' + r.id), target: r.xLabel || r.mailLabel || null, lastSeen: r.lastSeen, held: !!r.heldAt }));
+    const recentSignups = ctx.db.prepare("SELECT u.id, u.display_name AS name, u.created_at AS createdAt, u.invited_by AS invitedBy, u.admin_frozen_at AS heldAt, (SELECT label FROM identities i WHERE i.user_id = u.id AND i.kind = 'x' LIMIT 1) AS xLabel, (SELECT label FROM identities i WHERE i.user_id = u.id AND i.kind IN ('email', 'google') LIMIT 1) AS mailLabel FROM users u ORDER BY u.id DESC LIMIT 50").all()
+      .map((r) => ({ id: r.id, name: r.name || ('user #' + r.id), target: r.xLabel || r.mailLabel || null, createdAt: r.createdAt, isNewToday: r.createdAt >= startOfTodayUtc, invited: r.invitedBy != null, held: !!r.heldAt }));
+    const topReferrers = ctx.db.prepare('SELECT w.x_handle AS handle, w.ref_code AS code, (SELECT COUNT(*) FROM waitlist w2 WHERE w2.referred_by = w.id) + (SELECT COUNT(*) FROM users u WHERE u.invited_by = w.id) AS total FROM waitlist w ORDER BY total DESC, w.id ASC LIMIT 8').all()
+      .filter((r) => Number(r.total) > 0)
+      .map((r) => ({ handle: r.handle || r.code, code: r.code, referrals: Number(r.total) }));
+    let ngnRate = null;
+    try { const q = await fx.ngnQuote(ctx); if (q && q.rate) ngnRate = Math.round(Number(q.rate)); } catch { /* fx optional */ }
+    return { totalUsers, newToday, new24h, activeToday, active24h, txToday, activeTxToday, pushSubs, referredUsers, heldUsers, openClaims, waitlistCount, ngnRate, activeUsersToday, activeUsers24h, recentSignups, topReferrers };
+  });
+
+  admin('POST', '/api/admin/rate-push', async ({ user }) => {
+    const res = await require('./rate-notify').tick(ctx, { force: true });
+    audit(ctx.db, { actor: 'admin:' + user.id, action: 'admin.rate_push', data: res });
+    return res;
+  });
   pub('GET', '/api/banner', async () => ({ banner: controls.getBanner(ctx) }), { soft: true });
   admin('POST', '/api/admin/sweep', async () => claims.sweep(ctx));
 
@@ -780,17 +1319,86 @@ function createApp(ctx) {
   }
 
 
+  function renderProofShell(html, { netLabel, testnet, bodyHtml }) {
+    let out = html.replace(/<span class="chip [^"]*" id="net">([\s\S]*?)<\/span>/, (_, inner) => {
+      const svg = (/<svg[\s\S]*?<\/svg>/.exec(inner) || [''])[0];
+      return '<span class="chip ' + (testnet ? 'test' : 'live') + '" id="net">' + svg + attr(netLabel) + '</span>';
+    });
+    out = out.replace(/<main class="shell payshell" id="view" tabindex="-1">[\s\S]*?<\/main>/, () => '<main class="shell payshell" id="view" tabindex="-1">' + bodyHtml + '</main>');
+    return out;
+  }
+
+  async function serveProofOverviewPage(req, res) {
+    let html;
+    try { html = require('node:fs').readFileSync(require('node:path').join(ctx.cfg.publicDir, 'proof.html'), 'utf8'); } catch { return false; }
+    const st = require('./stats').cached(ctx);
+    const netLabel = st.testnet ? 'Test network' : 'Base';
+    const netChip = '<span class="chip ' + (st.testnet ? 'test' : 'live') + '">' + attr(st.network) + '</span>';
+    const blk = st.indexedToBlock != null ? '#' + Number(st.indexedToBlock).toLocaleString('en-US') : 'Live';
+    const contractRow = st.contract
+      ? '<div class="r"><span>Escrow contract</span>' + (st.explorerAddress ? '<a href="' + attr(st.explorerAddress + st.contract) + '" target="_blank" rel="noopener"><b>' + attr(st.contract.slice(0, 8) + '...' + st.contract.slice(-6)) + '</b></a>' : '<b>' + attr(st.contract.slice(0, 8) + '...' + st.contract.slice(-6)) + '</b>') + '</div>'
+      : '';
+    const bodyHtml = '<h1 class="sr">Payment proof and verification: DOVI</h1>'
+      + '<div class="card paycard"><div class="proof-top">' + netChip + '<span class="proof-st done">Live</span></div>'
+      + '<small class="proof-k">Escrow verification</small><h2 class="live-h">Verify payments on ' + attr(st.network) + '</h2>'
+      + '<div style="margin:14px 0 18px;border-radius:18px;overflow:hidden;border:1px solid var(--line);background:var(--white)"><picture><source srcset="/brand/proof-onchain.avif" type="image/avif"><img src="/brand/proof-onchain.webp" alt="On chain escrow verification illustration in dark green 3d glass" width="1600" height="905" loading="lazy" decoding="async" style="display:block;width:100%;max-width:100%;height:auto;border-radius:18px"></picture></div>'
+      + '<div class="card"><dl class="rows">'
+      + contractRow
+      + '<div class="r"><dt>Indexed block</dt><dd><b>' + attr(blk) + '</b></dd></div>'
+      + '<div class="r"><dt>Settlement asset</dt><dd><b>USDC on ' + attr(st.network) + '</b></dd></div>'
+      + '</dl></div>'
+      + '<p class="note" style="text-align:center">Every DOVI payment has a public cryptographic receipt on ' + attr(st.network) + '. Anyone can check the escrow and settlement on the block explorer.</p>'
+      + '<a class="btn block mint" href="https://dovi.finance/">Pay anyone by handle with DOVI</a></div>';
+    html = renderProofShell(html, { netLabel, testnet: !!st.testnet, bodyHtml });
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', ...secHeaders() });
+    if (req.method === 'HEAD') { res.end(); return true; }
+    res.end(html); return true;
+  }
+
   async function serveProofPage(req, res, pathname) {
     let html;
     try { html = require('node:fs').readFileSync(require('node:path').join(ctx.cfg.publicDir, 'proof.html'), 'utf8'); } catch { return false; }
     let title = 'DOVI receipt'; let desc = 'A payment receipt shared from DOVI. Anyone can check it on the block explorer.';
+    let v = null;
     try {
-      const v = receipts.view(ctx, pathname.split('/')[2], { count: false });
+      v = receipts.view(ctx, pathname.split('/')[2], { count: false });
       if (v) { title = 'Receipt: ' + formatUsd(BigInt(v.amountMicro)) + (v.role === 'sender' ? ' sent to ' + v.to : ' from ' + v.from) + ' | DOVI'; desc = 'A DOVI payment receipt on ' + v.network + '. The transactions can be checked on the block explorer.'; }
     } catch { /* keep defaults */ }
-    const img = ctx.cfg.ogImage || (ctx.cfg.publicUrl + '/brand/dovi-og-background-20260828.png');
-    const meta = '<title>' + attr(title) + '</title><meta name="description" content="' + attr(desc) + '"><meta name="robots" content="noindex"><meta name="dovi-app" content="' + attr(ctx.cfg.publicUrl) + '"><meta property="og:url" content="' + attr(ctx.cfg.payBaseUrl + pathname) + '"><meta property="og:type" content="website"><meta property="og:site_name" content="DOVI"><meta property="og:title" content="' + attr(title) + '"><meta property="og:description" content="' + attr(desc) + '"><meta property="og:image" content="' + attr(img) + '"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="' + attr(title) + '"><meta name="twitter:description" content="' + attr(desc) + '"><meta name="twitter:image" content="' + attr(img) + '">';
-    html = html.replace(/<title>[\s\S]*?<\/title>/, () => meta);
+    const img = ctx.cfg.ogImage || (ctx.cfg.publicUrl + '/brand/og.jpg');
+    const meta = '<title>' + attr(title) + '</title><meta name="description" content="' + attr(desc) + '"><meta name="robots" content="noindex"><meta name="dovi-app" content="' + attr(ctx.cfg.publicUrl) + '"><meta property="og:url" content="' + attr(ctx.cfg.payBaseUrl + pathname) + '"><meta property="og:type" content="website"><meta property="og:site_name" content="DOVI"><meta property="og:title" content="' + attr(title) + '"><meta property="og:description" content="' + attr(desc) + '"><meta property="og:image" content="' + attr(img) + '"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="' + attr(title) + '"><meta name="twitter:description" content="' + attr(desc) + '"><meta name="twitter:image" content="' + attr(img) + '">';
+    html = html.replace(/<title>[\s\S]*?<meta name="twitter:image:alt"[^>]*>/, () => meta);
+    if (!html.includes(meta)) html = html.replace(/<title>[\s\S]*?<\/title>/, () => meta);
+    const STATUS_MAP = { funded: ['Waiting to be claimed', 'wait'], claimed: ['Claimed', 'done'], returned: ['Taken back by the sender', 'back'] };
+    const netLabel = v ? (v.testnet ? 'Test network' : v.network) : (ctx.cfg.base.testnet ? 'Test network' : 'Base');
+    const testnet = v ? !!v.testnet : !!ctx.cfg.base.testnet;
+    let bodyHtml;
+    if (!v) {
+      bodyHtml = '<h1 class="sr">' + attr(title) + '</h1><div class="card paycard"><div class="pay-gone"><span aria-hidden="true">?</span><h2>This receipt is not available</h2><p>The link may have been turned off by the person who shared it.</p><a class="btn block" href="/">Go to DOVI</a></div></div>';
+    } else {
+      const st = STATUS_MAP[v.status] || [v.status, 'wait'];
+      const roleTitle = v.role === 'sender' ? 'Payment sent' : 'Payment received';
+      const when = v.claimedAt || v.returnedAt || v.sentAt;
+      const whenTxt = when ? new Date(when).toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : '';
+      const txRow = (label, hash) => {
+        if (!hash) return '';
+        const short = hash.slice(0, 8) + '...' + hash.slice(-6);
+        return '<div class="r"><dt>' + attr(label) + '</dt><dd>' + (v.explorerTx ? '<a href="' + attr(v.explorerTx + hash) + '" target="_blank" rel="noopener"><b>' + attr(short) + '</b></a>' : '<b>' + attr(short) + '</b>') + '</dd></div>';
+      };
+      const txs = v.txs && (v.txs.send || v.txs.claim || v.txs.reclaim)
+        ? '<h3 class="mini">On the chain</h3><div class="card"><dl class="rows">' + txRow('Payment sent', v.txs.send) + txRow('Claimed', v.txs.claim) + txRow('Taken back', v.txs.reclaim) + '</dl></div>'
+        : '';
+      bodyHtml = '<h1 class="sr">' + attr(title) + '</h1><div class="card paycard proof"><div class="proof-top"><span class="chip ' + (v.testnet ? 'test' : 'live') + '">' + attr(v.network) + (v.testnet ? ', test network' : '') + '</span><span class="proof-st ' + attr(st[1]) + '">' + attr(st[0]) + '</span></div>'
+        + '<small class="proof-k">' + attr(roleTitle) + '</small><div class="proof-amt">' + attr(formatUsd(BigInt(v.amountMicro))) + '</div><div class="proof-ft">USDC</div>'
+        + '<div class="card"><dl class="rows"><div class="r"><dt>From</dt><dd><b>' + attr(v.from || 'Sender') + '</b></dd></div><div class="r"><dt>To</dt><dd><b>' + attr(v.to) + '</b></dd></div>'
+        + (whenTxt ? '<div class="r"><dt>Date</dt><dd><b>' + attr(whenTxt) + '</b></dd></div>' : '')
+        + (v.feeMicro && v.feeMicro !== '0' ? '<div class="r"><dt>DOVI fee</dt><dd><b>' + attr(formatUsd(BigInt(v.feeMicro))) + '</b></dd></div>' : '')
+        + (v.note ? '<div class="r"><dt>Note</dt><dd><b>' + attr(v.note) + '</b></dd></div>' : '')
+        + '</dl></div>'
+        + txs
+        + '<p class="note" style="text-align:center">This receipt was shared by one of the people in the payment. Anyone can check the transactions on the block explorer.</p>'
+        + '<a class="btn block mint" href="https://dovi.finance/">Pay anyone by handle with DOVI</a></div>';
+    }
+    html = renderProofShell(html, { netLabel, testnet, bodyHtml });
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', ...secHeaders() });
     if (req.method === 'HEAD') { res.end(); return true; }
     res.end(html); return true;
@@ -848,7 +1456,11 @@ function createApp(ctx) {
       if (!res.headersSent) json(res, status, e && e.details ? { error: code, message, details: e.details } : { error: code, message }, secHeaders());
     };
     try {
-      if (pathname.startsWith('/cdpapi') || pathname.startsWith('/cdpwallet')) return ctx.cdpProxy(req, res, url);
+      if (pathname.startsWith('/cdpapi') || pathname.startsWith('/cdpwallet')) {
+        if (!hit('cdp:' + clientIp(req), 180, 60000)) throw new HttpError(429, 'rate_limited', 'Too many requests. Please slow down.');
+        if (req.headers.origin && !originOk(req, ctx.cfg.publicUrl)) throw new HttpError(403, 'bad_origin', 'That request was blocked.');
+        return ctx.cdpProxy(req, res, url);
+      }
       const m = router.match(req.method === 'HEAD' ? 'GET' : req.method, pathname);
       if (m) {
         const { route, params } = m;
@@ -858,16 +1470,19 @@ function createApp(ctx) {
         /* API keys are honoured only on routes that opt in with keyAuth. /api/v1/keys stays session-cookie only. */
         if (!user && bearer && route.opts.keyAuth) {
           const key = devkeys.resolve(ctx, bearer);
+          if (key && key.mode === 'test' && ctx.cfg.doviEnv === 'production' && !ctx.cfg.base.testnet) {
+            throw new HttpError(403, 'test_key_on_mainnet', 'Test mode API keys cannot be used on Base mainnet.');
+          }
           if (key) { user = ctx.db.prepare('SELECT * FROM users WHERE id = ?').get(key.userId) || null; if (user) req.__apiKey = key; }
         }
         if (req.__apiKey && !hit('key:' + req.__apiKey.keyId, 120, 60000)) throw new HttpError(429, 'rate_limited', 'Too many requests. Please slow down.');
-        if (req.method !== 'GET' && req.method !== 'HEAD' && !originOk(req, ctx.cfg.publicUrl) && !req.__apiKey && !(pathname.startsWith('/api/waitlist/') && waitlistOriginOk(req)) && !(req.url.startsWith('/api/waitlist/x/callback')) && !(req.url.startsWith('/api/auth/x/callback')) && !(req.url.startsWith('/api/csp-report')) && pathname !== '/mcp' && pathname !== '/unsubscribe' && pathname !== '/api/bankrail/webhook') throw new HttpError(403, 'bad_origin', 'That request was blocked.');
+        if (req.method !== 'GET' && req.method !== 'HEAD' && !originOk(req, ctx.cfg.publicUrl) && !req.__apiKey && !(pathname.startsWith('/api/waitlist/') && waitlistOriginOk(req)) && !(req.url.startsWith('/api/waitlist/x/callback')) && !(req.url.startsWith('/api/auth/x/callback')) && !(req.url.startsWith('/api/csp-report')) && pathname !== '/mcp' && pathname !== '/unsubscribe' && pathname !== '/api/nuvion/webhook' && pathname !== '/api/bills/webhook') throw new HttpError(403, 'bad_origin', 'That request was blocked.');
         if (route.opts.rl) { const [bucket, max] = route.opts.rl; if (!hit(bucket + ':' + route.re.source + ':' + clientIp(req), max, 60000)) throw new HttpError(429, 'rate_limited', 'Too many requests. Please slow down.'); }
         req.__uid = user ? user.id : null;
         if (req.__apiKey && !devkeys.scoped(req.__apiKey, pathname)) throw new HttpError(403, 'insufficient_scope', 'That key is not allowed to use this endpoint.');
         if (req.__apiKey && !devkeys.allows(req.__apiKey.scopes, req.method)) throw new HttpError(403, 'insufficient_scope', 'That key cannot make this kind of request.');
         if (route.opts.auth && !user) throw new HttpError(401, 'sign_in_required', 'Please sign in.');
-        if (route.opts.admin && !(ctx.cfg.admins.includes(String(identity).toLowerCase()) || ctx.cfg.admins.includes('user:' + user.id))) throw new HttpError(403, 'forbidden', 'Not allowed.');
+        if (route.opts.admin && !require('./admincheck').isAdmin(ctx, user, identity)) throw new HttpError(403, 'forbidden', 'Not allowed.');
         let rawBody = null;
         let body = {};
         if (req.method === 'POST' && pathname !== '/unsubscribe') {
@@ -876,6 +1491,7 @@ function createApp(ctx) {
             try { body = JSON.parse(rawBody || '{}'); } catch { body = {}; }
           } else body = await readJson(req);
         }
+        if (user && !req.__apiKey && txpin.isSpend(req.method, pathname)) txpin.assertSpend(ctx, user, body);
         const startedApi = Date.now();
         const out = await route.handler({ req, res, params, query: url.searchParams, body, rawBody, identity, user });
         if (req.__apiKey) devkeys.record(ctx, { keyId: req.__apiKey.keyId, userId: req.__apiKey.userId, method: req.method, path: pathname, status: 200, ms: Date.now() - startedApi });
@@ -890,6 +1506,7 @@ function createApp(ctx) {
       if ((req.method === 'GET' || req.method === 'HEAD') && LEGAL[pathname.replace(/\/$/, '')]) { const html = legal.render(ctx, LEGAL[pathname.replace(/\/$/, '')]); if (html) { sendHtml(res, 200, html); return; } }
       const gvPage = /^\/g\/\d{1,10}$/.test(pathname);
       if (gvPage && (req.method === 'GET' || req.method === 'HEAD')) { if (await serveGiveawayPage(req, res, pathname)) return; }
+      if ((pathname === '/proof' || pathname === '/proof/') && (req.method === 'GET' || req.method === 'HEAD')) { if (await serveProofOverviewPage(req, res)) return; }
       const proofPage = /^\/r\/[2-9a-hj-km-np-zA-HJ-NP-Z]{12}$/.test(pathname);
       if (proofPage && (req.method === 'GET' || req.method === 'HEAD')) { if (await serveProofPage(req, res, pathname)) return; }
       const payPage = /^\/(?:pay\/@?[A-Za-z0-9_]{1,15}|p\/[2-9a-hj-km-np-zA-HJ-NP-Z]{8})$/.test(pathname);
@@ -924,7 +1541,7 @@ function createApp(ctx) {
 }
 
 function notFoundHtml() {
-  return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Page not found | DOVI</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f3efe6;color:#07130f;font:16px/1.45 system-ui,sans-serif}main{max-width:28rem;padding:32px 20px;text-align:center}.mark{margin:0 0 18px;font-weight:900;letter-spacing:.14em}h1{margin:0 0 8px;font-size:32px;line-height:1.1}p{margin:0 0 20px}nav{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}a{display:inline-block;padding:12px 16px;border-radius:12px;font-weight:800;text-decoration:none}a.mint{background:#24e47d;color:#07130f}a.ghost{color:#07130f;border:1px solid #07130f}</style></head><body><main><p class="mark">DOVI</p><h1>Page not found</h1><p>That link does not go anywhere.</p><nav><a class="mint" href="/app">Open DOVI</a><a class="ghost" href="/">Home</a></nav></main></body></html>';
+  return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Page not found | DOVI</title><link rel="manifest" href="/manifest.json"><meta name="theme-color" content="#f3efe6"><link rel="icon" href="/mark.svg" type="image/svg+xml"><link rel="apple-touch-icon" sizes="180x180" href="/brand/pwa/apple-touch-icon-180.png"><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f3efe6;color:#07130f;font:16px/1.45 system-ui,sans-serif}main{max-width:28rem;padding:32px 20px;text-align:center}.mark{margin:0 0 18px;font-weight:900;letter-spacing:.14em}h1{margin:0 0 8px;font-size:32px;line-height:1.1}p{margin:0 0 20px}nav{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}a{display:inline-block;padding:12px 16px;border-radius:12px;font-weight:800;text-decoration:none}a.mint{background:#24e47d;color:#07130f}a.ghost{color:#07130f;border:1px solid #07130f}</style></head><body><main><p class="mark">DOVI</p><h1>Page not found</h1><p>That link does not go anywhere.</p><nav><a class="mint" href="/app">Open DOVI</a><a class="ghost" href="/">Home</a></nav></main><script type="module" src="/js/pwa.js?v=dev"></script></body></html>';
 }
 
 module.exports = { createApp };

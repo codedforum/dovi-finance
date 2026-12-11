@@ -1,7 +1,7 @@
-import { api } from './api.js?v=a94284768e';
-import { esc, usd, fmtDateTime } from './format.js?v=a94284768e';
-import { busy, copy, errorText, toast, sheet } from './ui.js?v=a94284768e';
-import { backBar } from './flow.js?v=a94284768e';
+import { api } from './api.js?v=22c82d45fc';
+import { esc, usd, fmtDateTime } from './format.js?v=22c82d45fc';
+import { busy, copy, errorText, toast, sheet } from './ui.js?v=22c82d45fc';
+import { backBar } from './flow.js?v=22c82d45fc';
 
 const STATUS = { issued: 'Issued', paid: 'Paid', cancelled: 'Cancelled' };
 const money = (inv) => (inv.currency === 'NGN' && inv.amountFormattedNgn ? inv.amountFormattedNgn : usd(inv.amountMicro));
@@ -36,12 +36,46 @@ export async function renderInvoices(root, session) {
     + '<p class="err" id="imsg" role="alert" hidden></p>'
     + '<button class="btn block mint lg" id="igo" type="submit" style="margin-top:14px">Create invoice</button>'
     + '</form>'
+    // What the client will see, while it is being written: the same fields, no surprises.
+    + '<aside class="inv-preview" id="ipv" aria-label="Preview of the invoice" aria-live="polite"></aside>'
     + '<h2 class="sec">Your invoices</h2><div class="list" id="ilist"></div>';
 
   const f = root.querySelector('#if');
   const items = root.querySelector('#items');
   const msg = root.querySelector('#imsg');
+  const pv = root.querySelector('#ipv');
   let n = 1;
+
+  /* The preview reads the form, it never writes to it, and it says what it cannot know yet
+     instead of showing a confident zero. */
+  const money = (v, cur) => (cur === 'NGN' ? '₦' : '$') + Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  function paint() {
+    if (!pv || !pv.isConnected) return;
+    const cur = f.querySelector('#icur').value;
+    const title = f.querySelector('#it').value.trim();
+    const client = f.querySelector('#ic').value.trim();
+    const email = f.querySelector('#ie').value.trim();
+    const due = f.querySelector('#idue').value.trim();
+    const rows = [...items.querySelectorAll('.irow')].map((r) => ({
+      d: r.querySelector('[data-desc]').value.trim(),
+      q: Number(r.querySelector('[data-qty]').value || 0),
+      p: Number(r.querySelector('[data-price]').value || 0),
+    })).filter((x) => x.d || x.p);
+    const total = rows.reduce((a, x) => a + x.q * x.p, 0);
+    const when = new Date(Date.now() + (Number(due) || 0) * 86400000);
+    pv.innerHTML = '<div class="ipv-card">'
+      + '<div class="ipv-h"><span class="ipv-brand">DOVI</span><span class="ipv-tag">Preview</span></div>'
+      + '<h3 class="ipv-title">' + esc(title || 'Your invoice') + '</h3>'
+      + '<div class="ipv-parties"><div><small>From</small><b>You</b></div><div><small>Billed to</small><b>' + esc(client || 'Client name') + '</b>' + (email ? '<span>' + esc(email) + '</span>' : '') + '</div></div>'
+      + '<div class="ipv-when"><span>Due ' + esc(when.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })) + '</span><span>' + (cur === 'NGN' ? 'Naira' : 'US dollars') + '</span></div>'
+      + (rows.length ? '<table class="ipv-t"><tbody>' + rows.map((x) => '<tr><td>' + esc(x.d || 'Item') + '<small>' + x.q + ' x ' + money(x.p, cur) + '</small></td><td class="num">' + money(x.q * x.p, cur) + '</td></tr>').join('') + '</tbody></table>' : '<p class="ipv-empty">Add an item and it appears here.</p>')
+      + '<div class="ipv-total"><span>Total due</span><b>' + money(total, cur) + '</b></div>'
+      + '</div>';
+  }
+  f.addEventListener('input', paint);
+  f.addEventListener('change', paint);
+  items.addEventListener('click', () => setTimeout(paint, 0));
+  paint();
 
   const wire = (row) => {
     const rm = row.querySelector('[data-remove]');

@@ -1,10 +1,10 @@
-import { downloadReceipt } from './receipt.js?v=a94284768e';
-import { api, until } from './api.js?v=a94284768e';
-import * as wallet from './wallet.js?v=a94284768e';
-import { esc, usd, timeAgo, inTime, fmtDateTime } from './format.js?v=a94284768e';
-import { busy, copy, errorText, toast, sheet } from './ui.js?v=a94284768e';
-import { recipientCard, wireAvatars } from './people.js?v=a94284768e';
-import { particles } from './fx.js?v=a94284768e';
+import { downloadReceipt } from './receipt.js?v=22c82d45fc';
+import { api, until } from './api.js?v=22c82d45fc';
+import * as wallet from './wallet.js?v=22c82d45fc';
+import { esc, usd, timeAgo, inTime, fmtDateTime } from './format.js?v=22c82d45fc';
+import { busy, copy, errorText, toast, sheet } from './ui.js?v=22c82d45fc';
+import { recipientCard, wireAvatars } from './people.js?v=22c82d45fc';
+import { particles } from './fx.js?v=22c82d45fc';
 
 const STATUS = { funded: 'Waiting to be claimed', expired: 'Expired', claimed: 'Claimed', returned: 'Taken back', draft: 'Not sent' };
 const KIND = {
@@ -43,6 +43,44 @@ function histRow(x) {
   const who = x.counterparty ? ' ' + esc(x.counterparty) : '';
   const tail = x.kind === 'claim_returned' ? ', you got it back in full' : '';
   return '<div class="item tap" role="button" tabindex="0" data-act="' + esc(x.id) + '" data-ref="' + esc(x.ref || '') + '" data-kind="' + esc(x.kind) + '"><div class="ico' + (inb ? ' in' : '') + '" aria-hidden="true">' + esc(k[0]) + '</div><div class="mid"><div class="t">' + esc(k[1]) + who + '</div><div class="d">' + esc(fmtDateTime(x.createdAt)) + ', ' + esc(timeAgo(x.createdAt)) + esc(tail) + '</div></div><div class="amt' + (inb ? ' pos' : '') + '">' + (x.amountText ? esc(x.amountText) : (neutral ? '' : inb ? '+' : '-') + esc(usd(x.amountMicro).replace('-', ''))) + '</div></div>';
+}
+
+let explorerCache = 'https://basescan.org/tx/';
+let explorerLoaded = false;
+function warmExplorer() {
+  if (explorerLoaded) return;
+  explorerLoaded = true;
+  api('/api/chains').then((ch) => {
+    const ex = ((ch.chains || []).find((c) => c.id === 'base') || {}).explorerTx;
+    if (ex) explorerCache = ex;
+  }).catch(() => {});
+}
+
+/* Every row opens something instantaneously (<5ms). A claim has its own rich page; a send, a receive or a swap has this one:
+   what it was, how much, when, with whom and the reference, with the explorer when there is a hash. */
+export function openTxDetail(x) {
+  warmExplorer();
+  const k = KIND[x.kind] || ['•', String(x.kind || 'Activity').replace(/_/g, ' '), false];
+  const inb = k[2];
+  const explorer = explorerCache || 'https://basescan.org/tx/';
+  const ref = String(x.ref || '');
+  const isHash = /^0x[0-9a-f]{64}$/i.test(ref);
+  const amount = x.amountText || (x.amountMicro != null ? usd(x.amountMicro) : '');
+  const row = (label, value) => value ? '<div class="r"><span>' + esc(label) + '</span><b>' + value + '</b></div>' : '';
+  const s = sheet('<div class="rv"><div class="dh"><h2>' + esc(k[1]) + (x.counterparty ? ' ' + esc(x.counterparty) : '') + '</h2><span class="chip sm">' + esc(String(x.kind || 'payment').replace(/_/g, ' ')) + '</span></div>'
+    + '<p class="act-amt' + (inb ? ' in' : '') + '">' + (inb ? '+' : '') + esc(amount) + '</p>'
+    + '<div class="card rv-rows"><div class="rows">'
+    + row('When', esc(fmtDateTime(x.createdAt)) + ' <span class="muted">(' + esc(timeAgo(x.createdAt)) + ')</span>')
+    + row('With', esc(x.counterparty || 'DOVI'))
+    + row('Status', esc(x.status === 'done' ? 'Done' : String(x.status || 'Done')))
+    + row('Reference', isHash ? (explorer ? '<a href="' + esc(explorer + ref) + '" target="_blank" rel="noopener">' + esc(ref.slice(0, 8) + '…' + ref.slice(-6)) + '</a>' : esc(ref.slice(0, 8) + '…' + ref.slice(-6))) : (ref ? esc(ref.slice(0, 20)) : 'None'))
+    + '</div></div>'
+    + (isHash && explorer ? '<a class="btn block ghost" href="' + esc(explorer + ref) + '" target="_blank" rel="noopener" style="margin-top:12px">View on the block explorer</a>' : '')
+    + (ref ? '<button class="btn block ghost" id="cpref" type="button" style="margin-top:8px">Copy reference</button>' : '')
+    + '<button class="btn block" id="c" type="button" style="margin-top:8px">Close</button></div>', { label: 'Activity details', cls: 'rvback' });
+  const cp = s.el.querySelector('#cpref');
+  if (cp) cp.addEventListener('click', async () => { if (await copy(ref)) toast({ title: 'Reference copied', ms: 2000 }); });
+  s.el.querySelector('#c').addEventListener('click', s.close);
 }
 
 const STEPS = [['prep', 'Refund prepared'], ['send', 'Sending your refund'], ['confirm', 'Confirming on the network'], ['done', 'Money back in your account']];
@@ -93,12 +131,21 @@ function timeline(d) {
   return '<ol class="tl">' + ev.map((e) => '<li class="' + e.tone + '"><span class="dot" aria-hidden="true"></span><div><b>' + esc(e.h) + '</b>' + (e.t ? '<time>' + esc(fmtDateTime(e.t)) + '</time>' : '') + '<small>' + esc(e.s) + '</small></div></li>').join('') + '</ol>';
 }
 
-export async function openDetail(claimId, { reload = () => {} } = {}) {
-  const s = sheet('<div class="rv"><div class="skeleton" style="height:240px"></div></div>', { label: 'Payment details', cls: 'rvback' });
+export async function openDetail(claimId, { reload = () => {}, preview = null } = {}) {
+  const initHtml = preview
+    ? '<div class="rv"><div class="dh"><h2>' + esc(preview.counterparty || 'Payment') + '</h2><span class="chip sm">Loading details</span></div><p class="act-amt">' + esc(usd(preview.amountMicro || 0)) + '</p><div class="skeleton" style="height:140px;margin-top:12px"></div></div>'
+    : '<div class="rv"><div class="skeleton" style="height:240px"></div></div>';
+  const s = sheet(initHtml, { label: 'Payment details', cls: 'rvback' });
   let d;
   try { d = await api('/api/claims/' + claimId + '/detail'); } catch (e) { s.set('<div class="rv"><h2>Not available</h2><p class="err">' + esc(errorText(e)) + '</p><button class="btn block" id="c" type="button">Close</button></div>'); s.el.querySelector('#c').addEventListener('click', s.close); return; }
-  const prof = d.kind === 'x' ? await api('/api/recipient/preview', { method: 'POST', body: { to: d.to } }).catch(() => null) : null;
-  const person = { profile: prof && prof.profile, label: d.to, hasAccount: !!(prof && prof.hasAccount) };
+  const person = { profile: null, label: d.to, hasAccount: false };
+  if (d.kind === 'x') {
+    api('/api/recipient/preview', { method: 'POST', body: { to: d.to } }).then((prof) => {
+      if (!prof || !s.el.isConnected) return;
+      const rc = s.el.querySelector('.rcard');
+      if (rc) { rc.outerHTML = recipientCard({ profile: prof.profile, label: d.to, hasAccount: !!prof.hasAccount }, { compact: true }); wireAvatars(s.el); }
+    }).catch(() => {});
+  }
   const tx = (h, label) => (h ? '<div class="r"><span>' + esc(label) + '</span>' + (d.explorerTx ? '<a href="' + esc(d.explorerTx + h) + '" target="_blank" rel="noopener"><b>' + esc(h.slice(0, 8) + '…' + h.slice(-6)) + '</b></a>' : '<b>' + esc(h.slice(0, 8) + '…' + h.slice(-6)) + '</b>') + '</div>' : '');
   const open = ['funded', 'expired'].includes(d.status) && d.role === 'sender';
   const reclaimAt = (d.lockUntil || d.expiry || 0) * 1000;
@@ -145,7 +192,9 @@ const GROUPS = [['', 'All'], ['sent', 'Sent'], ['received', 'Received'], ['retur
 const RANGES = [['', 'All time'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days']];
 
 export async function renderActivity(root) {
-  root.innerHTML = '<h2 class="sec">Waiting to be claimed</h2><div class="list" id="cl"><div class="skeleton" style="height:70px"></div></div><div class="hist-head"><h2 class="sec" style="margin:0">History</h2><span class="hist-links"><a class="btn sm ghost" href="#statements">Statements</a><a class="btn sm ghost" id="csv" href="/api/activity/export" download>Export CSV</a></span></div><div class="afilter"><div class="asearch"><input class="input" id="aq" type="search" placeholder="Search a name, handle or email" autocomplete="off" aria-label="Search history"></div><div class="agroups" id="ag">' + GROUPS.map((g, i) => '<button type="button" class="chip" data-g="' + g[0] + '" aria-pressed="' + (i === 0) + '">' + g[1] + '</button>').join('') + '</div><select class="input arange" id="ar" aria-label="Date range">' + RANGES.map((r) => '<option value="' + r[0] + '">' + r[1] + '</option>').join('') + '</select></div><div class="list" id="al"><div class="skeleton" style="height:60px"></div><div class="skeleton" style="height:60px"></div></div><button class="btn block ghost" id="more" type="button" hidden style="margin-top:10px">Load more</button>';
+  root.innerHTML = '<div class="seg" role="tablist" aria-label="Activity"><button class="seg-b" role="tab" type="button" data-t="history" id="tab-history" aria-controls="pane-history" aria-selected="true">All activity</button><button class="seg-b" role="tab" type="button" data-t="waiting" id="tab-waiting" aria-controls="pane-waiting" aria-selected="false">Waiting to be claimed <span class="seg-n" id="cln" hidden>0</span></button></div>'
+    + '<section id="pane-waiting" role="tabpanel" aria-labelledby="tab-waiting" hidden><div class="list" id="cl"><div class="skeleton" style="height:70px"></div><div class="skeleton" style="height:70px"></div></div></section>'
+    + '<section id="pane-history" role="tabpanel" aria-labelledby="tab-history"><div class="hist-head"><h2 class="sec" style="margin:0">History</h2><span class="hist-links"><a class="btn sm ghost" href="#statements">Statements</a><a class="btn sm ghost" id="csv" href="/api/activity/export" download>Export CSV</a></span></div><div class="afilter"><div class="asearch"><input class="input" id="aq" type="search" placeholder="Search a name, handle or email" autocomplete="off" aria-label="Search history"></div><div class="agroups" id="ag">' + GROUPS.map((g, i) => '<button type="button" class="chip" data-g="' + g[0] + '" aria-pressed="' + (i === 0) + '">' + g[1] + '</button>').join('') + '</div><select class="input arange" id="ar" aria-label="Date range">' + RANGES.map((r) => '<option value="' + r[0] + '">' + r[1] + '</option>').join('') + '</select></div><div class="list" id="al"><div class="skeleton" style="height:60px"></div><div class="skeleton" style="height:60px"></div></div><button class="btn block ghost" id="more" type="button" hidden style="margin-top:10px">Load more</button></section>';
   const cl = root.querySelector('#cl'); const al = root.querySelector('#al'); const more = root.querySelector('#more');
   let claims = []; let hist = []; let group = ''; let range = ''; let q = ''; let timer = null; let seq = 0;
   const params = (extra = {}) => { const p = new URLSearchParams(); if (q) p.set('q', q); if (group) p.set('group', group); if (range) p.set('since', String(Date.now() - Number(range) * 86400000)); Object.entries(extra).forEach(([k, v]) => p.set(k, String(v))); return p; };
@@ -174,9 +223,16 @@ export async function renderActivity(root) {
       claims = c.claims;
       const waiting = c.claims.filter((x) => ['funded', 'expired'].includes(x.status));
       cl.innerHTML = waiting.length ? waiting.map(claimRow).join('') : '<div class="empty"><div class="big" aria-hidden="true">✉</div><h3>Nothing waiting</h3><p>Payments you send to someone new show up here until they claim them.</p></div>';
+      const n = root.querySelector('#cln'); if (n) { n.textContent = String(waiting.length); n.hidden = !waiting.length; }
     } catch (e) { cl.innerHTML = '<p class="err">' + esc(errorText(e)) + '</p>'; }
     await loadHist(false);
   }
+  const setTab = (name) => {
+    root.querySelectorAll('.seg-b').forEach((x) => x.setAttribute('aria-selected', String(x.dataset.t === name)));
+    for (const k of ['history', 'waiting']) { const pane = root.querySelector('#pane-' + k); if (pane) pane.hidden = k !== name; }
+    if (name === 'waiting') load();
+  };
+  root.querySelector('.seg').addEventListener('click', (ev) => { const bt = ev.target.closest('[data-t]'); if (bt) setTab(bt.dataset.t); });
   root.querySelector('#aq').addEventListener('input', (ev) => { clearTimeout(timer); timer = setTimeout(() => { q = ev.target.value.trim(); loadHist(false); }, 350); });
   root.querySelector('#ag').addEventListener('click', (ev) => { const b = ev.target.closest('[data-g]'); if (!b) return; group = b.dataset.g; root.querySelectorAll('#ag .chip').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); loadHist(false); });
   root.querySelector('#ar').addEventListener('change', (ev) => { range = ev.target.value; loadHist(false); });
@@ -191,12 +247,28 @@ export async function renderActivity(root) {
     if (rc) { const c = claims.find((x) => x.claimId === rc.dataset.reclaim); if (c) confirmTakeBack(c, { onDone: load }); return; }
     const row = ev.target.closest('[data-claim],[data-act]'); if (!row) return;
     const id = row.dataset.claim || (/^0x[0-9a-f]{64}$/.test(row.dataset.ref) && !['send', 'receive', 'swap', 'token_sent', 'token_received', 'token_returned'].includes(row.dataset.kind) ? row.dataset.ref : null);
-    if (id) openDetail(id, { reload: load });
+    if (id) return openDetail(id, { reload: load });
+    // Everything else still has a page of its own: the row's own details.
+    const x = hist.find((h) => String(h.id) === String(row.dataset.act));
+    if (x) openTxDetail(x);
   };
   root.addEventListener('click', act);
   root.addEventListener('keydown', (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('.item.tap')) { ev.preventDefault(); act(ev); } });
   if (notifHandler) document.removeEventListener('dovi:notification', notifHandler);
-  notifHandler = load;
-  document.addEventListener('dovi:notification', load);
+  // Money arriving, or a trade filling, is worth a small celebration on the page that shows it.
+  const celebrate = () => {
+    if (!root.isConnected) return;
+    const burst = document.createElement('div');
+    burst.className = 'burst page-burst'; burst.setAttribute('aria-hidden', 'true');
+    root.appendChild(burst);
+    try { particles(burst, 18); } catch { /* motion is optional */ }
+    setTimeout(() => burst.remove(), 1400);
+  };
+  notifHandler = (ev) => {
+    load();
+    const t = ev && ev.detail && ev.detail.type;
+    if (['claim_completed', 'payment_received', 'stock_bought', 'stock_sold'].includes(t)) celebrate();
+  };
+  document.addEventListener('dovi:notification', notifHandler);
   await load();
 }

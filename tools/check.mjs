@@ -34,6 +34,7 @@ console.log('check ok');
   const { spawnSync } = await import('node:child_process');
   const bad = [];
   for (const dir of ['deploy', 'tools', 'tools/ops']) {
+    if (!fs.existsSync(path.join(root, dir))) continue;
     for (const f of fs.readdirSync(path.join(root, dir)).filter((x) => /\.(js|cjs)$/.test(x))) {
       const r = spawnSync(process.execPath, ['--check', path.join(root, dir, f)], { encoding: 'utf8' });
       if (r.status !== 0) bad.push(dir + '/' + f);

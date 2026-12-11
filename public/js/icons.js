@@ -7,6 +7,7 @@ const P = {
   plus: 'M12 5v14M5 12h14',
   up: 'M7 17 17 7M9 7h8v8',
   down: 'M17 7 7 17M15 17H7V9',
+  back: 'M19 12H5m6-6-6 6 6 6',
   swap: 'M4 8h13l-3-3M20 16H7l3 3',
   qr: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2v2h-2zM14 18h2v2h-2zM18 18h2v2h-2z',
   link: 'M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1',

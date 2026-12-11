@@ -5,10 +5,12 @@
   "description": "DOVI: send dollars to a handle, they claim with one login. Live on Base.",
   "scripts": {
     "start": "node server/index.js",
-    "test": "node --test --test-concurrency=1 test/*.test.js",
+    "test": "DOVI_FX_OFFLINE=1 node --test --test-concurrency=1 test/*.test.js",
     "check": "node tools/check.mjs",
     "bust": "node tools/bust.mjs",
-    "forge": "forge test --root contracts"
+    "bakeoff": "node tools/rail-bakeoff.mjs",
+    "forge": "forge test --root contracts",
+    "profit": "node tools/rail-profit.mjs"
   },
   "engines": {
     "node": ">=25"
@@ -23,6 +25,7 @@
     "bs58": "^6.0.0",
     "dotenv": "^17.4.2",
     "jsonwebtoken": "^9.0.3",
-    "viem": "^2.56.8"
+    "viem": "^2.56.8",
+    "web-push": "^3.6.7"
   }
 }

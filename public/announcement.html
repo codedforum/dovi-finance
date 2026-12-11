@@ -22,7 +22,6 @@
 <meta name="twitter:image" content="https://dovi.finance/brand/og.jpg">
 <meta name="twitter:image:alt" content="DOVI: Announcement for Base launch">
 <link rel="canonical" href="https://dovi.finance/announcement">
-<link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/mark.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin>
@@ -95,6 +94,29 @@ footer p{font-size:14px;margin:0}
 @media (max-width:760px){.steps{grid-template-columns:1fr;gap:32px}.facts{grid-template-columns:1fr}.soon{padding:24px 20px 8px}.hero{padding:36px 0 64px}}
 @media (prefers-reduced-motion:reduce){.hin,header.top:before,.pill i{animation:none}.js .rv{opacity:1;transform:none;transition:none}.btn,.fact,.list li{transition:none}}
 </style>
+<!--pwa-->
+<link rel="manifest" href="/manifest.json">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="DOVI">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="application-name" content="DOVI">
+<meta name="format-detection" content="telephone=no">
+<link rel="icon" type="image/png" sizes="192x192" href="/brand/pwa/icon-any-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/brand/pwa/apple-touch-icon-180.png">
+<link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/brand/pwa/splash-1320x2868.png">
+<link rel="apple-touch-startup-image" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/brand/pwa/splash-1206x2622.png">
+<link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/brand/pwa/splash-1290x2796.png">
+<link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/brand/pwa/splash-1179x2556.png">
+<link rel="apple-touch-startup-image" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/brand/pwa/splash-1284x2778.png">
+<link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/brand/pwa/splash-1170x2532.png">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/brand/pwa/splash-1125x2436.png">
+<link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/brand/pwa/splash-1242x2688.png">
+<link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/brand/pwa/splash-828x1792.png">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/brand/pwa/splash-750x1334.png">
+<link rel="apple-touch-startup-image" media="(device-width: 320px) and (device-height: 568px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/brand/pwa/splash-640x1136.png">
+<link rel="stylesheet" href="/compact.css?v=22c82d45fc">
+<!--/pwa-->
 </head>
 <body>
 <script>document.documentElement.classList.add("js")</script>
@@ -164,25 +186,18 @@ footer p{font-size:14px;margin:0}
     <div class="cta-end rv">
       <h2>Send your first dollars in under a minute.</h2>
       <p style="color:var(--muted)">Sign in, pick a handle, and send. They claim it with one login.</p>
-      <a class="btn" href="/app">Open DOVI</a><a class="btn ghost dark" href="/judges">Try it in 60 seconds</a>
+      <a class="btn" href="/app">Open DOVI</a><a class="btn ghost dark" href="/live">Live network numbers</a>
     </div>
   </div>
 </main>
 <footer>
   <div class="wrap">
-    <nav aria-label="Footer"><a href="/">Home</a><a href="/app">Open DOVI app</a><a href="/judges">Judges walkthrough</a><a href="/live">Live network numbers</a><a href="/proof">Proof of escrow</a><a href="/help">Help and safety</a><a href="/terms">Terms of service</a><a href="/privacy">Privacy policy</a><a href="/refunds">Refund policy</a><a href="/cookies">Cookie policy</a><a href="/data-request">Delete or export data</a><a href="https://x.com/DoviFinance" target="_blank" rel="noopener">DOVI on X</a><a href="https://github.com/codedforum/dovi-finance" target="_blank" rel="noopener">Public code on GitHub</a></nav>
+    <nav aria-label="Footer"><a href="/">Home</a> <a href="/app">Open DOVI app</a> <a href="/live">Live network numbers</a> <a href="/proof">Proof of escrow</a> <a href="/help">Help and safety</a> <a href="/terms">Terms of service</a> <a href="/privacy">Privacy policy</a> <a href="/refunds">Refund policy</a> <a href="/cookies">Cookie policy</a> <a href="/data-request">Delete or export data</a> <a href="https://x.com/DoviFinance" target="_blank" rel="noopener">DOVI on X</a> <a href="https://github.com/codedforum/dovi-finance" target="_blank" rel="noopener">Public code on GitHub</a></nav>
     <p>Live on Base with USDC. Balances are not insured deposits. Naira cash out runs in test mode.</p>
   </div>
 </footer>
-<script>
-(function(){
-  var els=[].slice.call(document.querySelectorAll('.rv'));
-  if(!('IntersectionObserver' in window)){els.forEach(function(e){e.classList.add('in')});return}
-  var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}})},{threshold:.12,rootMargin:'0px 0px -6% 0px'});
-  els.forEach(function(e){io.observe(e)});
-  setTimeout(function(){els.forEach(function(e){if(e.getBoundingClientRect().top<innerHeight)e.classList.add('in')})},300);
-})();
-</script>
-<script type="module" src="/js/consent.js?v=a94284768e"></script>
+<script type="module" src="/js/reveal.js?v=22c82d45fc"></script>
+<script type="module" src="/js/consent.js?v=22c82d45fc"></script>
+<script type="module" src="/js/pwa.js?v=22c82d45fc"></script>
 </body>
 </html>

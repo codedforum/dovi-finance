@@ -12,7 +12,7 @@ const DEPOSIT = '0x000000000000000000000000000000000000dep1'.replace('dep1', 'de
 function fakeRail({ failOn = null, unknownOn = null } = {}) {
   const paid = [];
   return {
-    id: 'bankrail',
+    id: 'nuvion',
     test: true,
     paid,
     async resolve({ account }) { return { accountName: 'Holder ' + account.slice(-4) }; },
@@ -30,7 +30,7 @@ function world({ rail = fakeRail(), confirmed = true } = {}) {
   const ctx = makeCtx({ env: { DOVI_NETWORK: 'sepolia' } });
   ctx.env = { DOVI_ENV: 'test', DOVI_KYC_REQUIRED_PAYOUT: '0', DOVI_NAIRA: '1' };
   ctx.fetch = async () => ({ ok: true, json: async () => ({ rates: { NGN: 1500 }, time_last_update_unix: 1 }) });
-  ctx.bankrail = rail;
+  ctx.nuvion = rail;
   ctx.sent = [];
   ctx.executor = {
     async address() { return EXEC; },
@@ -152,7 +152,7 @@ test('payout run: KYC gate and item cap enforce policy cleanly when enabled', as
 test('payout run: a missing rail refunds USDC instead of only marking the item refunded', async () => {
   const { ctx, u } = world();
   const drafted = await payouts.createRun(ctx, { userId: u.id, items: ITEMS });
-  ctx.bankrail = null;
+  ctx.nuvion = null;
   ctx.db.prepare("UPDATE payout_runs SET rail = 'missing' WHERE id = ?").run(drafted.run.id);
   const done = await payouts.confirmRun(ctx, { userId: u.id, runId: drafted.run.id });
   assert.equal(done.counts.refunded, 2);
@@ -164,4 +164,25 @@ test('payout run: a missing rail refunds USDC instead of only marking the item r
   const expected = refunded.reduce((a, i) => a + BigInt(i.usdcMicro), 0n);
   assert.equal(sent, expected);
   assert.equal(done.run.status, 'partial');
+});
+
+test('a resolved name is recorded as verified, and an unverified one is visible on the row', async () => {
+  const rail = fakeRail();
+  // One account the bank knows, one it does not.
+  rail.resolve = async ({ account }) => (account === '0123456789' ? { accountName: 'Ada Obi' } : { found: false });
+  const { ctx, u } = world({ rail });
+  const out = await payouts.createRun(ctx, { userId: u.id, items: ITEMS });
+  assert.equal(out.items[0].nameResolved, true);
+  assert.equal(out.items[0].accountName, 'Ada Obi', 'the bank name wins over the typed one');
+  assert.equal(out.items[1].nameResolved, false);
+  assert.equal(out.items[1].accountName, 'Bola Ade', 'an unverified typed name is kept, not blanked');
+});
+
+test('a lookup that is down does not block the run, and says so', async () => {
+  const rail = fakeRail();
+  rail.resolve = async () => { throw new Error('resolver down'); };
+  const { ctx, u } = world({ rail });
+  const out = await payouts.createRun(ctx, { userId: u.id, items: ITEMS });
+  assert.equal(out.run.status, 'draft');
+  assert.equal(out.items.every((i) => i.nameResolved === false), true);
 });

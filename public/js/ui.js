@@ -1,10 +1,14 @@
-import { esc } from './format.js?v=a94284768e';
+import { esc } from './format.js?v=22c82d45fc';
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 const stack = [];
-export function sheet(html, { onClose, label = 'Dialog', cls = '' } = {}) {
+// A named sheet owns its name: opening it again closes the one already up rather than stacking a
+// twin, so a double tap or a second entry point cannot leave two dialogs on the screen.
+const named = new Map();
+export function sheet(html, { onClose, label = 'Dialog', cls = '', name = '' } = {}) {
+  if (name && named.has(name)) named.get(name)();
   const lastFocus = document.activeElement;
   const token = {};
   stack.push(token);
@@ -15,7 +19,7 @@ export function sheet(html, { onClose, label = 'Dialog', cls = '' } = {}) {
   const body = $('.sb', back);
   body.innerHTML = html;
   const tryClose = () => { if (!locked) close(); };
-  const close = () => { back.remove(); document.removeEventListener('keydown', onKey); const i = stack.indexOf(token); if (i >= 0) stack.splice(i, 1); if (lastFocus && lastFocus.isConnected && lastFocus.focus) lastFocus.focus(); if (onClose) onClose(); };
+  const close = () => { back.remove(); document.removeEventListener('keydown', onKey); const i = stack.indexOf(token); if (i >= 0) stack.splice(i, 1); if (name && named.get(name) === close) named.delete(name); if (lastFocus && lastFocus.isConnected && lastFocus.focus) lastFocus.focus(); if (onClose) onClose(); };
   const onKey = (e) => {
     if (stack[stack.length - 1] !== token) return;
     if (e.key === 'Escape') tryClose();
@@ -31,9 +35,17 @@ export function sheet(html, { onClose, label = 'Dialog', cls = '' } = {}) {
   document.addEventListener('keydown', onKey);
   back.addEventListener('click', (e) => { if (e.target === back || (e.target.closest && e.target.closest('.x'))) tryClose(); });
   document.body.appendChild(back);
-  const first = $('input,button:not(.x)', body);
-  setTimeout(() => (first || $('.sheet', back)).focus(), 30);
-  return { el: body, close, set: (h) => { body.innerHTML = h; if (!back.contains(document.activeElement)) { const n = $('input,button:not(.x)', body) || $('.sheet', back); if (n && n.focus) n.focus(); } }, lock: (v) => { locked = !!v; back.classList.toggle('locked', locked); } };
+  if (name) named.set(name, close);
+  // Focusing a text field opens the keyboard, and on a phone the keyboard resizes the viewport
+  // under a fixed sheet, which is what leaves a freshly opened sheet looking blank until a tap.
+  // A touch device gets the sheet itself focused; a pointer device keeps the typing shortcut.
+  const touch = () => (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
+  const focusable = () => {
+    if (!touch()) return $('input,button:not(.x)', body) || $('.sheet', back);
+    return $('.sheet', back);
+  };
+  setTimeout(() => { const n = focusable(); if (n && n.focus) n.focus(); }, 30);
+  return { el: body, close, set: (h) => { body.innerHTML = h; if (!back.contains(document.activeElement)) { const n = focusable(); if (n && n.focus) n.focus(); } }, lock: (v) => { locked = !!v; back.classList.toggle('locked', locked); } };
 }
 
 let toastRoot = null;

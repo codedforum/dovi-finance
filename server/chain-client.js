@@ -15,9 +15,13 @@ const ERC20_ABI = [
 ];
 
 function makeChainClient(cfg, client = null) {
-  const { createPublicClient, http, parseAbiItem } = require('viem');
+  const { createPublicClient, http, fallback, parseAbiItem } = require('viem');
   const { base, baseSepolia } = require('viem/chains');
-  const pc = client || createPublicClient({ chain: cfg.base.chainId === 84532 ? baseSepolia : base, transport: http(cfg.base.rpc) });
+  const rpcs = Array.isArray(cfg.base.rpcs) && cfg.base.rpcs.length ? cfg.base.rpcs : [cfg.base.rpc];
+  const transport = rpcs.length > 1
+    ? fallback(rpcs.map((u) => http(u, { timeout: 10000 })), { rank: false })
+    : http(rpcs[0], { timeout: 10000 });
+  const pc = client || createPublicClient({ chain: cfg.base.chainId === 84532 ? baseSepolia : base, transport });
   const address = cfg.claim.contract;
   return {
     async readClaim(id) {
@@ -62,6 +66,14 @@ function makeChainClient(cfg, client = null) {
     async usdcBalance(owner) { return pc.readContract({ address: cfg.base.usdc, abi: ERC20_ABI, functionName: 'balanceOf', args: [owner] }); },
     async readAutoPay(payer) { const r = await pc.readContract({ address, abi, functionName: 'autoPay', args: [payer] }); return { perPayment: BigInt(r[0]), perDay: BigInt(r[1]) }; },
     async readAllowance(owner) { return BigInt(await pc.readContract({ address: cfg.base.usdc, abi: ERC20_ABI, functionName: 'allowance', args: [owner, address] })); },
+    /* Any token, any spender: a trade approval goes to a router, not to DOVI. */
+    async tokenAllowance(token, owner, spender) {
+      // Lowercase first: getAddress validates the checksum of a mixed-case address and throws on
+      // one that was lowercased somewhere upstream, which made this read look like an RPC failure.
+      const { getAddress } = require('viem');
+      const at = (x) => getAddress(String(x).toLowerCase());
+      return BigInt(await pc.readContract({ address: at(token), abi: ERC20_ABI, functionName: 'allowance', args: [at(owner), at(spender)] }));
+    },
     async blockNumber() { return pc.getBlockNumber(); },
     async getEvents(fromBlock, toBlock) {
       const logs = await pc.getLogs({ address, fromBlock, toBlock, events: [
@@ -81,6 +93,23 @@ function makeChainClient(cfg, client = null) {
         try { const d = decodeEventLog({ abi: [item], data: l.data, topics: l.topics }); transfers.push({ token: l.address, from: d.args.from, to: d.args.to, value: d.args.value.toString() }); } catch { /* not a Transfer */ }
       }
       return { status: r.status, transfers };
+    },
+    /* USDC that arrived at an address. Plain transfers to a DOVI address come from outside the app:
+       another wallet, an exchange withdrawal, a payroll run. Nothing else looks for them, so this is
+       the only thing that can turn one into an Activity row and a notice. */
+    async findUsdcIn({ to, fromBlock, toBlock, isUsed = null, max = 50 }) {
+      const event = parseAbiItem('event Transfer(address indexed from,address indexed to,uint256 value)');
+      const lo = BigInt(fromBlock); const hi = BigInt(toBlock);
+      if (hi < lo) return [];
+      const logs = await pc.getLogs({ address: cfg.base.usdc, event, args: { to }, fromBlock: lo, toBlock: hi });
+      const out = [];
+      for (let i = logs.length - 1; i >= 0 && out.length < max; i--) {
+        const hit = logs[i];
+        if (!hit.args || hit.args.value === 0n) continue;
+        if (typeof isUsed === 'function' && await isUsed(hit.transactionHash)) continue;
+        out.push({ txHash: hit.transactionHash, from: hit.args.from, value: hit.args.value, blockNumber: hit.blockNumber });
+      }
+      return out;
     },
     /* the public nodes refuse log queries over about 200 blocks, so the search walks back in chunks, newest first */
     async findTransfer({ from, to, value, lookback = 1200n, step = 190n, notBeforeMs = null, isUsed = null }) {
@@ -111,6 +140,54 @@ function makeChainClient(cfg, client = null) {
             if (tsMs == null || tsMs < nbMs) continue;
           }
           return { txHash: hit.transactionHash };
+        }
+        if (lo <= floor) break;
+        hi = lo - 1n;
+      }
+      return null;
+    },
+    /* Stock fills have no exact expected amount (slippage), so this searches by token and
+       recipient instead of by value: newest log first, skipping the tx hashes already recorded. */
+    async findTokenIn({ to, token, lookback = 1200n, step = 190n, notBeforeMs = null, isUsed = null }) {
+      const head = await pc.getBlockNumber();
+      const floor = head > lookback ? head - lookback : 0n;
+      const event = parseAbiItem('event Transfer(address indexed from,address indexed to,uint256 value)');
+      let hi = head;
+      while (hi >= floor) {
+        const lo = hi - step + 1n > floor ? hi - step + 1n : floor;
+        const logs = await pc.getLogs({ address: token, event, args: { to }, fromBlock: lo, toBlock: hi });
+        for (let i = logs.length - 1; i >= 0; i--) {
+          const hit = logs[i];
+          if (typeof isUsed === 'function' && await isUsed(hit.transactionHash)) continue;
+          if (notBeforeMs != null) {
+            const blk = await pc.getBlock({ blockNumber: BigInt(hit.blockNumber) }).catch(() => null);
+            if (!blk || Number(blk.timestamp) * 1000 < Number(notBeforeMs)) continue;
+          }
+          return { txHash: hit.transactionHash, value: hit.args.value.toString(), blockNumber: Number(hit.blockNumber) };
+        }
+        if (lo <= floor) break;
+        hi = lo - 1n;
+      }
+      return null;
+    },
+    /* A sale is the same search the other way round: the token leaves the person, so the transfer
+       is found by sender. The pool or router is the counterparty, never a second hop of ours. */
+    async findTokenOut({ from, token, lookback = 1200n, step = 190n, notBeforeMs = null, isUsed = null }) {
+      const head = await pc.getBlockNumber();
+      const floor = head > lookback ? head - lookback : 0n;
+      const event = parseAbiItem('event Transfer(address indexed from,address indexed to,uint256 value)');
+      let hi = head;
+      while (hi >= floor) {
+        const lo = hi - step + 1n > floor ? hi - step + 1n : floor;
+        const logs = await pc.getLogs({ address: token, event, args: { from }, fromBlock: lo, toBlock: hi });
+        for (let i = logs.length - 1; i >= 0; i--) {
+          const hit = logs[i];
+          if (typeof isUsed === 'function' && await isUsed(hit.transactionHash)) continue;
+          if (notBeforeMs != null) {
+            const blk = await pc.getBlock({ blockNumber: BigInt(hit.blockNumber) }).catch(() => null);
+            if (!blk || Number(blk.timestamp) * 1000 < Number(notBeforeMs)) continue;
+          }
+          return { txHash: hit.transactionHash, value: hit.args.value.toString(), blockNumber: Number(hit.blockNumber) };
         }
         if (lo <= floor) break;
         hi = lo - 1n;

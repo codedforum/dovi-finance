@@ -103,7 +103,7 @@ async function createRun(ctx, { userId, title, items, idempotencyKey = null, loc
   const payoutFeeBps = Math.min(150, Math.max(0, payoutFeeBpsRaw));
   try { await require('./rails').checkLimits(ctx, { totalKobo, itemKobo: biggest, userId }); }
   catch (e) { throw new PayoutError(e.code || 'rail_limits', e.message || 'That run is outside the rail limits.', e.status || 409); }
-  const q = await naira.quoteFor(ctx, 'sell', totalKobo, null, payoutFeeBps);
+  const q = await naira.quoteSellFromNgn(ctx, totalKobo, payoutFeeBps);
   if (q.usdcMicro < naira.MIN_USDC_MICRO) throw new PayoutError('below_minimum', 'The run must be at least ' + formatUsd(naira.MIN_USDC_MICRO) + '.');
   const totalMicro = q.usdcMicro;
 
@@ -123,14 +123,14 @@ async function createRun(ctx, { userId, title, items, idempotencyKey = null, loc
     `).run(runId, userId, cleanTitle, railId, totalKobo.toString(), totalMicro.toString(), q.rateMilli.toString(), payoutFeeBps, deposit, named.length, key, t, t);
 
     const ins = ctx.db.prepare(`
-      INSERT INTO payout_run_items (run_id, position, bank_code, bank_name, account_number, account_name, amount_ngn_kobo, usdc_micro, status, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+      INSERT INTO payout_run_items (run_id, position, bank_code, bank_name, account_number, account_name, name_resolved, amount_ngn_kobo, usdc_micro, status, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
     `);
     let carried = 0n;
     named.forEach((item, idx) => {
       const micro = shareMicro(totalMicro, item.amountKobo, totalKobo, idx === named.length - 1, carried);
       carried += micro;
-      ins.run(runId, idx, item.bankCode, item.bankName, item.accountNumber, item.accountName, item.amountKobo.toString(), micro.toString(), t, t);
+      ins.run(runId, idx, item.bankCode, item.bankName, item.accountNumber, item.accountName, item.resolved ? 1 : 0, item.amountKobo.toString(), micro.toString(), t, t);
     });
     ctx.db.exec('COMMIT');
   } catch (e) {
@@ -171,7 +171,7 @@ function detail(ctx, { runId, userId }) {
   const run = runRow(ctx, runId, userId);
   const items = itemRows(ctx, run.id).map((i) => ({
     position: i.position, bankName: i.bank_name, bankCode: i.bank_code, last4: i.account_number.slice(-4),
-    accountName: i.account_name, amountNgnKobo: i.amount_ngn_kobo, amountNgnText: naira.ngnText(BigInt(i.amount_ngn_kobo)),
+    accountName: i.account_name, nameResolved: !!i.name_resolved, amountNgnKobo: i.amount_ngn_kobo, amountNgnText: naira.ngnText(BigInt(i.amount_ngn_kobo)),
     usdcMicro: i.usdc_micro, status: i.status, detail: i.detail || null, paidAt: i.paid_at || null,
   }));
   const counts = items.reduce((a, i) => { a[i.status] = (a[i.status] || 0) + 1; return a; }, {});
@@ -213,6 +213,8 @@ function setItem(ctx, itemId, status, { detail: detailText = null, providerRef =
 }
 
 async function refundItem(ctx, run, item) {
+  const won = ctx.db.prepare("UPDATE payout_run_items SET status = 'refunding', updated_at = ? WHERE id = ? AND status IN ('disbursing','needs_attention')").run(nowMs(ctx), item.id);
+  if (!Number(won.changes)) return null;
   const to = userAddress(ctx.db, run.user_id, 'base');
   try {
     const t = await ctx.executor.sendUsdc({ to, amountMicro: BigInt(item.usdc_micro) });
@@ -317,11 +319,15 @@ async function confirmRun(ctx, { userId, runId, txHash }) {
 
   const out = detail(ctx, { runId, userId });
   if (ctx.notify) {
-    const paid = out.counts.paid || 0;
-    ctx.notify(userId, {
-      type: 'send_confirmed', title: 'Payout run sent', privateTitle: 'Your payout run is on its way',
-      body: paid + ' of ' + run.item_count + ' bank transfers started.', action: { label: 'View', href: '/app#activity' },
-    });
+    try {
+      const paid = out.counts.paid || 0;
+      const stuck = (out.counts.needs_attention || 0) + (out.counts.refunded || 0);
+      ctx.notify(userId, {
+        type: 'send_confirmed', title: 'Payout run sent', privateTitle: 'Your payout run is on its way',
+        body: paid + ' of ' + run.item_count + ' bank transfers started.', action: { label: 'View', href: '/app#activity' },
+      });
+      if (stuck) ctx.notify(userId, { type: 'send_failed', ref: runId, title: 'A payout needs attention', privateTitle: 'A payout needs attention', body: stuck + ' of ' + run.item_count + ' bank transfers did not complete.', action: { label: 'View', href: '/app#activity' } });
+    } catch { /* the run is already recorded */ }
   }
   return out;
 }
@@ -348,9 +354,11 @@ async function refreshRun(ctx, run) {
       if (!e.unknown && item.detail === 'payout_unconfirmed' && nowMs(ctx) - item.updated_at > 10 * 60 * 1000) setItem(ctx, item.id, 'needs_attention', { detail: 'payout_unknown' });
       continue;
     }
+    if (!payout) continue;
     if (payout.status === 'success') {
-      setItem(ctx, item.id, 'paid', { paidAt: nowMs(ctx) });
-      ledger.tryBook(ctx, 'payout item', () => ledger.bookPayout(ctx, { userId: run.user_id, ref: item.provider_ref, amountMicro: item.usdc_micro }));
+      const sess = payout.sessionId || payout.nibssSessionId || (payout.raw && (payout.raw.session_id || payout.raw.nibss_session_id)) || null;
+      const won = ctx.db.prepare("UPDATE payout_run_items SET status = 'paid', paid_at = ?, nibss_session_id = COALESCE(?, nibss_session_id), updated_at = ? WHERE id = ? AND status = 'disbursing'").run(nowMs(ctx), sess ? String(sess).trim().slice(0, 80) : null, nowMs(ctx), item.id);
+      if (Number(won.changes)) ledger.tryBook(ctx, 'payout item', () => ledger.bookPayout(ctx, { userId: run.user_id, ref: item.provider_ref, amountMicro: item.usdc_micro }));
     } else if (payout.status === 'failed') {
       await refundItem(ctx, run, item);
     }
@@ -382,7 +390,7 @@ async function cancelRun(ctx, { userId, runId }) {
 
 async function runStatus(ctx, { userId, runId }) {
   const run = runRow(ctx, runId, userId);
-  if (OPEN.has(run.status) || run.status === 'processing') await tick(ctx);
+  if (run.status === 'processing') await refreshRun(ctx, run);
   return detail(ctx, { runId, userId });
 }
 

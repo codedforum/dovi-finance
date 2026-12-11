@@ -32,7 +32,7 @@ function lostIdentity(ctx, lost) {
 
 function notice(ctx, row, { title, body }) {
   const link = ctx.cfg.publicUrl + '/app?rcancel=' + row.__token;
-  if (ctx.notify) ctx.notify(row.target_user_id, { ref: row.id, type: 'recovery', title, privateTitle: 'Account recovery request', body, action: { label: 'Open DOVI', href: '/app' } });
+  if (ctx.notify) { try { ctx.notify(row.target_user_id, { ref: row.id, type: 'recovery', title, privateTitle: 'Account recovery request', body, action: { label: 'Open DOVI', href: '/app' } }); } catch { /* the email still goes out */ } }
   if (!ctx.mailer) return;
   const to = new Set(userIdentities(ctx.db, row.target_user_id).filter((i) => i.kind === 'email').map((i) => i.provider_id));
   for (const addr of to) {
@@ -143,7 +143,7 @@ function complete(ctx, { id, requesterUserId }) {
     ctx.db.exec('COMMIT');
   } catch (e) { ctx.db.exec('ROLLBACK'); throw e; }
   audit(ctx.db, { actor: 'user:' + requesterUserId, action: 'recovery.complete', subject: r.id, data: { target: r.target_user_id, revokedLost: !!r.revoke_lost } });
-  if (ctx.notify) ctx.notify(r.target_user_id, { ref: r.id, type: 'recovery', title: 'Your DOVI account moved to a new login', privateTitle: 'Your account moved', body: 'Sign in with the new login to continue.' });
+  if (ctx.notify) { try { ctx.notify(r.target_user_id, { ref: r.id, type: 'recovery', title: 'Your DOVI account moved to a new login', privateTitle: 'Your account moved', body: 'Sign in with the new login to continue.' }); } catch { /* the move already committed */ } }
   return { ...view(ctx, ctx.db.prepare('SELECT * FROM recovery_requests WHERE id = ?').get(r.id)), relogin: true };
 }
 

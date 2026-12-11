@@ -4,7 +4,7 @@
 :root{--fr:"Fraunces",Georgia,"Times New Roman",serif}
 
 /* editorial display type on the big headings */
-.agent-card h1,.page-heading h1,.chat-intro h1{font-family:var(--fr);font-weight:600;letter-spacing:-.025em}
+.agent-card h1,.agent-card h2,.page-heading h1,.chat-intro h1{font-family:var(--fr);font-weight:600;letter-spacing:-.025em}
 .section-head h2,.promise-panel h2,.principle-card h2{font-family:var(--fr);font-weight:600;letter-spacing:-.02em}
 
 /* glass, sticky top bar */

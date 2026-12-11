@@ -1,51 +1,140 @@
-import { api } from './api.js?v=a94284768e';
-import * as wallet from './wallet.js?v=a94284768e';
-import { signInSheet } from './signin.js?v=a94284768e';
-import { renderHome } from './home.js?v=a94284768e';
-import { openTokenClaim } from './tokens.js?v=a94284768e';
-import { cancelFromLink } from './recovery.js?v=a94284768e';
-import { renderSend } from './send.js?v=a94284768e';
-import { renderActivity, openDetail } from './activity.js?v=a94284768e';
-import { renderAgent } from './agent.js?v=a94284768e';
-import { renderLinks } from './links.js?v=a94284768e';
-import { renderInvite } from './invite.js?v=a94284768e';
-import { renderGiveaways } from './giveaways.js?v=a94284768e';
-import { renderStatements } from './statements.js?v=a94284768e';
-import { renderBatch } from './batch.js?v=a94284768e';
-import { renderWithdraw } from './withdraw.js?v=a94284768e';
-import { renderAutopay } from './autopay.js?v=a94284768e';
-import { renderAgentKeys } from './agentkeys.js?v=a94284768e';
-import { renderAccount, openAccountSheet, loadAccount, setTopAvatar } from './account.js?v=a94284768e';
-import { renderPayroll } from './payroll.js?v=a94284768e';
-import { renderInvoices } from './invoices.js?v=a94284768e';
-import { renderPots } from './pots.js?v=a94284768e';
-import { renderMoney } from './money.js?v=a94284768e';
-import { renderBusiness } from './business.js?v=a94284768e';
-import { renderYou } from './you.js?v=a94284768e';
-import { loadWorkspace } from './workspace.js?v=a94284768e';
-import { startNotifications, openPanel } from './notify.js?v=a94284768e';
-import { $, $$, toast, errorText } from './ui.js?v=a94284768e';
+import { api } from './api.js?v=22c82d45fc';
+import * as wallet from './wallet.js?v=22c82d45fc';
+import { signInSheet, announceLoginError } from './signin.js?v=22c82d45fc';
+import { renderHome } from './home.js?v=22c82d45fc';
+import { openTokenClaim } from './tokens.js?v=22c82d45fc';
+import { cancelFromLink } from './recovery.js?v=22c82d45fc';
+import { renderSend } from './send.js?v=22c82d45fc';
+import { renderActivity, openDetail } from './activity.js?v=22c82d45fc';
+import { renderAgent } from './agent.js?v=22c82d45fc';
+import { renderLinks } from './links.js?v=22c82d45fc';
+import { renderInvite } from './invite.js?v=22c82d45fc';
+import { renderGiveaways } from './giveaways.js?v=22c82d45fc';
+import { renderStatements } from './statements.js?v=22c82d45fc';
+import { renderBatch } from './batch.js?v=22c82d45fc';
+import { renderWithdraw } from './withdraw.js?v=22c82d45fc';
+import { renderAutopay } from './autopay.js?v=22c82d45fc';
+import { renderAgentKeys } from './agentkeys.js?v=22c82d45fc';
+import { renderAccount, openAccountSheet, loadAccount, setTopAvatar } from './account.js?v=22c82d45fc';
+import { renderPayroll } from './payroll.js?v=22c82d45fc';
+import { renderInvoices } from './invoices.js?v=22c82d45fc';
+import { renderPots } from './pots.js?v=22c82d45fc';
+import { renderMoney } from './money.js?v=22c82d45fc';
+import { renderCards } from './cards.js?v=22c82d45fc';
+import { renderBusiness } from './business.js?v=22c82d45fc';
+import { renderYou } from './you.js?v=22c82d45fc';
+import { renderStocks } from './stocks.js?v=22c82d45fc';
+import { renderMore, GROUPS as MORE_GROUPS } from './more.js?v=22c82d45fc';
+import { icon } from './icons.js?v=22c82d45fc';
+import { offerPasskey } from './passkey.js?v=22c82d45fc';
+import { renderAnnounce } from './announce.js?v=22c82d45fc';
+import { renderNews } from './news.js?v=22c82d45fc';
+import { loadWorkspace } from './workspace.js?v=22c82d45fc';
+import { startNotifications, openPanel } from './notify.js?v=22c82d45fc';
+import { $, $$, toast, errorText } from './ui.js?v=22c82d45fc';
 
-const SCREENS = { home: renderHome, send: renderSend, activity: renderActivity, agent: renderAgent, account: renderAccount, batch: renderBatch, withdraw: renderWithdraw, autopay: renderAutopay, keys: renderAgentKeys, links: renderLinks, invite: renderInvite, giveaways: renderGiveaways, statements: renderStatements, payroll: renderPayroll, invoices: renderInvoices, pots: renderPots, money: renderMoney, business: renderBusiness, you: renderYou };
-const TAB_OF = { home: 'home', send: 'send', money: 'money', activity: 'money', withdraw: 'money', addmoney: 'money', pots: 'money', statements: 'money', business: 'business', payroll: 'business', invoices: 'business', batch: 'business', links: 'business', keys: 'business', autopay: 'business', you: 'you', account: 'you', invite: 'you', giveaways: 'you', agent: 'you', mydata: 'you' };
+const renderMyDataScreen = (root) => { root.innerHTML = '<div class="page"><div class="pghead"><h1>Your data</h1></div><div id="mydata"></div></div>'; return import('./mydata.js?v=22c82d45fc').then((m) => m.mountMyData(root)); };
+const renderBillsScreen = async (root, sess, nav) => { await renderMoney(root, sess, nav); const m = await import('./bills.js?v=22c82d45fc'); m.openBills(sess, {}); };
+const SCREENS = { news: renderNews, announce: renderAnnounce, home: renderHome, send: renderSend, activity: renderActivity, agent: renderAgent, account: renderAccount, batch: renderBatch, withdraw: renderWithdraw, autopay: renderAutopay, keys: renderAgentKeys, links: renderLinks, invite: renderInvite, giveaways: renderGiveaways, statements: renderStatements, payroll: renderPayroll, payouts: renderPayroll, invoices: renderInvoices, pots: renderPots, money: renderMoney, naira: renderMoney, bills: renderBillsScreen, cards: renderCards, business: renderBusiness, you: renderYou, stocks: renderStocks, mydata: renderMyDataScreen, more: renderMore };
+/* The bar carries five destinations. Everything else is a screen behind More, and every one of
+   those still points back at More for its tab so the bar reads correctly while it is open. */
+const TAB_OF = { news: 'more', announce: 'more', home: 'home', send: 'send', money: 'money', naira: 'money', bills: 'money', activity: 'money', withdraw: 'money', addmoney: 'money', pots: 'money', cards: 'money', statements: 'more', stocks: 'stocks', business: 'more', payroll: 'more', payouts: 'more', invoices: 'more', batch: 'more', links: 'more', keys: 'more', autopay: 'more', you: 'more', account: 'more', invite: 'more', giveaways: 'more', agent: 'more', mydata: 'more', more: 'more' };
 const session = { address: null, user: null };
 
-const TITLES = { home: 'Home', money: 'Money', business: 'Business', you: 'You', send: 'Send dollars', activity: 'Activity', agent: 'Ask DOVI', account: 'Account', batch: 'Pay many people', withdraw: 'Withdraw', autopay: 'Pay from X', links: 'Payment links', invite: 'Invite friends', giveaways: 'Giveaways', statements: 'Statements', keys: 'Agent keys', payroll: 'Payroll', invoices: 'Invoices', pots: 'Pots' };
+const TITLES = { stocks: 'Stocks', news: 'News', announce: 'Admin Console', home: 'Home', money: 'Money', naira: 'Naira', bills: 'Bills', business: 'Business', you: 'You', send: 'Send dollars', activity: 'Activity', agent: 'Ask DOVI', account: 'Account', batch: 'Pay many people', withdraw: 'Withdraw', autopay: 'Pay from X', links: 'Payment links', invite: 'Invite friends', giveaways: 'Giveaways', statements: 'Statements', keys: 'Agent keys', payroll: 'Payroll', payouts: 'Payroll', invoices: 'Invoices', pots: 'Pots', cards: 'Cards', mydata: 'Your data', more: 'More' };
+/* The desktop workspace. On a wide screen a phone layout is a waste of it, so the five
+   destinations and everything behind More become a real sidebar, grouped by what someone is trying
+   to do, with the page's own actions in the bar above it. It is one DOM tree, so the mobile layout
+   and the desktop one never disagree about what exists. */
+const PRIMARY = [['home', 'home', 'Home'], ['send', 'send', 'Send'], ['stocks', 'chart', 'Stocks'], ['money', 'money', 'Money']];
+let sideBuilt = false;
+function buildSide(me) {
+  const side = document.getElementById('side');
+  if (!side || sideBuilt) return;
+  sideBuilt = true;
+  const ids = (me.user.identities || []);
+  const x = ids.find((i) => i.kind === 'x');
+  const email = ids.find((i) => i.kind === 'email' || i.kind === 'google');
+  const who = x ? '@' + String(x.label).replace(/^@/, '') : (email ? email.label : 'Your account');
+  const item = (name, ic, label) => '<a class="snav-i" href="#' + name + '" data-nav="' + name + '">' + icon(ic, 19) + '<span>' + escHtml(label) + '</span></a>';
+  const known = new Set(PRIMARY.map((x2) => x2[0]));
+  side.innerHTML = '<div class="side-in">'
+    + '<a class="side-brand" href="/"><img src="/mark.svg" alt="" width="30" height="30"><span>DOVI</span></a>'
+    + '<label class="side-search"><input id="sq" type="search" placeholder="Quick jump" aria-label="Quick jump" autocomplete="off"><kbd>⌘K</kbd></label>'
+    + '<nav class="side-nav" aria-label="Workspace">'
+    + '<p class="side-h">Workspace</p>'
+    + PRIMARY.map((x2) => item(...x2)).join('')
+    + MORE_GROUPS.map((g) => '<p class="side-h">' + escHtml(g.title) + '</p>' + g.rows.filter((r) => !known.has(r[0])).map((r) => item(r[0], r[1], r[2])).join('')).join('')
+    + '</nav>'
+    + '<a class="side-foot" href="#you">' + '<span class="side-who">' + escHtml(who) + '</span><small>Your account</small></a>'
+    + '</div>';
+  const q = side.querySelector('#sq');
+  q.addEventListener('input', () => {
+    const t = q.value.trim().toLowerCase();
+    side.querySelectorAll('.snav-i').forEach((a) => { a.hidden = !!t && !a.textContent.toLowerCase().includes(t); });
+    // A heading with nothing under it is noise: hide it when every item it introduces is hidden.
+    side.querySelectorAll('.side-h').forEach((h) => {
+      let n = h.nextElementSibling; let any = false;
+      while (n && !n.classList.contains('side-h')) { if (n.classList.contains('snav-i') && !n.hidden) any = true; n = n.nextElementSibling; }
+      h.hidden = !any;
+    });
+  });
+  document.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && String(e.key).toLowerCase() === 'k') { e.preventDefault(); q.focus(); q.select(); }
+    if (e.key === 'Escape' && document.activeElement === q) { q.value = ''; q.dispatchEvent(new Event('input')); q.blur(); }
+  });
+}
+
 const escHtml = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-function current() { const h = (location.hash || '#home').slice(1); return SCREENS[h] ? h : 'home'; }
+const hashRaw = () => (location.hash || '#home').slice(1);
+function current() { const n = hashRaw().split('/')[0]; return SCREENS[n] ? n : 'home'; }
+/* `#stocks/NVDAc` keeps the destination in the hash it has always been, and the argument behind it
+   is how a deep link reaches one stock without inventing a query string the router has to parse. */
+function hashArg() { const p = hashRaw().split('/'); return p.length > 1 ? decodeURIComponent(p.slice(1).join('/')) : ''; }
 
 function go(name) { if (location.hash !== '#' + name) location.hash = name; else show(); }
+
+const DESCS = {
+  home: 'Your USDC balance, stocks portfolio, and recent activity on Base.',
+  send: 'Send USDC to any X handle, email, or Nigerian bank account.',
+  stocks: 'Buy and sell tokenized US stocks with USDC on Base.',
+  money: 'Add USDC, cash out to 253 Nigerian banks, and pay bills.',
+  naira: 'Live USD to Naira rate and instant Nigerian bank cash outs.',
+  links: 'Create reusable payment links and invoices with QR codes.',
+  pots: 'Set USDC aside in labelled goal pots inside your DOVI wallet.',
+  cards: 'Issue virtual reusable or single-use USD cards.',
+  withdraw: 'Withdraw USDC to any Base wallet or another chain.',
+  activity: 'Every payment, claim, swap, and receipt in one place.',
+  invite: 'Share your permanent DOVI invite link with friends.',
+  you: 'Your profile, security, notifications, and app settings.',
+  account: 'Linked logins, passkeys, transaction PIN, and limits.',
+};
+
+function syncMeta(name, title) {
+  const full = title + ' | DOVI';
+  const desc = DESCS[name] || 'Send and claim USDC to any X handle or email on Base.';
+  try {
+    document.title = title + '. DOVI';
+    const setM = (sel, val) => { const el = document.querySelector(sel); if (el) el.setAttribute('content', val); };
+    setM('meta[name="description"]', desc);
+    setM('meta[property="og:title"]', full);
+    setM('meta[property="og:description"]', desc);
+    setM('meta[name="twitter:title"]', full);
+    setM('meta[name="twitter:description"]', desc);
+  } catch { /* meta update is cosmetic */ }
+}
 
 function show() {
   try { if (sessionStorage.getItem('dovi.pay') && current() !== 'send') { location.hash = 'send'; return; } } catch { /* storage blocked */ }
   const name = current();
   const tab = TAB_OF[name] || 'home'; $$('.tab').forEach((t) => (t.dataset.t === tab ? t.setAttribute('aria-current', 'page') : t.removeAttribute('aria-current')));
+  $$('.snav-i').forEach((a) => { if (a.dataset.nav === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   const view = $('#view'); view.innerHTML = ''; view.dataset.screen = name;
   const root = document.createElement('div'); root.className = 'screen'; view.appendChild(root);
   const title = TITLES[name] || 'DOVI';
-  try { document.title = title + '. DOVI'; } catch { /* title is cosmetic */ }
-  Promise.resolve().then(() => SCREENS[name](root, session, { go })).catch((e) => { root.innerHTML = '<p class="err">' + escHtml(errorText(e)) + '</p>'; }).then(() => { if (root.isConnected && !root.querySelector('h1')) root.insertAdjacentHTML('afterbegin', '<h1 class="sr-only">' + title + '</h1>'); });
+  syncMeta(name, title);
+  Promise.resolve().then(() => SCREENS[name](root, session, { go, arg: hashArg() })).catch((e) => { root.innerHTML = '<p class="err">' + escHtml(errorText(e)) + '</p>'; }).then(() => { if (root.isConnected && !root.querySelector('h1')) root.insertAdjacentHTML('afterbegin', '<h1 class="sr-only">' + title + '</h1>'); });
   window.scrollTo(0, 0);
   view.focus({ preventScroll: true });
 }
@@ -66,12 +155,23 @@ async function gate() {
   }
   const cl = params.get('claim');
   if (cl && /^0x[0-9a-f]{64}$/i.test(cl)) { pendingClaim = cl; params.delete('claim'); history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params.toString() : '') + location.hash); }
+  const refRaw = (params.get('ref') || params.get('invite') || '').trim().toUpperCase();
+  if (refRaw && /^[2-9A-HJKMNP-Z]{8}$/.test(refRaw)) {
+    try { localStorage.setItem('dovi.invite', refRaw); } catch { /* storage blocked */ }
+    try { sessionStorage.setItem('dovi.invite', refRaw); } catch { /* storage blocked */ }
+    params.delete('ref'); params.delete('invite');
+    history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params.toString() : '') + location.hash);
+  }
   const rcancel = params.get('rcancel');
   if (rcancel && /^[A-Za-z0-9_-]{20,60}$/.test(rcancel)) { params.delete('rcancel'); history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params.toString() : '') + location.hash); setTimeout(() => cancelFromLink(rcancel), 300); }
   const tcl = params.get('tclaim');
   if (tcl && /^0x[0-9a-f]{64}$/i.test(tcl)) { pendingTokenClaim = tcl; params.delete('tclaim'); history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params.toString() : '') + location.hash); }
   const le = params.get('login_error');
-  if (le) { toast({ title: 'Sign in did not finish', body: le === 'identity_taken' ? 'That X account is already linked to another DOVI account.' : le === 'x_not_configured' ? 'Sign in with X is not switched on yet.' : le === 'invite_required' ? 'DOVI is invite only right now. Enter an invite code and try again.' : 'Please try again.', tone: 'bad', icon: '!' }); history.replaceState(null, '', location.pathname + location.hash); }
+  if (le) {
+    announceLoginError(le);
+    params.delete('login_error');
+    history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params.toString() : '') + location.hash);
+  }
   if (params.get('linked') === 'x') { toast({ title: 'X linked', body: 'People can now pay your @handle.', ms: 4000 }); history.replaceState(null, '', location.pathname + location.hash); }
   let me = null;
   const who = await api('/api/auth/me');
@@ -79,7 +179,7 @@ async function gate() {
   if (!me) {
     $('#view').dataset.screen = 'welcome';
     $('#view').innerHTML = '<div class="welcome"><div class="w-art"><img src="/brand/dovi-person-20261025-720.webp" srcset="/brand/dovi-person-20261025-480.webp 480w, /brand/dovi-person-20261025-720.webp 720w, /brand/dovi-person-20261025-1024.webp 1024w" sizes="(max-width:860px) 92vw, 420px" alt="" width="1024" height="1536" decoding="async" fetchpriority="high"><span class="orb o1"></span><span class="orb o2"></span><span class="orb o3"></span></div><div class="w-copy"><span class="kick">DOVI</span><h1>Your handle is your <em>payment address.</em></h1><p>Send dollars to anyone on X or email. They claim with one login. No seed phrase, and every send shows a preview first.</p><button class="btn mint lg" id="si" type="button">Sign in</button><p class="hint">Live on Base. Balances are not insured deposits.</p></div></div>';
-    $('#si').addEventListener('click', async () => { if (await signInSheet({ next: '/app' })) boot(); });
+    $('#si').addEventListener('click', () => askSignIn(current()));
     if (params.get('autosignin')) $('#si').click();
     api('/api/public/cdp-config').then((c) => {
       const n = $('#net');
@@ -98,6 +198,7 @@ async function boot() {
   const me = await gate();
   if (!me) return;
   session.user = me.user;
+  session.address = me.user.address || null;
 
   const frozenBanner = (on) => {
     let el = document.getElementById('fzb');
@@ -122,6 +223,10 @@ async function boot() {
   frozenBanner(!!me.user.frozen);
   if (me.user.held) { const hb = document.createElement('div'); hb.className = 'freezebar'; hb.setAttribute('role', 'status'); hb.innerHTML = '<span>Your account is on hold, so sending is paused. Contact support from the Help page.</span>'; const tb0 = document.querySelector('.topbar'); if (tb0) tb0.insertAdjacentElement('afterend', hb); }
   document.addEventListener('dovi:freeze', (ev) => frozenBanner(!!ev.detail));
+  buildSide(me);
+  const qaAdd = $('#qa-add'); const qaSend = $('#qa-send');
+  if (qaAdd) { qaAdd.hidden = false; qaAdd.addEventListener('click', () => go('money')); }
+  if (qaSend) { qaSend.hidden = false; qaSend.addEventListener('click', () => go('send')); }
   const bellBtn = $('#bell'); bellBtn.hidden = false;
   startNotifications(bellBtn);
   loadWorkspace().catch(() => {});
@@ -134,6 +239,7 @@ async function boot() {
     else { n.lastChild.textContent = 'Base'; n.title = 'Base mainnet, real money'; n.setAttribute('aria-label', 'Base mainnet, real money'); n.classList.remove('test'); }
   }).catch(() => {});
   show();
+  document.dispatchEvent(new CustomEvent('dovi:signed-in'));
   if (pendingTokenClaim) { const tc = pendingTokenClaim; pendingTokenClaim = null; setTimeout(() => openTokenClaim(tc, session), 500); }
   if (pendingClaim) { const pc = pendingClaim; pendingClaim = null; setTimeout(() => openDetail(pc), 400); }
 
@@ -147,20 +253,49 @@ async function boot() {
 }
 
 $('#bell').addEventListener('click', openPanel);
-$$('.tab').forEach((t) => t.addEventListener('click', () => go(t.dataset.t)));
+let signing = false;
+async function askSignIn(dest) {
+  if (session.user || signing) return;
+  signing = true;
+  const name = SCREENS[dest] ? dest : 'home';
+  const tab = TAB_OF[name] || 'home';
+  $$('.tab').forEach((t) => (t.dataset.t === tab ? t.setAttribute('aria-current', 'page') : t.removeAttribute('aria-current')));
+  try {
+    if (location.hash !== '#' + name) location.hash = name;
+    if (await signInSheet({ next: '/app#' + name })) { await boot(); offerPasskey().catch(() => {}); }
+    else $$('.tab').forEach((t) => t.removeAttribute('aria-current'));
+  } catch { /* stay on the welcome screen */ }
+  finally { signing = false; }
+}
+$$('.tab').forEach((t) => t.addEventListener('click', () => { if (!session.user) askSignIn(t.dataset.t || 'home'); else go(t.dataset.t); }));
 window.addEventListener('hashchange', () => { if (session.user) show(); });
 boot().catch((e) => { $('#view').innerHTML = '<p class="err">' + escHtml(errorText(e)) + '</p>'; });
+
+function renderNoticeEl(b) {
+  const d = document.createElement('div');
+  d.id = 'notice'; d.className = 'notice ' + (b.tone === 'warn' ? 'warn' : 'info'); d.setAttribute('role', 'status');
+  const dot = document.createElement('span'); dot.className = 'notice-dot'; dot.setAttribute('aria-hidden', 'true');
+  const txt = document.createElement('span'); txt.className = 'notice-txt'; txt.textContent = b.text;
+  d.append(dot, txt);
+  if (b.linkUrl) {
+    const a = document.createElement('a');
+    a.className = 'notice-cta';
+    a.href = b.linkUrl;
+    a.textContent = b.linkLabel || 'Open';
+    if (/^https:\/\//i.test(b.linkUrl)) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+    d.append(a);
+  }
+  return d;
+}
 
 async function showNotice() {
   try {
     const r = await api('/api/banner');
     const old = document.getElementById('notice'); if (old) old.remove();
     if (!r || !r.banner) return;
-    const d = document.createElement('div');
-    d.id = 'notice'; d.className = 'notice ' + (r.banner.tone === 'warn' ? 'warn' : 'info'); d.setAttribute('role', 'status');
-    d.textContent = r.banner.text;
-    const main = document.getElementById('view'); main.parentNode.insertBefore(d, main);
+    const main = document.getElementById('view'); main.parentNode.insertBefore(renderNoticeEl(r.banner), main);
   } catch { /* the notice is optional */ }
 }
+window.addEventListener('dovi:banner', showNotice);
 showNotice();
 setInterval(showNotice, 300000);

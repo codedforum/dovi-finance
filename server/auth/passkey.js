@@ -184,7 +184,10 @@ function beginRegistration(ctx, user) {
       pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
       timeout: 120000,
       attestation: 'none',
-      authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' },
+      // Discoverable (resident) credentials are what make "sign in with a passkey" work with no
+      // username to look up: the login prompt sends an empty allow list, so a non-resident key is
+      // invisible there even though it was saved. Required, not preferred.
+      authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' },
       excludeCredentials: existing.map((e) => ({ type: 'public-key', id: e.credential_id, transports: e.transports ? String(e.transports).split(',') : undefined }))
     }
   };
@@ -221,6 +224,24 @@ function beginLogin(ctx) {
   return { id, options: { challenge, rpId: r.id, timeout: 120000, userVerification: 'required', allowCredentials: [] } };
 }
 
+function beginStepUp(ctx, user) {
+  const creds = ctx.db.prepare('SELECT credential_id FROM passkeys WHERE user_id = ?').all(user.id);
+  if (!creds.length) throw new HttpError(400, 'no_passkey', 'Add Face ID or a fingerprint in Account first.');
+  const r = rp(ctx);
+  const challenge = b64u(crypto.randomBytes(32));
+  const id = remember(ctx, 'stepup', user.id, challenge);
+  return {
+    id,
+    options: {
+      challenge,
+      rpId: r.id,
+      timeout: 120000,
+      userVerification: 'required',
+      allowCredentials: creds.map((c) => ({ type: 'public-key', id: c.credential_id })),
+    },
+  };
+}
+
 function finishLogin(ctx, body) {
   const row = take(ctx, body && body.id, 'login');
   const credId = String(body.credentialId || '');
@@ -248,6 +269,31 @@ function finishLogin(ctx, body) {
   return { user, identity: user.cdp_sub, credId };
 }
 
+function finishStepUp(ctx, user, body) {
+  const row = take(ctx, body && body.id, 'stepup');
+  if (Number(row.userId) !== Number(user.id)) throw new HttpError(401, 'sign_in_required', 'Sign in first.');
+  const credId = String(body.credentialId || '');
+  const pk = ctx.db.prepare('SELECT * FROM passkeys WHERE credential_id = ?').get(credId);
+  if (!pk || Number(pk.user_id) !== Number(user.id)) throw new HttpError(401, 'passkey_unknown', 'That passkey is not on this account.');
+  clientData(ctx, body.clientDataJSON, 'webauthn.get', row.challenge);
+  const authData = unb64u(body.authenticatorData);
+  const auth = parseAuthData(authData);
+  requireVerified(auth.flags);
+  if (!auth.rpIdHash.equals(sha256(rp(ctx).id))) throw new HttpError(400, 'passkey_rp', 'That passkey belongs to another site.');
+  const sig = unb64u(body.signature);
+  const signed = Buffer.concat([authData, sha256(unb64u(body.clientDataJSON))]);
+  let ok = false;
+  try {
+    const key = crypto.createPublicKey({ key: JSON.parse(pk.public_key), format: 'jwk' });
+    ok = crypto.verify('sha256', signed, key, sig);
+  } catch { ok = false; }
+  if (!ok) throw new HttpError(401, 'passkey_bad_signature', 'That passkey did not verify. Try again.');
+  if (!acceptCounter(pk.counter, auth.counter)) throw new HttpError(401, 'passkey_replay', 'That passkey looks cloned or reused. Remove it and add it again.');
+  const now = ctx.now ? ctx.now() : Date.now();
+  ctx.db.prepare('UPDATE passkeys SET counter = ?, last_used_at = ? WHERE credential_id = ?').run(auth.counter || 0, now, credId);
+  return { ok: true };
+}
+
 function list(ctx, user) {
   return ctx.db.prepare('SELECT credential_id, label, transports, created_at, last_used_at FROM passkeys WHERE user_id = ? ORDER BY created_at').all(user.id).map((p) => ({ id: p.credential_id, label: p.label, transports: p.transports ? String(p.transports).split(',') : [], createdAt: p.created_at, lastUsedAt: p.last_used_at }));
 }
@@ -257,4 +303,4 @@ function remove(ctx, user, credentialId) {
   return { ok: true, removed: Number(r.changes) };
 }
 
-module.exports = { beginRegistration, finishRegistration, beginLogin, finishLogin, list, remove, acceptCounter };
+module.exports = { beginRegistration, finishRegistration, beginLogin, finishLogin, beginStepUp, finishStepUp, list, remove, acceptCounter };

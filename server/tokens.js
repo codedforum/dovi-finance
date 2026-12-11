@@ -9,6 +9,17 @@ const { audit } = require('./audit');
 const { recordActivity } = require('./activity');
 const { findUserByIdentity, userHasIdentity } = require('./identity');
 const emails = require('./emails/templates');
+const fs = require('fs');
+const path = require('path');
+
+// Official brand marks, self-hosted so the payment screen never calls a third party. The ticker
+// keeps its trailing c (NVDAc) while the file does not. A missing file is not an error: the
+// client falls back to a typographic mark.
+const LOGO_DIR = path.join(__dirname, '..', 'public', 'brand', 'stocks');
+function logoFor(symbol) {
+  const f = String(symbol || '').toUpperCase().replace(/C$/, '') + '.svg';
+  try { return fs.existsSync(path.join(LOGO_DIR, f)) ? '/brand/stocks/' + f : null; } catch (e) { return null; }
+}
 
 const ON = { OPEN: 1, CLAIMED: 2, RECLAIMED: 3 };
 class TokenError extends Error { constructor(code, message, status = 400) { super(message || code); this.name = 'TokenError'; this.code = code; this.status = status; } }
@@ -16,19 +27,45 @@ class TokenError extends Error { constructor(code, message, status = 400) { supe
 const nowMs = (ctx) => (ctx.now ? ctx.now() : Date.now());
 const nowSec = (ctx) => Math.floor(nowMs(ctx) / 1000);
 
+function findToken(list, symbol) {
+  const want = String(symbol || '').trim().toUpperCase();
+  return (list || []).find((x) => String(x.symbol).toUpperCase() === want) || null;
+}
+// What the rail will let you START. A token the gate is holding back is not offered.
 function tokenBySymbol(ctx, symbol) {
-  const t = (ctx.cfg.tokens || []).find((x) => x.symbol === String(symbol || '').toUpperCase());
+  // Case-insensitive: stock tickers keep a lower-case c ("NVDAc"), and a caller should not
+  // have to reproduce the exact case to reach the token.
+  const t = findToken(ctx.cfg.tokens, symbol);
   if (!t) throw new TokenError('token_off', 'That token is not available yet.', 404);
+  return t;
+}
+// What already EXISTS. 🚨 Dropping a token from config (rail off, ticker removed) must not make
+// a funded claim unreadable, or the money sits on chain with no claim or take-back from here.
+function existingToken(ctx, symbol) {
+  const t = findToken(ctx.cfg.tokensAll, symbol) || findToken(ctx.cfg.tokens, symbol);
+  if (!t) throw new TokenError('token_off', 'That token is not available any more.', 404);
   return t;
 }
 function show(units, decimals) {
   const s = formatUnits(BigInt(units), decimals);
   const [i, f = ''] = s.split('.');
-  return i.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (f ? '.' + f.slice(0, 4).replace(/0+$/, '') : '').replace(/\.$/, '');
+  // Four decimals was fine at 6 and wrong at 8: 1.12345678 rendered "1.1234", so the review
+  // sheet and the invite email stated a different number from the units actually transferred.
+  // Exact at 8 decimals (a stock), and still short at 18 (a test coin printing 18 digits of
+  // noise would be its own bug).
+  const d = Number(decimals) || 0;
+  const keep = d <= 8 ? d : 4;
+  return i.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (f ? '.' + f.slice(0, keep).replace(/0+$/, '') : '').replace(/\.$/, '');
 }
 function parseAmount(text, t) {
   const s = String(text == null ? '' : text).trim();
-  if (!/^\d+(\.\d{1,6})?$/.test(s)) throw new TokenError('bad_amount', 'Enter a valid amount.');
+  // 🚨 The decimal count belongs to the TOKEN. This was hardcoded to 6, which silently
+  // rejected any 8-decimal amount, and Base stock tokens are all 8.
+  const maxFrac = Number.isInteger(t.decimals) ? t.decimals : 18;
+  // Decimals 0 is legal config, and '\\d{1,0}' is an INVALID regex, which threw a 500 instead
+  // of a validation error.
+  const re = maxFrac > 0 ? new RegExp('^\\d+(\\.\\d{1,' + maxFrac + '})?$') : /^\d+$/;
+  if (!re.test(s)) throw new TokenError('bad_amount', 'Enter a valid amount.');
   const u = parseUnits(s, t.decimals);
   if (u < t.minUnits) throw new TokenError('below_minimum', 'The minimum is ' + show(t.minUnits, t.decimals) + ' ' + t.symbol + '.');
   if (u > t.perClaimUnits) throw new TokenError('above_cap', 'The limit per payment is ' + show(t.perClaimUnits, t.decimals) + ' ' + t.symbol + '.');
@@ -41,9 +78,9 @@ function load(ctx, id) {
 }
 function notify(ctx, userId, evt) { if (ctx.notify && userId) ctx.notify(userId, evt); }
 function view(ctx, row, { includeTxs = false } = {}) {
-  const t = tokenBySymbol(ctx, row.symbol);
+  const t = existingToken(ctx, row.symbol);
   const expired = row.status === 'funded' && row.expiry <= nowSec(ctx);
-  const v = { claimId: row.id, symbol: row.symbol, decimals: t.decimals, amountUnits: row.amount_units, amountText: show(row.amount_units, t.decimals) + ' ' + row.symbol, status: expired ? 'expired' : row.status, to: row.recipient_label, kind: row.recipient_kind, expiry: row.expiry, note: row.note || null, createdAt: row.created_at, link: ctx.cfg.publicUrl + '/app?tclaim=' + row.id };
+  const v = { claimId: row.id, symbol: row.symbol, decimals: t.decimals, amountUnits: row.amount_units, amountText: show(row.amount_units, t.decimals) + ' ' + row.symbol, status: expired ? 'expired' : row.status, to: row.recipient_label, kind: row.recipient_kind, expiry: row.expiry, note: row.note || null, test: !!t.test, createdAt: row.created_at, link: ctx.cfg.publicUrl + '/app?tclaim=' + row.id };
   if (includeTxs) v.txs = txsFor(ctx, row);
   return v;
 }
@@ -55,14 +92,29 @@ function txsFor(ctx, row) {
 }
 
 function options(ctx) {
-  const list = (ctx.cfg.tokens || []).map((t) => ({ symbol: t.symbol, name: t.name, decimals: t.decimals, address: t.address, min: formatUnits(t.minUnits, t.decimals), max: formatUnits(t.perClaimUnits, t.decimals), test: !!t.test, faucet: !!t.faucet }));
+  const list = (ctx.cfg.tokens || []).map((t) => ({ symbol: t.symbol, name: t.name, decimals: t.decimals, address: t.address, min: formatUnits(t.minUnits, t.decimals), max: formatUnits(t.perClaimUnits, t.decimals), test: !!t.test, faucet: !!t.faucet, logo: logoFor(t.symbol) }));
   return { enabled: list.length > 0 && !!ctx.cfg.claim.contract, tokens: list };
 }
+const balCache = new Map();
+const BAL_TTL_MS = 15000;
+
 async function balances(ctx, address) {
-  const out = {};
-  for (const t of ctx.cfg.tokens || []) {
-    try { const b = await ctx.chain.tokenBalance(t.address, address); out[t.symbol] = { units: b.toString(), text: show(b, t.decimals) }; } catch { out[t.symbol] = null; }
-  }
+  const key = String(address || '').toLowerCase();
+  const now = ctx.now ? ctx.now() : Date.now();
+  const hit = balCache.get(key);
+  if (hit && now - hit.at < BAL_TTL_MS) return hit.v;
+  const list = ctx.cfg.tokens || [];
+  const entries = await Promise.all(list.map(async (t) => {
+    try {
+      const b = await ctx.chain.tokenBalance(t.address, address);
+      return [t.symbol, { units: b.toString(), text: show(b, t.decimals) }];
+    } catch {
+      return [t.symbol, null];
+    }
+  }));
+  const out = Object.fromEntries(entries);
+  balCache.set(key, { at: now, v: out });
+  if (balCache.size > 200) balCache.delete(balCache.keys().next().value);
   return out;
 }
 
@@ -109,7 +161,7 @@ async function confirmFunded(ctx, { claimId, userId, txHash }) {
   const fresh = load(ctx, claimId); const v = view(ctx, fresh);
   recordActivity(ctx.db, { userId, kind: 'token_sent', ref: claimId, counterparty: row.recipient_label, amountText: v.amountText, now: nowMs(ctx) });
   const sender = ctx.db.prepare('SELECT display_name FROM users WHERE id = ?').get(userId);
-  notify(ctx, userId, { ref: claimId, type: 'claim_created', title: v.amountText + ' ready to claim', privateTitle: 'Payment ready to claim', body: 'Waiting for ' + row.recipient_label + '. Share the link if they have not seen it.' });
+  notify(ctx, userId, { ref: claimId, type: 'claim_created', title: v.amountText + ' ready to claim', privateTitle: 'Payment ready to claim', body: 'Waiting for ' + row.recipient_label + '. Share the link if they have not seen it.', action: { label: 'View', href: '/app?tclaim=' + claimId } });
   if (row.recipient_kind === 'email' && ctx.mailer) {
     const unsub = require('./unsubscribe');
     if (!unsub.isOptedOut(ctx.db, row.recipient_provider_id)) {
@@ -157,13 +209,17 @@ async function confirmClaimed(ctx, { claimId, userId, txHash }) {
   if (!isRecipient(ctx, row, userId)) throw new TokenError('not_recipient', 'This payment is for ' + row.recipient_label + '. Sign in as that account.', 403);
   const on = await ctx.chain.readTokenClaim(claimId);
   if (on.status !== ON.CLAIMED) throw new TokenError('not_claimed_yet', 'The claim is not confirmed on Base yet.', 409);
+  // The same five-field check confirmFunded does. Without it a client could report a claim on a
+  // different token or amount and the row would still be marked claimed.
+  if (on.token && String(on.token).toLowerCase() !== String(row.token).toLowerCase()) throw new TokenError('mismatch', 'That transaction moved a different token.', 409);
+  if (on.amount != null && BigInt(on.amount) !== BigInt(row.amount_units)) throw new TokenError('mismatch', 'That transaction moved a different amount.', 409);
   const won = ctx.db.prepare("UPDATE token_claims SET status = 'claimed', claim_tx = ?, claimed_by_user_id = ?, updated_at = ? WHERE id = ? AND status = 'funded'").run(txHash || null, userId, nowMs(ctx), claimId);
   if (!Number(won.changes)) return view(ctx, load(ctx, claimId));
   audit(ctx.db, { actor: 'user:' + userId, action: 'token.claimed', subject: claimId, data: { txHash } });
   const v = view(ctx, load(ctx, claimId));
   recordActivity(ctx.db, { userId, kind: 'token_received', ref: claimId, counterparty: null, amountText: v.amountText, now: nowMs(ctx) });
-  notify(ctx, row.sender_user_id, { ref: claimId, type: 'claim_completed', title: row.recipient_label + ' claimed ' + v.amountText, privateTitle: 'Your payment was claimed', body: 'It arrived. Thanks for using DOVI.' });
-  notify(ctx, userId, { ref: claimId, type: 'payment_received', title: 'You received ' + v.amountText, privateTitle: 'You received a payment', body: 'It is in your DOVI account.' });
+  notify(ctx, row.sender_user_id, { ref: claimId, type: 'claim_completed', title: row.recipient_label + ' claimed ' + v.amountText, privateTitle: 'Your payment was claimed', body: 'It arrived. Thanks for using DOVI.', action: { label: 'View', href: '/app?tclaim=' + claimId } });
+  notify(ctx, userId, { ref: claimId, type: 'payment_received', title: 'You received ' + v.amountText, privateTitle: 'You received a payment', body: 'It is in your DOVI account.', action: { label: 'Open', href: '/app?tclaim=' + claimId } });
   return v;
 }
 
@@ -182,12 +238,14 @@ async function confirmReclaimed(ctx, { claimId, userId, txHash }) {
   if (row.status === 'returned') return view(ctx, row);
   const on = await ctx.chain.readTokenClaim(claimId);
   if (on.status !== ON.RECLAIMED) throw new TokenError('not_returned_yet', 'The refund is not confirmed on Base yet.', 409);
+  if (on.token && String(on.token).toLowerCase() !== String(row.token).toLowerCase()) throw new TokenError('mismatch', 'That refund moved a different token.', 409);
+  if (on.amount != null && BigInt(on.amount) !== BigInt(row.amount_units)) throw new TokenError('mismatch', 'That refund moved a different amount.', 409);
   const won = ctx.db.prepare("UPDATE token_claims SET status = 'returned', reclaim_tx = ?, updated_at = ? WHERE id = ? AND status <> 'returned'").run(txHash || null, nowMs(ctx), claimId);
   if (!Number(won.changes)) return view(ctx, load(ctx, claimId));
   audit(ctx.db, { actor: 'user:' + userId, action: 'token.reclaimed', subject: claimId, data: { txHash } });
   const v = view(ctx, load(ctx, claimId));
   recordActivity(ctx.db, { userId, kind: 'token_returned', ref: claimId, counterparty: row.recipient_label, amountText: v.amountText, now: nowMs(ctx) });
-  notify(ctx, userId, { ref: claimId, type: 'claim_returned', title: v.amountText + ' returned to you', privateTitle: 'A payment was returned to you', body: 'You got back the full amount.' });
+  notify(ctx, userId, { ref: claimId, type: 'claim_returned', title: v.amountText + ' returned to you', privateTitle: 'A payment was returned to you', body: 'You got back the full amount.', action: { label: 'View', href: '/app?tclaim=' + claimId } });
   return v;
 }
 
@@ -199,4 +257,4 @@ function listFor(ctx, userId) {
   return { sent, incoming };
 }
 
-module.exports = { TokenError, checkBalance, options, balances, createDraft, confirmFunded, publicView, prepareClaim, confirmClaimed, prepareReclaim, confirmReclaimed, listFor, parseAmount, show };
+module.exports = { TokenError, checkBalance, options, balances, createDraft, confirmFunded, publicView, view, prepareClaim, confirmClaimed, prepareReclaim, confirmReclaimed, listFor, parseAmount, show };

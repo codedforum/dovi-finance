@@ -110,12 +110,14 @@ test('new users get a friendly display name: the X handle, or the part of the em
 test('resolveRecipient retries a flaky 404 and still reports a real miss', async () => {
   const ctx = xCtx(); ctx.lookupDelayMs = 0;
   let n = 0;
-  ctx.fetch = async () => (++n < 3 ? { status: 404, json: async () => ({}) } : { status: 200, json: async () => ({ user: { id: '7', screen_name: 'flaky', protected: false } }) });
+  ctx.fetch = async () => (++n < 2 ? { status: 404, json: async () => ({}) } : { status: 200, json: async () => ({ user: { id: '7', screen_name: 'flaky', protected: false } }) });
   assert.equal((await resolveRecipient(ctx, '@flaky')).providerId, '7');
-  assert.equal(n, 3);
+  assert.equal(n, 2);
   n = 0; ctx.fetch = async () => { n++; return { status: 404, json: async () => ({}) }; };
   await assert.rejects(resolveRecipient(ctx, '@ghost'), (e) => e.code === 'x_not_found');
-  assert.equal(n, 4);
+  assert.equal(n, 2);
+  await assert.rejects(resolveRecipient(ctx, '@ghost'), (e) => e.code === 'x_not_found');
+  assert.equal(n, 2, 'a recent miss is served from the negative cache');
   ctx.fetch = async () => ({ status: 429, json: async () => ({}) });
   await assert.rejects(resolveRecipient(ctx, '@busy'), (e) => e.code === 'x_lookup_failed');
 });
@@ -141,5 +143,5 @@ test('an X callback without the browser cookie from the start is refused, and th
   assert.equal(JSON.parse(ctx.db.prepare('SELECT v FROM kv WHERE k = ?').get('xstate:' + a.state).v).returnTo, '/app');
   await assert.rejects(finishXLogin(ctx, { code: 'c', state: a.state }), (e) => e.code === 'x_bad_state');
   const b = startXLogin(ctx, { returnTo: '/app#account' });
-  await assert.rejects(finishXLogin(ctx, { code: 'c', state: b.state, nonce: 'wrong' }), (e) => e.code === 'x_bad_state');
+  await assert.rejects(finishXLogin(ctx, { code: 'c', state: b.state, nonce: 'wrong' }), (e) => e.code === 'x_bad_state' && e.returnTo === '/app#account');
 });

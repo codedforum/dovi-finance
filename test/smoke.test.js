@@ -24,6 +24,16 @@ test('the real server boots with a temp database and reports Base live, claims o
     for (const p of ['/', '/app', '/help', '/terms', '/privacy', '/notifications']) assert.equal((await fetch(base + p)).status, 200, p);
     const hdr = (await fetch(base + '/')).headers;
     assert.equal(hdr.get('x-content-type-options'), 'nosniff');
-    assert.ok(hdr.get('content-security-policy-report-only'));
+    assert.equal(hdr.get('content-security-policy-report-only'), null);
+    // Enforcing now, and the script policy holds without 'unsafe-inline': the two hash-pinned
+    // one-liners are the only inline script left, so a new inline block fails here rather than
+    // silently in a visitor's console.
+    const csp = hdr.get('content-security-policy');
+    const script = csp.split(';').map((x) => x.trim()).find((x) => x.startsWith('script-src'));
+    const connect = csp.split(';').map((x) => x.trim()).find((x) => x.startsWith('connect-src'));
+    assert.ok(script, 'script-src is stated');
+    assert.ok(!/unsafe-inline/.test(script), 'script-src has no unsafe-inline');
+    assert.equal((script.match(/'sha256-[A-Za-z0-9+/=]+'/g) || []).length, 2, 'both one-liners are pinned');
+    assert.ok(connect && connect.includes('blob:'), 'connect-src allows blob: for model-viewer');
   } finally { ctx.hub.close(); server.closeAllConnections(); await new Promise((r) => server.close(r)); }
 });

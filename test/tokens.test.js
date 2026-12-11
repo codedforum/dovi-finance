@@ -41,7 +41,7 @@ test('a draft carries the token amount in its own units, no fee, and approve plu
 
 test('amount limits, self sends and bad input are refused', () => {
   const w = world();
-  assert.equal(assertCode(() => draft(w, { amount: '0.5' })), 'below_minimum');
+  assert.equal(assertCode(() => draft(w, { amount: '0.1' })), 'below_minimum');
   assert.equal(assertCode(() => draft(w, { amount: '1001' })), 'above_cap');
   assert.equal(assertCode(() => draft(w, { amount: 'abc' })), 'bad_amount');
   assert.equal(assertCode(() => draft(w, { amount: '-3' })), 'bad_amount');

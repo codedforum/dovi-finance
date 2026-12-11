@@ -44,6 +44,46 @@ function fakeChain() {
     swaps: [],
     async poolFindSwap({ trader, tokenIn, amountIn }) { return this.swaps.find((x) => x.trader.toLowerCase() === String(trader).toLowerCase() && x.tokenIn.toLowerCase() === String(tokenIn).toLowerCase() && x.amountIn === amountIn) || null; },
     async poolQuote(_p, tokenIn, amountIn) { const usdcIn = String(tokenIn).toLowerCase() === String(this.usdcAddr || '').toLowerCase(); const [rIn, rOut] = usdcIn ? [this.pool.a, this.pool.b] : [this.pool.b, this.pool.a]; const f = amountIn * 9970n; return (f * rOut) / (rIn * 10000n + f); },
+    // Stock fills: newest matching log first, skipping the transaction hashes already booked, so a
+    // sync that runs twice books a fill once.
+    tokenFills: [],
+    async findTokenIn({ to, token, isUsed } = {}) {
+      for (let i = this.tokenFills.length - 1; i >= 0; i--) {
+        const f = this.tokenFills[i];
+        if (f.direction === 'sell') continue;
+        if (String(f.to).toLowerCase() !== String(to).toLowerCase()) continue;
+        if (String(f.token).toLowerCase() !== String(token).toLowerCase()) continue;
+        if (typeof isUsed === 'function' && await isUsed(f.txHash)) continue;
+        return f;
+      }
+      return null;
+    },
+    async findTokenOut({ from, token, isUsed } = {}) {
+      for (let i = this.tokenFills.length - 1; i >= 0; i--) {
+        const f = this.tokenFills[i];
+        if (f.direction !== 'sell') continue;
+        if (String(f.from).toLowerCase() !== String(from).toLowerCase()) continue;
+        if (String(f.token).toLowerCase() !== String(token).toLowerCase()) continue;
+        if (typeof isUsed === 'function' && await isUsed(f.txHash)) continue;
+        return f;
+      }
+      return null;
+    },
+    usdcIn: [],
+    async findUsdcIn({ to, fromBlock, toBlock, isUsed, max = 50 } = {}) {
+      const out = [];
+      const lo = fromBlock == null ? -1n : BigInt(fromBlock);
+      const hi = toBlock == null ? null : BigInt(toBlock);
+      for (let i = this.usdcIn.length - 1; i >= 0 && out.length < max; i--) {
+        const f = this.usdcIn[i];
+        if (String(f.to).toLowerCase() !== String(to).toLowerCase()) continue;
+        if (hi != null && BigInt(f.blockNumber) > hi) continue;
+        if (lo >= 0n && BigInt(f.blockNumber) < lo) continue;
+        if (typeof isUsed === 'function' && await isUsed(f.txHash)) continue;
+        out.push(f);
+      }
+      return out;
+    },
     tokenClaims: new Map(),
     async readTokenClaim(id) { return this.tokenClaims.get(id) || { sender: '0x0000000000000000000000000000000000000000', token: '0x0000000000000000000000000000000000000000', amount: 0n, expiry: 0, status: 0, recipientHash: '0x' + '00'.repeat(32) }; },
     async tokenBalance() { return 12500000000000000000n; },
@@ -59,6 +99,7 @@ function fakeChain() {
     async readAllowance(owner) { return this.allowances.get(String(owner).toLowerCase()) || 0n; },
     onchainSetAutoPay(payer, perPayment, perDay) { this.autoPays.set(String(payer).toLowerCase(), { perPayment: BigInt(perPayment), perDay: BigInt(perDay) }); },
     onchainApprove(owner, amount) { this.allowances.set(String(owner).toLowerCase(), BigInt(amount)); },
+    async tokenAllowance(token, owner, spender) { return this.allowances.get(String(owner).toLowerCase()) || 0n; },
     onchainClaim(id) { const c = claims.get(id); claims.set(id, { ...c, status: 2 }); },
     onchainReclaim(id) { const c = claims.get(id); claims.set(id, { ...c, status: 3 }); },
   };

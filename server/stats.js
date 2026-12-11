@@ -29,6 +29,21 @@ function explorerAddress(ctx) {
   return tx.slice(0, -4) + '/address/';
 }
 
+function readLastGood(db, scope) {
+  if (!scope) return null;
+  try {
+    const r = db.prepare('SELECT v FROM kv WHERE k = ?').get('stats:last_good:' + scope);
+    return r && r.v ? JSON.parse(r.v) : null;
+  } catch { return null; }
+}
+
+function writeLastGood(db, scope, snap, now) {
+  if (!scope) return;
+  try {
+    db.prepare('INSERT INTO kv (k, v, updated_at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at').run('stats:last_good:' + scope, JSON.stringify(snap), now);
+  } catch { /* ignore kv write errors */ }
+}
+
 function compute(ctx) {
   const db = ctx.db;
   const one = (sql, ...a) => db.prepare(sql).get(...a);
@@ -56,19 +71,68 @@ function compute(ctx) {
   const waitlist = one("SELECT COUNT(*) AS n FROM waitlist WHERE source = 'waitlist'");
   const settled = claimedN + returnedN;
   const avg = claimed.avgsec == null || claimed.avgsec === '' ? null : Number(claimed.avgsec);
+  const now = ctx.now ? ctx.now() : Date.now();
+
+  /* The money rail is not the only rail. Stocks are bought, sold and sent here too, and a homepage
+     that counted only escrow dollars described a smaller app than the one running. These counts come
+     from the fills the chain reader booked, split by direction, and from the stock claims.
+     A table missing on an old database reads as zero rather than failing the whole page. */
+  const zero = { n: 0, s: 0, people: 0 };
+  const side = (sql) => { try { const r = one(sql); return { n: n0(r.n), s: r.s == null ? 0 : String(r.s), people: n0(r.people) }; } catch { return zero; } };
+  const stockBuys = side("SELECT COUNT(*) AS n, COALESCE(SUM(CAST(usd_micro AS INTEGER)), 0) AS s, COUNT(DISTINCT user_id) AS people FROM stock_fills WHERE direction = 'buy'");
+  const stockSells = side("SELECT COUNT(*) AS n, COALESCE(SUM(CAST(usd_micro AS INTEGER)), 0) AS s, COUNT(DISTINCT user_id) AS people FROM stock_fills WHERE direction = 'sell'");
+  const stockClaims = side('SELECT COUNT(*) AS n, 0 AS s, COUNT(DISTINCT sender_user_id) AS people FROM token_claims WHERE status IN (\'funded\', \'claimed\')');
+  const stockClaimed = side("SELECT COUNT(*) AS n, 0 AS s, COUNT(DISTINCT claimed_by_user_id) AS people FROM token_claims WHERE status = 'claimed'");
+  const holders = side("SELECT COUNT(DISTINCT user_id) AS n, 0 AS s, COUNT(DISTINCT user_id) AS people FROM stock_fills");
+
+  const stock = {
+    buys: stockBuys.n, sells: stockSells.n, trades: stockBuys.n + stockSells.n,
+    volumeMicro: String(n0(stockBuys.s) + n0(stockSells.s)),
+    traders: Math.max(stockBuys.people, stockSells.people),
+    claimsSent: stockClaims.n, claimsSettled: stockClaimed.n, accounts: holders.n,
+  };
+  // Everything that moved, on either rail, which is what the headline number should mean.
+  const allPayments = createdN + stock.trades + stock.claimsSent;
+  const allVolumeMicro = String(n0(sent.s) + n0(stock.volumeMicro));
+
+  let payments = { sent: createdN, totalMicro: micro(sent.s), claimed: claimedN, returned: returnedN, waiting: waiting };
+  let claimRatePct = settled >= 3 ? Math.round((claimedN / settled) * 100) : null;
+  let handlesPaid = n0(claimed.handles);
+  let avgClaimSeconds = avg == null || !Number.isFinite(avg) ? null : Math.round(avg);
+  let indexedToBlock = cursor;
+  let since = sent.first == null || sent.first === '' ? null : n0(sent.first);
+  let stale = false;
+  if (!syncing && cursor != null) {
+    writeLastGood(db, scope, { payments, claimRatePct, handlesPaid, avgClaimSeconds, indexedToBlock, since, stock, allPayments, allVolumeMicro }, now);
+  } else if (syncing) {
+    const prev = readLastGood(db, scope);
+    if (prev && prev.payments) {
+      payments = prev.payments;
+      claimRatePct = prev.claimRatePct ?? null;
+      handlesPaid = n0(prev.handlesPaid);
+      avgClaimSeconds = prev.avgClaimSeconds ?? null;
+      indexedToBlock = prev.indexedToBlock ?? cursor;
+      since = prev.since ?? since;
+      stale = true;
+    }
+  }
+  let offered = 0;
+  try { offered = require('./tokens').options(ctx).tokens.length; } catch { offered = 0; }
   return {
     network: ctx.cfg.base.testnet ? 'Base Sepolia' : 'Base', testnet: !!ctx.cfg.base.testnet,
     contract: (ctx.cfg.claim && ctx.cfg.claim.contract) || null,
     explorerAddress: explorerAddress(ctx),
-    payments: { sent: createdN, totalMicro: micro(sent.s), claimed: claimedN, returned: returnedN, waiting: waiting },
-    claimRatePct: settled >= 3 ? Math.round((claimedN / settled) * 100) : null,
-    handlesPaid: n0(claimed.handles),
-    avgClaimSeconds: avg == null || !Number.isFinite(avg) ? null : Math.round(avg),
+    payments,
+    stock, allPayments, allVolumeMicro, stocksOffered: offered,
+    claimRatePct,
+    handlesPaid,
+    avgClaimSeconds,
     accounts: n0(users.n), waitlist: n0(waitlist.n),
-    source: 'escrow contract events', indexedToBlock: cursor,
-    syncing: !!syncing,
-    since: sent.first == null || sent.first === '' ? null : n0(sent.first),
-    generatedAt: ctx.now ? ctx.now() : Date.now(),
+    source: 'escrow contract events', indexedToBlock,
+    syncing: stale ? false : !!syncing,
+    stale,
+    since,
+    generatedAt: now,
   };
 }
 

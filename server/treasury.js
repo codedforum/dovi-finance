@@ -45,7 +45,11 @@ function pendingSweep(ctx, userId) {
 function markSweepFailed(ctx, historyId) {
   if (!historyId) return;
   try {
-    ctx.db.prepare(`UPDATE treasury_sweep_history SET status = 'failed' WHERE id = ? AND status = 'pending'`).run(historyId);
+    const row = ctx.db.prepare("SELECT user_id FROM treasury_sweep_history WHERE id = ? AND status = 'pending'").get(historyId);
+    const res = ctx.db.prepare(`UPDATE treasury_sweep_history SET status = 'failed' WHERE id = ? AND status = 'pending'`).run(historyId);
+    if (row && Number(res.changes) && ctx.notify) {
+      try { ctx.notify(row.user_id, { type: 'send_failed', title: 'An automatic sweep did not complete', privateTitle: 'A sweep did not complete', body: 'Your balance was not moved. You can try again from Account.', action: { label: 'Open Account', href: '/app#account' } }); } catch { /* the failed row still stands */ }
+    }
   } catch { /* a completed row stays completed */ }
 }
 
@@ -322,6 +326,7 @@ async function executeSweep(ctx, { userId, allowBelowThreshold = false } = {}) {
       ctx.notify(userId, {
         type: 'send_confirmed',
         title: 'Auto-Swept ' + formatUsd(usdc),
+        privateTitle: 'A sweep completed',
         body: 'Accumulated fiat revenue was automatically swept into Base USDC in your wallet.',
         amountMicro: usdc.toString()
       });

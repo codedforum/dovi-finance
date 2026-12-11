@@ -1,7 +1,7 @@
-import { api } from './api.js?v=a94284768e';
-import { esc, usd } from './format.js?v=a94284768e';
-import { sheet, busy, copy, errorText, toast } from './ui.js?v=a94284768e';
-import { linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=a94284768e';
+import { api } from './api.js?v=22c82d45fc';
+import { esc, usd } from './format.js?v=22c82d45fc';
+import { sheet, busy, copy, errorText, toast } from './ui.js?v=22c82d45fc';
+import { linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=22c82d45fc';
 
 const NGN = '₦';
 const commas = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -215,12 +215,16 @@ export async function openNairaSell(session, opts, { onDone = null } = {}) {
       let last = 'send';
       try {
         let o = await sendAndConfirm({ txs: [p.tx], confirm: () => api('/api/naira/sell/' + p.orderId + '/confirm', { method: 'POST', body: {} }), onStep: (i, st, t) => { last = i; if (i !== 'done') step(i, st, t); } });
-        last = 'pay'; step('pay', 'active', 'Your USDC arrived. The naira payout is on its way.');
+        last = 'pay'; step('pay', 'active', 'Sending naira to your bank...');
+        const payStarted = Date.now();
         s.lock(false);
         stopPoll = poll(p.orderId, (x) => {
           if (closed) return;
+          if (x.status === 'processing' && Date.now() - payStarted > 5 * 60 * 1000) {
+            step('pay', 'active', 'Bank network is busy. Your transfer is queued with NIBSS, and your USDC stays safely locked until your bank confirms or reverses it.');
+          }
           if (x.status === 'completed') { stopPoll(); step('pay', 'done'); step('done', 'done'); finish(x); }
-          else if (x.status === 'refunded') { stopPoll(); s.set('<div class="rv"><h2>The payout could not be made</h2><p class="hint">' + esc(usd(x.usdcMicro)) + ' is back in your DOVI account. Nothing was lost.</p><button class="btn block" id="slc" type="button">Close</button></div>'); s.el.querySelector('#slc').addEventListener('click', s.close); if (onDone) onDone(); }
+          else if (x.status === 'refunded') { stopPoll(); s.set('<div class="rv"><h2>The payout could not be made</h2><p class="hint">Your bank could not complete the transfer. Your ' + esc(usd(x.usdcMicro)) + ' has been automatically returned to your DOVI balance.</p><button class="btn block" id="slc" type="button">Close</button></div>'); s.el.querySelector('#slc').addEventListener('click', s.close); if (onDone) onDone(); }
           else if (x.status === 'needs_attention') { stopPoll(); s.set('<div class="rv"><h2>We are checking your payout</h2>' + attention + '<p class="note mono">Reference ' + esc(x.id) + '</p><button class="btn block" id="slc" type="button">Close</button></div>'); s.el.querySelector('#slc').addEventListener('click', s.close); }
         }, () => closed, 3000);
         if (o && o.status === 'completed') finish(o);

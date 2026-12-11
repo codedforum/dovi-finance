@@ -33,7 +33,13 @@ function issueSession(ctx, req, identity, opts = {}) {
   const u = ctx.db.prepare('SELECT id FROM users WHERE cdp_sub = ?').get(identity);
   if (u) {
     const now = ctx.now ? ctx.now() : Date.now();
-    ctx.db.prepare('INSERT OR IGNORE INTO user_sessions (id, user_id, label, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?)').run(id, u.id, deviceLabel(req), now, now);
+    const label = deviceLabel(req);
+    const ins = ctx.db.prepare('INSERT OR IGNORE INTO user_sessions (id, user_id, label, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?)').run(id, u.id, label, now, now);
+    if (Number(ins.changes) && ctx.notify) {
+      try {
+        ctx.notify(u.id, { type: 'security_login', title: 'New sign-in on ' + label, privateTitle: 'New sign-in', body: 'If this was not you, open Account and sign that device out.', action: { label: 'Review devices', href: '/app#account' } });
+      } catch { /* the sign-in still succeeds */ }
+    }
   }
   return cookieFor(token, opts);
 }
@@ -51,15 +57,15 @@ function sessionIdentity(ctx, req) {
   if (!identity || !ctx.sessions.read) return identity;
   const info = ctx.sessions.read(token);
   if (!info) return null;
-  const u = ctx.db.prepare('SELECT id, sessions_valid_from FROM users WHERE cdp_sub = ?').get(identity);
-  if (!u) return identity;
-  if (u.sessions_valid_from && info.iatMs < u.sessions_valid_from) return null;
+  const now = ctx.now ? ctx.now() : Date.now();
   if (info.jti) {
     const row = ctx.db.prepare('SELECT revoked_at, last_seen_at FROM user_sessions WHERE id = ?').get(info.jti);
     if (row && row.revoked_at) return null;
-    const now = ctx.now ? ctx.now() : Date.now();
     if (row && now - Number(row.last_seen_at) > 5 * 60 * 1000) ctx.db.prepare('UPDATE user_sessions SET last_seen_at = ? WHERE id = ?').run(now, info.jti);
   }
+  const u = ctx.db.prepare('SELECT id, sessions_valid_from FROM users WHERE cdp_sub = ?').get(identity);
+  if (!u) return identity;
+  if (u.sessions_valid_from && info.iatMs < u.sessions_valid_from) return null;
   return identity;
 }
 

@@ -34,7 +34,9 @@ test('the owner is told about the request by email and in the app', async () => 
   recovery.request(w.ctx, { requesterUserId: w.fresh.id, lost: '@lostone' });
   await new Promise((r) => setImmediate(r));
   assert.equal(w.ctx.sent.length, 1); assert.equal(w.ctx.sent[0].to, 'owner@mail.com'); assert.match(w.ctx.sent[0].text, /rcancel=/);
-  assert.equal(w.ctx.events.filter((e) => e.userId === w.owner.id || e.id === w.owner.id).length >= 0, true);
+  const told = w.ctx.events.filter((e) => e.type === 'recovery' && e.userId === w.owner.id);
+  assert.equal(told.length, 1);
+  assert.equal(told[0].privateTitle, 'Account recovery request');
 });
 
 test('nothing moves before approval or before the wait is over, then the new login opens the same account', () => {

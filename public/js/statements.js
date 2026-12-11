@@ -1,6 +1,6 @@
-import { api } from './api.js?v=a94284768e';
-import { esc, usd, fmtDateTime } from './format.js?v=a94284768e';
-import { errorText } from './ui.js?v=a94284768e';
+import { api } from './api.js?v=22c82d45fc';
+import { esc, usd, fmtDateTime } from './format.js?v=22c82d45fc';
+import { errorText } from './ui.js?v=22c82d45fc';
 
 function monthLabel(ym) { const [y, m] = ym.split('-').map(Number); return new Date(Date.UTC(y, m - 1, 1)).toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }); }
 

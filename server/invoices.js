@@ -398,6 +398,9 @@ function markPaid(ctx, { code, paymentRef = null, method = 'direct', book = true
   if (book && Number(won.changes)) {
     ledger.tryBook(ctx, 'invoice paid', () => ledger.bookInvoicePaid(ctx, { userId: inv.userId, ref: inv.code, amountMicro: inv.amountMicro }));
   }
+  if (Number(won.changes) && String(method) !== 'naira' && ctx.notify) {
+    try { ctx.notify(inv.userId, { type: 'invoice_paid', title: 'Invoice paid', privateTitle: 'Your invoice was paid', body: inv.title ? String(inv.title).slice(0, 180) : 'A customer paid an invoice.', amountMicro: inv.amountMicro, ref: inv.code, action: { label: 'View', href: '/app#invoices' } }); } catch { /* the invoice is already paid */ }
+  }
   return getInvoice(ctx, inv.id);
 }
 

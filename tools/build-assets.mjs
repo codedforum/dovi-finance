@@ -41,10 +41,14 @@ for (const [page, entry] of Object.entries(PAGES)) {
   outputs.set(f, html.replace(/\/\*fonts\*\/[\s\S]*?\/\*\/fonts\*\//, () => '/*fonts*/' + minify(fs.readFileSync(path.join(pub, 'fonts.css'), 'utf8')) + '/*/fonts*/'));
 }
 
+// The cache-busting pins are stamped by tools/bust.mjs after this runs, so a check that compared the
+// ?v= values literally would call every page stale the moment it was busted. Compare the shape with
+// the pin values normalised instead, and the order of build and bust stops mattering.
+const unpin = (t) => t.replace(/\?v=[A-Za-z0-9._-]+/g, '?v=');
 let stale = 0;
 for (const [f, content] of outputs) {
   const cur = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
-  if (cur === content) continue;
+  if (CHECK ? unpin(cur) === unpin(content) : cur === content) continue;
   if (CHECK) { stale++; console.error('stale: ' + path.relative(root, f)); } else fs.writeFileSync(f, content);
 }
 if (CHECK && stale) process.exit(1);

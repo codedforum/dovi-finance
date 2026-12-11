@@ -3,21 +3,21 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const { makeCtx, user, ADDR } = require('./helpers');
-const { makeBankrail } = require('../lib/bankrail');
+const { makeNuvion } = require('../lib/nuvion');
 const rails = require('../server/rails');
 const naira = require('../server/naira');
 const payouts = require('../server/payouts');
 const { setAddress } = require('../server/identity');
 
 const EXEC = '0x00000000000000000000000000000000000e0ec1';
-const SECRET = 'whsec_test_secret';
+const SECRET = 'nv_wsk_test_secret';
 const TS = '2026-11-23T13:00:00.000Z';
 const sign = (raw) => crypto.createHmac('sha256', SECRET).update(TS + '.' + raw).digest('hex');
-const headers = (raw) => ({ 'x-bankrail-event-signature': sign(raw), 'x-bankrail-event-timestamp': TS });
+const headers = (raw) => ({ 'x-nuvion-event-signature': sign(raw), 'x-nuvion-event-timestamp': TS });
 
 function fakeRail(over = {}) {
   return {
-    id: 'bankrail',
+    id: 'nuvion',
     test: true,
     calls: { banks: 0, limits: 0 },
     async banks() { this.calls.banks++; return [{ code: '058', name: 'GTBank' }, { code: '011', name: 'First Bank' }, { code: '999999', name: 'Brand New Bank' }]; },
@@ -32,16 +32,16 @@ function fakeRail(over = {}) {
     async disburse() { return { status: 'pending' }; },
     async getPayout() { return { status: 'success' }; },
     async health() { return { ok: true, ms: 12 }; },
-    verifyWebhook(raw, headers, secret) { return makeBankrail({ BANKRAIL_API_KEY: 'test_x', BANKRAIL_BASE_URL: 'https://sandbox.test' }).verifyWebhook(raw, headers, secret); },
+    verifyWebhook(raw, headers, secret) { return makeNuvion({ NUVION_API_KEY: 'test_x' }).verifyWebhook(raw, headers, secret); },
     ...over,
   };
 }
 
 function world({ rail = fakeRail(), env = {} } = {}) {
-  const ctx = makeCtx({ env: { DOVI_NETWORK: 'sepolia', DOVI_NAIRA: '1', BANKRAIL_WEBHOOK_SECRET: SECRET, ...env } });
-  ctx.env = { DOVI_ENV: 'test', DOVI_KYC_REQUIRED_PAYOUT: '0', DOVI_NAIRA: '1', BANKRAIL_WEBHOOK_SECRET: SECRET, ...env };
+  const ctx = makeCtx({ env: { DOVI_NETWORK: 'sepolia', DOVI_NAIRA: '1', NUVION_WEBHOOK_SECRET: SECRET, ...env } });
+  ctx.env = { DOVI_ENV: 'test', DOVI_KYC_REQUIRED_PAYOUT: '0', DOVI_NAIRA: '1', NUVION_WEBHOOK_SECRET: SECRET, ...env };
   ctx.fetch = async () => ({ ok: true, json: async () => ({ rates: { NGN: 1500 }, time_last_update_unix: 1 }) });
-  ctx.bankrail = rail;
+  ctx.nuvion = rail;
   ctx.sent = [];
   ctx.executor = {
     async address() { return EXEC; },
@@ -56,7 +56,7 @@ test('rails: the bank list comes from the rail, is cached on disk and keeps disp
   const { ctx, rail } = world();
   const first = await rails.banks(ctx, { refresh: true });
   assert.equal(first.source, 'rail');
-  assert.equal(first.rail, 'bankrail');
+  assert.equal(first.rail, 'nuvion');
   assert.ok(first.banks.find((b) => b.code === '058' && b.name === 'GTBank'));
   assert.ok(first.banks.find((b) => b.code === '999999'), 'a bank the rail adds but we do not know is still offered');
 
@@ -74,7 +74,7 @@ test('rails: a rail outage falls back to the cached list, then to the local list
 
   const cachedWorld = world();
   await rails.banks(cachedWorld.ctx, { refresh: true });
-  cachedWorld.ctx.bankrail.banks = async () => { throw Object.assign(new Error('down'), { code: 'server' }); };
+  cachedWorld.ctx.nuvion.banks = async () => { throw Object.assign(new Error('down'), { code: 'server' }); };
   cachedWorld.ctx.clock.t += 25 * 3600 * 1000;
   const stale = await rails.banks(cachedWorld.ctx);
   assert.equal(stale.source, 'stale');
@@ -87,7 +87,7 @@ test('rails: limits are read from the rail, cached, and enforced before money is
   assert.equal(l.source, 'rail');
   assert.equal(l.perTransferKobo, '50000000');
   await rails.limits(ctx);
-  assert.equal(ctx.bankrail.calls.limits, 1, 'limits are cached');
+  assert.equal(ctx.nuvion.calls.limits, 1, 'limits are cached');
 
   await assert.rejects(rails.checkLimits(ctx, { totalKobo: 1000n }), { code: 'below_rail_minimum' });
   await assert.rejects(rails.checkLimits(ctx, { totalKobo: 60000000n, itemKobo: 60000000n, userId: u.id }), { code: 'above_rail_transfer' });
@@ -115,8 +115,8 @@ test('rails: a signed deposit event settles the buy it belongs to, and a duplica
 });
 
 test('rails: a webhook with no shared secret configured is refused, so the poller stays the truth', async () => {
-  const { ctx } = world({ env: { BANKRAIL_WEBHOOK_SECRET: '' } });
-  ctx.env.BANKRAIL_WEBHOOK_SECRET = '';
+  const { ctx } = world({ env: { NUVION_WEBHOOK_SECRET: '' } });
+  ctx.env.NUVION_WEBHOOK_SECRET = '';
   const payload = JSON.stringify({ id: 'evt_nosecret', type: 'inflows.completed', data: { unique_reference: 'n_1' } });
   await assert.rejects(rails.inbound(ctx, { raw: payload, headers: {} }), { code: 'webhook_secret_missing' });
 });
@@ -124,7 +124,7 @@ test('rails: a webhook with no shared secret configured is refused, so the polle
 test('rails: a bad signature is refused and nothing is recorded', async () => {
   const { ctx } = world();
   const payload = JSON.stringify({ id: 'evt_bad', type: 'inflows.completed', data: { unique_reference: 'n_1' } });
-  await assert.rejects(rails.inbound(ctx, { raw: payload, headers: { 'x-bankrail-event-signature': 'deadbeef', 'x-bankrail-event-timestamp': TS } }), { code: 'bad_signature' });
+  await assert.rejects(rails.inbound(ctx, { raw: payload, headers: { 'x-nuvion-event-signature': 'deadbeef', 'x-nuvion-event-timestamp': TS } }), { code: 'bad_signature' });
   assert.equal(rails.events(ctx).length, 0);
 });
 
@@ -148,7 +148,7 @@ test('rails: health reports the rail, its banks and its recent events', async ()
   const { ctx } = world();
   await rails.banks(ctx, { refresh: true });
   const h = await rails.health(ctx);
-  assert.equal(h.rail, 'bankrail');
+  assert.equal(h.rail, 'nuvion');
   assert.equal(h.configured, true);
   assert.equal(h.reachable, true);
   assert.equal(h.latencyMs, 12);
@@ -156,9 +156,9 @@ test('rails: health reports the rail, its banks and its recent events', async ()
   assert.ok(Array.isArray(h.lastEvents));
 });
 
-test('rails: split collection (kora) and payout (bankrail) settles buys and resolves names cleanly', async () => {
-  const ctx = makeCtx({ env: { DOVI_NETWORK: 'sepolia', DOVI_NAIRA: '1', DOVI_PAYOUT_PROVIDER: 'bankrail', DOVI_COLLECT_PROVIDER: 'kora' } });
-  ctx.env = { DOVI_ENV: 'test', DOVI_KYC_REQUIRED_PAYOUT: '0', DOVI_NAIRA: '1', DOVI_PAYOUT_PROVIDER: 'bankrail', DOVI_COLLECT_PROVIDER: 'kora', DOVI_NAIRA_LIVE: '1' };
+test('rails: split collection (kora) and payout (nuvion) settles buys and resolves names cleanly', async () => {
+  const ctx = makeCtx({ env: { DOVI_NETWORK: 'sepolia', DOVI_NAIRA: '1', DOVI_PAYOUT_PROVIDER: 'nuvion', DOVI_COLLECT_PROVIDER: 'kora' } });
+  ctx.env = { DOVI_ENV: 'test', DOVI_KYC_REQUIRED_PAYOUT: '0', DOVI_NAIRA: '1', DOVI_PAYOUT_PROVIDER: 'nuvion', DOVI_COLLECT_PROVIDER: 'kora', DOVI_NAIRA_LIVE: '1' };
   ctx.fetch = async () => ({ ok: true, json: async () => ({ rates: { NGN: 1500 }, time_last_update_unix: 1 }) });
   ctx.sent = [];
   ctx.executor = {
@@ -166,13 +166,13 @@ test('rails: split collection (kora) and payout (bankrail) settles buys and reso
     async sendUsdc(a) { ctx.sent.push(a); return { txHash: '0x' + String(ctx.sent.length).padStart(64, '0') }; },
   };
   ctx.chain.found = { txHash: '0x' + 'ef'.repeat(32) };
-  let bankrailPays = 0;
-  ctx.bankrail = {
-    id: 'bankrail', test: false,
+  let nuvionPays = 0;
+  ctx.nuvion = {
+    id: 'nuvion', test: false,
     async banks() { return [{ code: '058', name: 'GTBank' }]; },
     async createCounterparty() { return { id: 'cp_split' }; },
     async createPaymentDetail() { return { id: 'pd_split' }; },
-    async payBank() { bankrailPays++; return { id: 'tr_split', status: 'pending', raw: 'new', reason: null }; },
+    async payBank() { nuvionPays++; return { id: 'tr_split', status: 'pending', raw: 'new', reason: null }; },
     async findByReference(ref) { return { id: 'tr_split', status: 'success', reference: ref }; },
   };
   let koraChecks = 0;
@@ -187,10 +187,10 @@ test('rails: split collection (kora) and payout (bankrail) settles buys and reso
 
   const buy = await naira.buyStart(ctx, { userId: u.id, amountNgn: '5000' });
   const row = ctx.db.prepare('SELECT rail FROM naira_orders WHERE id = ?').get(buy.id);
-  assert.equal(row.rail, 'kora', 'buy order records the collection partner rail, not bankrail');
+  assert.equal(row.rail, 'kora', 'buy order records the collection partner rail, not nuvion');
 
   await naira.tick(ctx);
-  assert.equal(koraChecks, 1, 'refreshBuy polls kora instead of calling bankrail.getCharge');
+  assert.equal(koraChecks, 1, 'refreshBuy polls kora instead of calling nuvion.getCharge');
   assert.equal((await naira.get(ctx, { userId: u.id, id: buy.id })).status, 'completed');
 
   const resolved = await naira.resolveAccount(ctx, { bankCode: '058', accountNumber: '0123456789' });
@@ -198,7 +198,7 @@ test('rails: split collection (kora) and payout (bankrail) settles buys and reso
 
   const prep = await naira.sellPrepare(ctx, { userId: u.id, amountMicro: '5000000', bank: { bankCode: '058', accountNumber: '0123456789' } });
   const sellRow = ctx.db.prepare('SELECT rail FROM naira_orders WHERE id = ?').get(prep.orderId);
-  assert.equal(sellRow.rail, 'bankrail', 'sell order routes to bankrail payout rail');
+  assert.equal(sellRow.rail, 'nuvion', 'sell order routes to nuvion payout rail');
   await naira.sellConfirm(ctx, { userId: u.id, id: prep.orderId });
-  assert.equal(bankrailPays, 1);
+  assert.equal(nuvionPays, 1);
 });

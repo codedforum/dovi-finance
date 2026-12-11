@@ -1,7 +1,7 @@
-import { api, idem } from './api.js?v=a94284768e';
-import { esc, usd, fmtDateTime } from './format.js?v=a94284768e';
-import { busy, copy, errorText, toast, sheet } from './ui.js?v=a94284768e';
-import { backBar, linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=a94284768e';
+import { api, idem } from './api.js?v=22c82d45fc';
+import { esc, usd, fmtDateTime } from './format.js?v=22c82d45fc';
+import { busy, copy, errorText, toast, sheet } from './ui.js?v=22c82d45fc';
+import { backBar, linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=22c82d45fc';
 
 const AMOUNT = /^\$?\d+(\.\d{1,6})?$/;
 const HANDLE = /^@?[A-Za-z0-9_]{1,15}$/;
@@ -80,8 +80,11 @@ export async function renderBatch(root, session, { go }) {
     f.querySelector('#bopts').innerHTML = '<div class="protect"><b>Protect the payouts</b>' + releaseHtml + (c.lockEnabled ? '<label class="field" for="bk">Lock the money for them</label><select class="input" id="bk"><option value="">No lock</option><option value="24">1 day</option><option value="72">3 days</option><option value="168">7 days</option></select><p class="hint">A locked payment cannot be taken back by you before the lock ends.</p>' : '') + '</div>';
     wireRelease();
   }).catch(() => {});
-  const ta = f.querySelector('#bl'); const def = f.querySelector('#bd');
-  let pre = null; try { pre = sessionStorage.getItem('dovi.batchlines'); sessionStorage.removeItem('dovi.batchlines'); } catch { pre = null; }
+  const ta = f.querySelector('#bl'); const def = f.querySelector('#bd'); const bt = f.querySelector('#bt');
+  let pre = null; let preTitle = null;
+  try { pre = sessionStorage.getItem('dovi.batchlines'); sessionStorage.removeItem('dovi.batchlines'); } catch { pre = null; }
+  try { preTitle = sessionStorage.getItem('dovi.batchtitle'); sessionStorage.removeItem('dovi.batchtitle'); } catch { preTitle = null; }
+  if (preTitle && bt) bt.value = String(preTitle).slice(0, 80);
   const redraw = () => {
     const rows = parseLines(ta.value, def.value.trim().replace(/^\$/, ''));
     const ok = rows.filter((r) => !r.error); const total = ok.reduce((s, r) => s + Math.round(Number(r.amount) * 1e6), 0);

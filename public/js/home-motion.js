@@ -98,7 +98,7 @@ function initReveals() {
   for (const el of obs) io.observe(el);
 }
 
-watchStats(document.querySelector('.hero-telemetry'), ['ht-sent', 'ht-vol', 'ht-blk']);
-watchStats(byId('metrics-strip'), ['st-sent', 'st-handles', 'st-claimed', 'st-returned']);
+watchStats(document.querySelector('.hero-telemetry'), ['ht-sent', 'ht-stk', 'ht-blk']);
+watchStats(byId('metrics-strip'), ['st-claimed', 'st-handles', 'st-stock', 'st-accts']);
 if (window.__doviStatsQueue) { const q = window.__doviStatsQueue; delete window.__doviStatsQueue; applyStats(q); }
 initReveals();

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>You are offline | DOVI</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#07130f">
+<link rel="icon" href="/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/pwa.css?v=22c82d45fc">
+<style>
+html,body{margin:0;min-height:100%;background:radial-gradient(120% 80% at 50% 0%,#11291f 0%,#07130f 60%);color:#f3f1e9;font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+main{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:calc(24px + env(safe-area-inset-top)) 22px calc(24px + env(safe-area-inset-bottom));box-sizing:border-box;text-align:center}
+.card{max-width:400px}
+.mark{display:inline-flex;align-items:center;gap:8px;font-weight:900;letter-spacing:.14em;color:#24e47d;margin:0 0 6px}
+img.art{width:100%;max-width:300px;height:auto;aspect-ratio:1168/880;border-radius:20px;animation:pwa-float 5s ease-in-out infinite}
+h1{font:800 28px/1.15 Fraunces,Georgia,serif;margin:8px 0 8px;color:#fff}
+p{margin:0 0 18px;color:rgba(243,241,233,.78)}
+.safe{font-size:13.5px;padding:10px 12px;border-radius:14px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);margin:0 0 18px}
+button{min-height:50px;width:100%;border:0;border-radius:14px;background:#24e47d;color:#07130f;font:800 16px Inter,system-ui,sans-serif;cursor:pointer;box-shadow:0 8px 24px rgba(36,228,125,.28)}
+button:focus-visible{outline:3px solid #f5c451;outline-offset:2px}
+</style>
+</head>
+<body>
+<main>
+<div class="card">
+<p class="mark"><img src="/mark.svg" width="22" height="22" alt="">DOVI</p>
+<img class="art" src="/brand/pwa/pwa-offline-20261207-480.webp" width="480" height="362" alt="">
+<h1>You are offline</h1>
+<p>Your money is safe on Base. DOVI needs a connection to show balances or send, so nothing here is out of date.</p>
+<p class="safe">No payment was sent from this screen. When you are back online, check Activity before trying again.</p>
+<button type="button" id="retry">Try again</button>
+</div>
+</main>
+<script type="module" src="/js/offline.js?v=22c82d45fc"></script>
+</body>
+</html>

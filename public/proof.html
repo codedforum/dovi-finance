@@ -22,38 +22,61 @@
 <meta name="twitter:description" content="Verify on-chain USDC payment status and cryptographic escrow settlement on Base with DOVI public payment receipts.">
 <meta name="twitter:image" content="https://dovi.finance/brand/og.jpg">
 <meta name="twitter:image:alt" content="DOVI: Payment proof and verification on Base">
-<link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/mark.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/dovi.css?v=a94284768e">
+<link rel="stylesheet" href="/dovi.css?v=22c82d45fc">
 <!--preload-->
-<link rel="modulepreload" href="/js/api.js?v=a94284768e">
-<link rel="modulepreload" href="/js/cdp-shim.js?v=a94284768e">
-<link rel="modulepreload" href="/js/wallet.js?v=a94284768e">
-<link rel="modulepreload" href="/js/format.js?v=a94284768e">
-<link rel="modulepreload" href="/js/ui.js?v=a94284768e">
-<link rel="modulepreload" href="/js/signin.js?v=a94284768e">
-<link rel="modulepreload" href="/js/people.js?v=a94284768e">
-<link rel="modulepreload" href="/js/fx.js?v=a94284768e">
-<link rel="modulepreload" href="/js/proof.js?v=a94284768e">
+<link rel="modulepreload" href="/js/api.js?v=22c82d45fc">
+<link rel="modulepreload" href="/js/cdp-shim.js?v=22c82d45fc">
+<link rel="modulepreload" href="/js/wallet.js?v=22c82d45fc">
+<link rel="modulepreload" href="/js/format.js?v=22c82d45fc">
+<link rel="modulepreload" href="/js/ui.js?v=22c82d45fc">
+<link rel="modulepreload" href="/js/signin.js?v=22c82d45fc">
+<link rel="modulepreload" href="/js/people.js?v=22c82d45fc">
+<link rel="modulepreload" href="/js/fx.js?v=22c82d45fc">
+<link rel="modulepreload" href="/js/proof.js?v=22c82d45fc">
 <!--/preload-->
+<!--pwa-->
+<link rel="manifest" href="/manifest.json">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="DOVI">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="application-name" content="DOVI">
+<meta name="format-detection" content="telephone=no">
+<link rel="icon" type="image/png" sizes="192x192" href="/brand/pwa/icon-any-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/brand/pwa/apple-touch-icon-180.png">
+<link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/brand/pwa/splash-1320x2868.png">
+<link rel="apple-touch-startup-image" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/brand/pwa/splash-1206x2622.png">
+<link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/brand/pwa/splash-1290x2796.png">
+<link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/brand/pwa/splash-1179x2556.png">
+<link rel="apple-touch-startup-image" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/brand/pwa/splash-1284x2778.png">
+<link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/brand/pwa/splash-1170x2532.png">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/brand/pwa/splash-1125x2436.png">
+<link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/brand/pwa/splash-1242x2688.png">
+<link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/brand/pwa/splash-828x1792.png">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/brand/pwa/splash-750x1334.png">
+<link rel="apple-touch-startup-image" media="(device-width: 320px) and (device-height: 568px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/brand/pwa/splash-640x1136.png">
+<link rel="stylesheet" href="/compact.css?v=22c82d45fc">
+<!--/pwa-->
 </head>
 <body>
 <header class="topbar"><div class="in"><a class="brand" href="/"><img src="/mark.svg" alt="DOVI logo" width="32" height="32">DOVI</a><span class="chip live" id="net"><svg class="lg" width="16" height="16" aria-hidden="true"><use href="/brand/logos.svg#lg-base"/></svg>Base</span></div></header>
-<main class="shell payshell" id="view" tabindex="-1"><h1 class="sr">Payment proof and verification: DOVI</h1><div class="skeleton" style="height:260px"></div><noscript><div class="card paycard"><div style="margin-bottom:14px;border-radius:18px;overflow:hidden;border:1px solid var(--line);background:var(--white)"><picture><source srcset="/brand/proof-onchain.avif" type="image/avif"><img src="/brand/proof-onchain.webp" alt="On chain escrow verification illustration in dark green 3d glass" width="1600" height="905" loading="lazy" decoding="async" style="display:block;width:100%;max-width:100%;height:auto;border-radius:18px"></picture></div><h2>Verify payment on Base</h2><p>Public cryptographic escrow receipts and blockchain verification. Enable JavaScript to view complete transaction details.</p><p><a href="/app">Open DOVI app</a> &nbsp; <a href="/live">Live network numbers</a> &nbsp; <a href="/help">Help and safety</a></p></div></noscript></main>
+<main class="shell payshell" id="view" tabindex="-1"><h1 class="sr">Payment proof and verification: DOVI</h1><div class="card paycard"><div class="proof-top"><span class="chip live">Base</span><span class="proof-st done">Live</span></div><small class="proof-k">Escrow verification</small><h2 class="live-h">Verify payments on Base</h2><div style="margin:14px 0 18px;border-radius:18px;overflow:hidden;border:1px solid var(--line);background:var(--white)"><picture><source srcset="/brand/proof-onchain.avif" type="image/avif"><img src="/brand/proof-onchain.webp" alt="On chain escrow verification illustration in dark green 3d glass" width="1600" height="905" loading="lazy" decoding="async" style="display:block;width:100%;max-width:100%;height:auto;border-radius:18px"></picture></div><p class="note" style="text-align:center">Every DOVI payment has a public cryptographic receipt on Base. Anyone can check the escrow and settlement on the block explorer.</p><a class="btn block mint" href="https://dovi.finance/">Pay anyone by handle with DOVI</a></div></main>
 <footer class="sitefoot">
 <div class="sf-in">
 <div class="sf-brand"><a class="brand" href="/"><img src="/mark.svg" alt="DOVI logo" width="32" height="32">DOVI</a><p>Send dollars to a handle or an email. They claim with one login.</p></div>
 <nav class="sf-cols" aria-label="Footer">
-<div><b>Product</b><a href="/app">Open DOVI app</a><a href="/judges">Judges walkthrough</a><a href="/live">Live network numbers</a><a href="/proof">Proof of escrow</a><a href="/help">Help and safety</a></div>
-<div><b>Legal</b><a href="/terms">Terms of service</a><a href="/privacy">Privacy policy</a><a href="/refunds">Refund policy</a><a href="/cookies">Cookie policy</a><a href="/data-request">Delete or export data</a></div>
-<div><b>Community</b><a href="https://x.com/DoviFinance" target="_blank" rel="noopener">DOVI on X</a><a href="https://github.com/codedforum/dovi-finance" target="_blank" rel="noopener">Public code on GitHub</a></div>
+<div><b>Product</b><ul><li><a href="/app">Open DOVI app</a></li><li><a href="/live">Live network numbers</a></li><li><a href="/proof">Proof of escrow</a></li><li><a href="/help">Help and safety</a></li></ul></div>
+<div><b>Legal</b><ul><li><a href="/terms">Terms of service</a></li><li><a href="/privacy">Privacy policy</a></li><li><a href="/refunds">Refund policy</a></li><li><a href="/cookies">Cookie policy</a></li><li><a href="/data-request">Delete or export data</a></li></ul></div>
+<div><b>Community</b><ul><li><a href="https://x.com/DoviFinance" target="_blank" rel="noopener">DOVI on X</a></li><li><a href="https://github.com/codedforum/dovi-finance" target="_blank" rel="noopener">Public code on GitHub</a></li></ul></div>
 </nav>
 </div>
 <p class="sf-note">Live on Base with USDC. Balances are not insured deposits. Naira cash out runs in test mode.</p>
 </footer>
-<script type="module" src="/js/proof.js?v=a94284768e"></script>
-<script type="module" src="/js/consent.js?v=a94284768e"></script>
+<script type="module" src="/js/proof.js?v=22c82d45fc"></script>
+<script type="module" src="/js/consent.js?v=22c82d45fc"></script>
+<script type="module" src="/js/pwa.js?v=22c82d45fc"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
-import { api } from './api.js?v=a94284768e';
-import { esc, usd, fmtDateTime } from './format.js?v=a94284768e';
-import { $ } from './ui.js?v=a94284768e';
+import { api } from './api.js?v=22c82d45fc';
+import { esc, usd, fmtDateTime } from './format.js?v=22c82d45fc';
+import { $ } from './ui.js?v=22c82d45fc';
 
 const view = $('#view');
 function dur(sec) { if (sec == null) return 'Not enough data yet'; if (sec < 90) return sec + ' seconds'; if (sec < 5400) return Math.round(sec / 60) + ' minutes'; return Math.round(sec / 360) / 10 + ' hours'; }
@@ -34,6 +34,10 @@ async function main() {
     + tile('Time to claim', dur(syncing ? null : d.avgClaimSeconds), 'Average from sent to claimed', 't-gold')
     + tile('Waiting now', String(waiting), 'Still held in escrow', 't-lilac')
     + tile('Accounts', String(accounts), 'DOVI accounts created', 't-mint')
+    + tile('Stock trades', String(syncing ? 0 : num((d.stock || {}).trades)), 'Buys and sells booked from the chain', 't-blue')
+    + tile('Stock volume', usd(syncing ? 0 : Math.round(num((d.stock || {}).volumeMicro) / 10000) * 10000), 'Notional of those trades, USDC', 't-gold')
+    + tile('Stocks offered', String(syncing ? 0 : num(d.stocksOffered)), 'Tokenized stocks enabled on Base', 't-lilac')
+    + tile('Stock claims', String(syncing ? 0 : num((d.stock || {}).claimsSent)), 'Shares sent to a handle or email', 't-mint')
     + '</div><p class="note">' + (syncing ? 'Counting Base mainnet payments from the escrow contract. Numbers appear when indexing catches up. ' : '') + (d.testnet ? 'This is the test network, so no real money moved. ' : '') + 'Payment counts come from the escrow contract events and refresh every minute. Updated ' + esc(fmtDateTime(d.generatedAt)) + (!syncing && d.since ? ', first payment ' + esc(fmtDateTime(d.since)) : '') + '.' + contractLink + '</p><a class="btn block mint" href="https://dovi.finance/">Pay anyone by handle with DOVI</a></div>';
   const netEl = document.getElementById('net');
   if (netEl) { netEl.lastChild.textContent = d.testnet ? 'Test network' : 'Base'; netEl.classList.toggle('test', !!d.testnet); }

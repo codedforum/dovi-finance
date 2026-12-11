@@ -1,8 +1,14 @@
-import { api } from './api.js?v=a94284768e';
-import { esc, fmtDateTime } from './format.js?v=a94284768e';
-import { busy, errorText, toast, sheet } from './ui.js?v=a94284768e';
+import { api } from './api.js?v=22c82d45fc';
+import { esc, fmtDateTime } from './format.js?v=22c82d45fc';
+import { busy, errorText, toast, sheet } from './ui.js?v=22c82d45fc';
 
 const STATUS = { open: 'Open', done: 'Done', declined: 'Closed' };
+
+export function openMyData() {
+  const s = sheet('<div id="mydata"></div>', { label: 'Your data' });
+  mountMyData(s.el);
+  return s;
+}
 
 export async function mountMyData(root) {
   const slot = root.querySelector('#mydata'); if (!slot) return;

@@ -29,8 +29,8 @@ test('draft builds one approve for the total and one createBatch call carrying e
   const d = await draft(w, items(['a@mail.com', '3'], ['b@mail.com', '5.50'], ['c@mail.com', '10']));
   assert.equal(d.count, 3);
   assert.equal(d.amountMicro, '18500000');
-  assert.equal(d.feeMicro, String(100000 * 3));
-  assert.equal(d.totalMicro, '18800000');
+  assert.equal(d.feeMicro, '185000');
+  assert.equal(d.totalMicro, '18685000');
   assert.equal(d.txs.length, 2);
   assert.equal(d.txs[0].to, w.ctx.cfg.base.usdc);
   assert.equal(d.txs[1].to, w.ctx.cfg.claim.contract);
@@ -39,14 +39,14 @@ test('draft builds one approve for the total and one createBatch call carrying e
   assert.deepEqual(call.args[0], d.items.map((i) => i.claimId));
   assert.deepEqual(call.args[2], [3000000n, 5500000n, 10000000n]);
   assert.deepEqual(d.preview.lines.map((l) => l.label), ['Payments', 'They receive', 'DOVI fee', 'You pay']);
-  assert.equal(d.preview.lines[3].value, '$18.80');
+  assert.equal(d.preview.lines[3].value, '$18.685');
   for (const it of d.items) assert.match(it.link, /^https:\/\/dovi\.test\/c\/[2-9a-hj-km-np-zA-HJ-NP-Z]{8}$/);
   assert.equal(w.ctx.db.prepare("SELECT COUNT(*) AS n FROM claims WHERE batch_id = ? AND status = 'draft' AND source = 'batch'").get(d.batchId).n, 3);
 });
 
 test('invalid lines are all reported together and nothing is saved', async () => {
   const w = world();
-  await assert.rejects(draft(w, items(['a@mail.com', '3'], ['not a handle !!', '5'], ['b@mail.com', 'abc'], ['c@mail.com', '0.5'], ['a@mail.com', '4'], ['alice@mail.com', '2'])), (e) => {
+  await assert.rejects(draft(w, items(['a@mail.com', '3'], ['not a handle !!', '5'], ['b@mail.com', 'abc'], ['c@mail.com', '0.1'], ['a@mail.com', '4'], ['alice@mail.com', '2'])), (e) => {
     assert.equal(e.code, 'invalid_lines');
     assert.deepEqual(e.details.map((x) => x.line), [2, 3, 4, 5, 6]);
     assert.match(e.details.find((x) => x.line === 5).message, /Listed twice/);

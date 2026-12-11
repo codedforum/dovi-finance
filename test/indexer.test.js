@@ -23,6 +23,25 @@ test('the indexer shrinks its window to the RPC log range limit and still reache
   assert.ok(spans[0] > 200 && spans.slice(1).every((x) => x <= 200));
 });
 
+test('a node that is behind the head waits for the next tick instead of throwing, and keeps what it indexed', async () => {
+  const ctx = makeCtx();
+  let calls = 0;
+  ctx.chain = {
+    blockNumber: async () => 1000n,
+    getEvents: async (from) => {
+      calls++;
+      if (from > 400n) { const e = new Error('Invalid parameters were provided to the RPC method.'); e.details = 'block range extends beyond current head block: requested 995, head 990'; throw e; }
+      return [];
+    },
+  };
+  ctx.cfg.claim = ctx.cfg.claim || {};
+  const scope = ctx.cfg.base.chainId + ':' + String(ctx.cfg.claim.contract).toLowerCase();
+  ctx.db.prepare("INSERT INTO kv (k, v, updated_at) VALUES (?, '200', 0)").run('idx:step:' + scope);
+  await syncEvents(ctx, { startBlock: 0 });
+  assert.ok(calls >= 3);
+  assert.equal(ctx.db.prepare('SELECT v FROM kv WHERE k = ?').get('idx:block:' + scope).v, '599');
+});
+
 test('an unrelated RPC error still surfaces', async () => {
   const ctx = makeCtx();
   ctx.chain = { blockNumber: async () => 10n, getEvents: async () => { throw new Error('boom'); } };
@@ -48,4 +67,26 @@ test('a claim paid on chain before the browser reports it is completed by the in
   const done = ctx.db.prepare('SELECT status, claimed_by_user_id FROM claims WHERE id = ?').get(d.claimId);
   assert.equal(done.status, 'claimed');
   assert.equal(done.claimed_by_user_id, bob.id);
+});
+
+test('rows indexed before the scope column existed are stamped once, so the counters see them', () => {
+  const ctx = makeCtx();
+  const scope = ctx.cfg.base.chainId + ':' + String(ctx.cfg.claim.contract).toLowerCase();
+  const ins = ctx.db.prepare('INSERT INTO chain_events (tx_hash, log_index, kind, claim_id, amount_micro, fee_micro, block_time, scope) VALUES (?, 0, ?, ?, ?, ?, NULL, NULL)');
+  ins.run('0xold1', 'created', 'c1', '1000000', '10000');
+  ins.run('0xold2', 'claimed', 'c1', '1000000', '10000');
+  const { earnings, backfillScope } = require('../server/indexer');
+  assert.equal(earnings(ctx).claimsCreated, 0, 'a scoped reader skips a null scope');
+  assert.equal(backfillScope(ctx), 2);
+  assert.equal(backfillScope(ctx), 0, 'a second pass changes nothing');
+  const e = earnings(ctx);
+  assert.equal(e.claimsCreated, 1);
+  assert.equal(e.claimsCompleted, 1);
+  assert.equal(ctx.db.prepare('SELECT COUNT(*) AS n FROM chain_events WHERE scope <> ?').get(scope).n, 0);
+});
+
+test('with no contract there is nothing to stamp and no scope is invented', () => {
+  const ctx = makeCtx();
+  ctx.cfg.claim.contract = null;
+  assert.equal(require('../server/indexer').backfillScope(ctx), 0);
 });

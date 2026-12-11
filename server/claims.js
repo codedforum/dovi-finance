@@ -31,7 +31,10 @@ function load(ctx, claimId) {
   return row;
 }
 
-function notify(ctx, userId, evt) { if (ctx.notify && userId) ctx.notify(userId, evt); }
+function notify(ctx, userId, evt) {
+  if (!ctx.notify || !userId) return;
+  try { ctx.notify(userId, evt); } catch { /* a notice must not undo a payment */ }
+}
 
 const SHORT_ALPHABET = '23456789abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ';
 function newShort(db) {

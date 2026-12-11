@@ -26,6 +26,7 @@ const MAX_PER_DAY = 10;
 const BUY_WINDOW_MS = 30 * 60 * 1000;
 const SIM_PAYOUT_MS = 15 * 1000;
 const DAY_MS = 24 * 3600 * 1000;
+const TSQ_BACKOFF_MS = [60000, 5 * 60000, 15 * 60000, 3600000, 4 * 3600000, 12 * 3600000, 24 * 3600000];
 const nowMs = (ctx) => (ctx.now ? ctx.now() : Date.now());
 const newId = () => 'n_' + randomBytes(7).toString('hex');
 const kobo = (n) => BigInt(n);
@@ -36,19 +37,21 @@ const { BANKS, bankName } = require('./banks');
 function activeRailProvider(ctx) {
   const env = ctx.env || {};
   const preferred = env.DOVI_RAIL_PROVIDER;
-  if (preferred === 'bankrail' && ctx.bankrail) return ctx.bankrail;
+  if (preferred === 'nuvion' && ctx.nuvion) return ctx.nuvion;
   if (preferred === 'providus' && ctx.providus) return ctx.providus;
   if (preferred === 'brails' && ctx.brails) return ctx.brails;
   if (preferred === 'kora' && ctx.kora) return ctx.kora;
-  if (ctx.bankrail) return ctx.bankrail;
+  if (preferred === 'switch' && ctx.switchRail) return ctx.switchRail;
+  if (ctx.nuvion) return ctx.nuvion;
   if (ctx.providus) return ctx.providus;
   if (ctx.brails) return ctx.brails;
   if (ctx.kora) return ctx.kora;
+  if (ctx.switchRail) return ctx.switchRail;
   return null;
 }
 
-/* payouts and collections can sit on different partners: Bankrail pays out, Kora collects in naira */
-/* collections need per order virtual accounts. Bankrail provisions one account detail per account, so
+/* payouts and collections can sit on different partners: Nuvion pays out, Kora collects in naira */
+/* collections need per order virtual accounts. Nuvion provisions one account detail per account, so
    naira collection stays on whichever partner does per order accounts. */
 function collectionProvider(ctx) {
   const env = ctx.env || {};
@@ -66,14 +69,15 @@ function payoutProvider(ctx) {
 }
 
 function getRailById(ctx, id) {
-  if (id === 'bankrail') return ctx.bankrail;
+  if (id === 'nuvion') return ctx.nuvion;
   if (id === 'providus') return ctx.providus;
   if (id === 'brails') return ctx.brails;
   if (id === 'kora') return ctx.kora;
+  if (id === 'switch') return ctx.switchRail;
   return null;
 }
 
-/* bank name resolution requires a provider that implements resolve(); Bankrail is payout-only so fall back to Kora/other capable rails */
+/* bank name resolution requires a provider that implements resolve(); Nuvion is payout-only so fall back to Kora/other capable rails */
 function resolveProvider(ctx) {
   const env = ctx.env || {};
   const preferred = env.DOVI_RESOLVE_PROVIDER;
@@ -81,7 +85,7 @@ function resolveProvider(ctx) {
     const p = getRailById(ctx, preferred);
     if (p && typeof p.resolve === 'function') return p;
   }
-  for (const cand of [payoutProvider(ctx), collectionProvider(ctx), ctx.kora, ctx.providus, ctx.brails, ctx.bankrail]) {
+  for (const cand of [payoutProvider(ctx), collectionProvider(ctx), ctx.kora, ctx.providus, ctx.brails, ctx.nuvion]) {
     if (cand && typeof cand.resolve === 'function') return cand;
   }
   return null;
@@ -106,13 +110,25 @@ function rail(ctx) {
   const env = ctx.env || {};
   if (env.DOVI_NAIRA !== '1' || !ctx.executor) return null;
   const p = activeRailProvider(ctx);
+  const testnet = !!(ctx.cfg && ctx.cfg.base && ctx.cfg.base.testnet);
   if (p) {
     if (!p.test && env.DOVI_NAIRA_LIVE !== '1') return null;
-    const id = p.id || (p === ctx.kora ? 'kora' : p === ctx.bankrail ? 'bankrail' : p === ctx.providus ? 'providus' : p === ctx.brails ? 'brails' : 'kora');
+    /* a sandbox key never runs against mainnet USDC: its charges auto-complete with no real naira,
+       so a buy would credit real USDC and a sell would take real USDC for a fake payout */
+    if (p.test && !testnet) return null;
+    const id = p.id || (p === ctx.kora ? 'kora' : p === ctx.nuvion ? 'nuvion' : p === ctx.providus ? 'providus' : p === ctx.brails ? 'brails' : 'kora');
     return { id, simulated: !!p.test, provider: p };
   }
-  if (ctx.cfg && ctx.cfg.base && ctx.cfg.base.testnet) return { id: 'sim', simulated: true };
+  if (testnet) return { id: 'sim', simulated: true };
   return null;
+}
+/* true when an order was paid through a sandbox or simulator but the app now settles on mainnet */
+function testPaymentOnMainnet(ctx, o) {
+  if (ctx.cfg && ctx.cfg.base && ctx.cfg.base.testnet) return false;
+  if (o.rail === 'sim') return true;
+  try { const pay = JSON.parse(o.pay_json || 'null'); if (pay && pay.simulated) return true; } catch { return true; }
+  const p = getRailById(ctx, o.rail);
+  return !!(p && p.test);
 }
 
 function parseNgn(text) {
@@ -122,17 +138,61 @@ function parseNgn(text) {
   return BigInt(w) * 100n + BigInt((f + '00').slice(0, 2));
 }
 
+/* The rate has to be the one the rail will settle at, not the market one.
+
+   Our own reader is a parallel P2P median and a bank rail pays an interbank price. At the time of
+   writing those were 1493 and 1375 on the same dollar: quoting a seller the market rate and settling
+   with the rail loses about seven percent, and the one percent fee cannot cover it. So the rail that
+   will move the money is asked first, and the market number is only the fallback and the sanity
+   bound: a rail quoting wildly away from market is refused rather than filled.
+
+   Direction matters and is not a detail. Offramp wants the MOST naira per dollar, onramp wants the
+   FEWEST, so the same number is good on one side and bad on the other. */
+function driftBps(ctx) {
+  const v = Number((ctx.env || {}).DOVI_FX_MAX_DRIFT_BPS);
+  return Number.isFinite(v) && v > 0 ? v : 800;
+}
+
+async function railRate(ctx, side) {
+  const p = side === 'buy' ? collectionProvider(ctx) : payoutProvider(ctx);
+  if (!p || typeof p.rate !== 'function') return null;
+  try {
+    const r = await p.rate({ direction: side === 'buy' ? 'ONRAMP' : 'OFFRAMP' });
+    const rate = Number(r && r.rate);
+    return rate > 0 ? rate : null;
+  } catch (e) { return null; }
+}
+
 async function quoteFor(ctx, side, amount, lockedRateMilli = null, feeBpsOverride = null) {
   let rateMilli;
+  let basis = 'lock';
   if (lockedRateMilli) rateMilli = BigInt(lockedRateMilli);
   else {
     const fx = await ngnQuote(ctx);
-    if (!fx.available) throw new NairaError('rate_unavailable', 'The naira rate is not available right now. Try again in a moment.', 503);
-    rateMilli = BigInt(Math.round(fx.rate * 1000));
+    const rail = await railRate(ctx, side);
+    if (rail && fx.available) {
+      const drift = Math.abs(rail - fx.rate) / fx.rate * 10000;
+      if (drift > driftBps(ctx)) throw new NairaError('rate_off_market', 'The bank rate is ' + (drift / 100).toFixed(1) + ' percent away from the market right now. Try again in a moment.', 503);
+    }
+    if (rail) { rateMilli = BigInt(Math.round(rail * 1000)); basis = 'rail'; }
+    else if (fx.available) { rateMilli = BigInt(Math.round(fx.rate * 1000)); basis = 'market'; }
+    else throw new NairaError('rate_unavailable', 'The naira rate is not available right now. Try again in a moment.', 503);
   }
   const fee = BigInt(feeBpsOverride == null ? policyLimits(ctx).feeBps : feeBpsOverride);
-  if (side === 'buy') { const raw = (amount * 10000000n / rateMilli) * (10000n - fee) / 10000n; return { rateMilli, usdcMicro: raw / 10000n * 10000n, ngnKobo: amount, feeBps: Number(fee) }; }
-  return { rateMilli, ngnKobo: (amount * rateMilli / 10000000n) * (10000n - fee) / 10000n, usdcMicro: amount, feeBps: Number(fee) };
+  if (side === 'buy') { const raw = (amount * 10000000n / rateMilli) * (10000n - fee) / 10000n; return { rateMilli, basis, usdcMicro: raw / 10000n * 10000n, ngnKobo: amount, feeBps: Number(fee) }; }
+  return { rateMilli, basis, ngnKobo: (amount * rateMilli / 10000000n) * (10000n - fee) / 10000n, usdcMicro: amount, feeBps: Number(fee) };
+}
+
+/* Converts a target NGN kobo payout into the USDC micro-amount to collect (ceiling division, grossed up for feeBps). */
+async function quoteSellFromNgn(ctx, targetKobo, feeBpsOverride = null) {
+  const k = BigInt(targetKobo);
+  if (k <= 0n) throw new NairaError('bad_amount', 'Enter a valid amount.');
+  const probe = await quoteFor(ctx, 'sell', MIN_USDC_MICRO, null, feeBpsOverride);
+  const fee = BigInt(probe.feeBps);
+  const denom = probe.rateMilli * (10000n - fee);
+  const num = k * 10000000n * 10000n;
+  const usdcMicro = (num + denom - 1n) / denom;
+  return { rateMilli: probe.rateMilli, basis: probe.basis, ngnKobo: k, usdcMicro, feeBps: probe.feeBps };
 }
 
 async function options(ctx) {
@@ -181,7 +241,7 @@ function view(o) {
     id: o.id, side: o.side, status: o.status, detail: o.detail || null, simulated: o.rail === 'sim' || !!(pay && pay.simulated) || !!(bank && bank.simulated),
     ngnKobo: o.ngn_kobo, usdcMicro: o.usdc_micro, rateMilli: o.rate_milli, feeBps: o.fee_bps,
     pay: pay ? { bankName: pay.bankName, accountNumber: pay.accountNumber, accountName: pay.accountName, amountExpectedKobo: pay.amountExpectedKobo, expiresAt: pay.expiresAt, simulated: !!pay.simulated } : null,
-    bank: bank ? { bankName: bank.bankName, last4: bank.accountNumber.slice(-4), accountName: bank.accountName } : null,
+    bank: bank ? { bankName: bank.bankName, last4: bank.accountNumber.slice(-4), accountName: bank.accountName, nameResolved: !!bank.nameResolved } : null,
     txHash: o.tx_hash || null, refundTx: o.refund_tx || null, expiresAt: o.expires_at || null, createdAt: o.created_at, updatedAt: o.updated_at,
   };
 }
@@ -192,7 +252,22 @@ const setStatus = (ctx, id, status, detail = null, extra = {}) => {
   for (const [k, v] of Object.entries(extra)) { cols.push(k + ' = ?'); args.push(v); }
   ctx.db.prepare('UPDATE naira_orders SET ' + cols.join(', ') + ' WHERE id = ?').run(...args, id);
 };
-const needsAttention = (ctx, o, detail) => { setStatus(ctx, o.id, 'needs_attention', detail); audit(ctx.db, { actor: 'system', action: 'naira.needs_attention', subject: o.id, data: { detail } }); };
+const needsAttention = (ctx, o, detail) => {
+  setStatus(ctx, o.id, 'needs_attention', detail);
+  audit(ctx.db, { actor: 'system', action: 'naira.needs_attention', subject: o.id, data: { detail } });
+  if (!ctx.notify) return;
+  const sell = o.side === 'sell';
+  const body = {
+    underpaid: 'The amount received was short, so it was not completed.',
+    credit_stuck: 'It is taking longer than expected. Check Activity before you try again.',
+    credit_failed: 'It could not be added to your account.',
+    credit_unconfirmed: 'It may still arrive. Check Activity before you try again.',
+    refund_failed: 'The return could not be sent yet.',
+    refund_unconfirmed: 'The return may still arrive. Check Activity before you try again.',
+    payout_unknown: 'The cash out did not confirm. Check Activity before you try again.',
+  }[detail] || 'Check Activity before you try again.';
+  try { ctx.notify(o.user_id, { type: 'send_failed', ref: o.id, title: sell ? 'A cash out needs attention' : 'A naira payment needs attention', privateTitle: sell ? 'A cash out needs attention' : 'A payment needs attention', body, amountMicro: o.usdc_micro, action: { label: 'View', href: '/app#activity' } }); } catch { /* the order is already flagged */ }
+};
 
 /* buy: pay naira into a single-use account, get USDC */
 async function buyStart(ctx, { userId, amountNgn, invoiceCode = null, quoteId = null }) {
@@ -238,6 +313,11 @@ function settleInvoice(ctx, o, txHash) {
 }
 
 async function creditBuy(ctx, o) {
+  if (testPaymentOnMainnet(ctx, o)) {
+    const won = ctx.db.prepare("UPDATE naira_orders SET status = 'failed', detail = 'test_payment_not_credited', updated_at = ? WHERE id = ? AND status = 'awaiting_payment'").run(nowMs(ctx), o.id);
+    if (Number(won.changes)) audit(ctx.db, { actor: 'system', action: 'naira.test_payment_refused', subject: o.id, data: { rail: o.rail } });
+    return;
+  }
   const to = userAddress(ctx.db, o.user_id, 'base');
   const won = ctx.db.prepare("UPDATE naira_orders SET status = 'crediting', updated_at = ? WHERE id = ? AND status = 'awaiting_payment'").run(nowMs(ctx), o.id);
   if (!Number(won.changes)) return;
@@ -294,8 +374,21 @@ async function buyTestPaid(ctx, { userId, id }) {
 }
 
 /* sell: send USDC to DOVI, receive naira in a bank account */
-async function sellPrepare(ctx, { userId, amountMicro, bank, quoteId = null }) {
+async function sellPrepare(ctx, { userId, amountMicro, bank, quoteId = null, idempotencyKey = null }) {
   const r = rail(ctx); if (!r) throw new NairaError('unavailable', 'Naira is not switched on yet.', 409);
+  const idem = idempotencyKey ? String(idempotencyKey).trim().slice(0, 80) : null;
+  if (idem) {
+    const dup = ctx.db.prepare("SELECT * FROM naira_orders WHERE user_id = ? AND idempotency_key = ? AND side = 'sell'").get(userId, idem);
+    if (dup) {
+      const b = dup.bank_json ? JSON.parse(dup.bank_json) : {};
+      return {
+        orderId: dup.id, simulated: dup.rail === 'sim' || !!b.simulated, ngnKobo: dup.ngn_kobo, usdcMicro: dup.usdc_micro,
+        tx: { to: ctx.cfg.base.usdc, value: '0', data: encodeFunctionData({ abi: TRANSFER_ABI, functionName: 'transfer', args: [dup.deposit_address, BigInt(dup.usdc_micro)] }) },
+        preview: { lines: [{ label: 'You send', value: formatUsd(BigInt(dup.usdc_micro)) }, { label: 'Rate', value: '₦' + (Number(dup.rate_milli) / 1000).toFixed(2) + ' per $1' }, { label: 'Fee', value: (dup.fee_bps / 100).toFixed(1) + '%' }, { label: 'Bank', value: (b.bankName || '') + ' ending ' + String(b.accountNumber || '').slice(-4) }, { label: 'Account name', value: b.accountName || '' }, { label: 'You receive', value: ngnText(dup.ngn_kobo) }],
+          note: (dup.rail === 'sim' || b.simulated) ? 'Test mode: no real naira reaches a bank yet. Confirm your amount carefully before sending USDC on Base.' : 'The naira goes to this bank account. Make sure the details are right, because a wrong account cannot be reversed by DOVI.' },
+      };
+    }
+  }
   const lim = policyLimits(ctx);
   let amount; try { amount = BigInt(amountMicro); } catch { throw new NairaError('bad_amount', 'Enter a valid amount.'); }
   if (amount < lim.minUsdcMicro) throw new NairaError('below_minimum', 'The minimum is ' + formatUsd(lim.minUsdcMicro) + '.');
@@ -328,9 +421,11 @@ async function sellPrepare(ctx, { userId, amountMicro, bank, quoteId = null }) {
   else if (live && !/^[\p{L} .'-]{2,80}$/u.test(holder)) throw new NairaError('bad_name', 'Enter the account name exactly as the bank shows it.');
   const deposit = getAddress(await ctx.executor.address());
   const id = newId(); const t = nowMs(ctx);
-  const bankJson = JSON.stringify({ bankCode: code, bankName: name, accountNumber: acct, accountName: resolvedName, simulated: r.simulated });
-  ctx.db.prepare('INSERT INTO naira_orders (id, user_id, side, rail, status, ngn_kobo, usdc_micro, rate_milli, fee_bps, bank_json, deposit_address, provider_ref, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(id, userId, 'sell', sellRailId, 'prepared', q.ngnKobo.toString(), amount.toString(), q.rateMilli.toString(), q.feeBps, bankJson, deposit, id, t, t);
+  // Whether the bank confirmed the name travels with the order, so the screen can say a name is
+  // unverified rather than presenting a typed one as checked.
+  const bankJson = JSON.stringify({ bankCode: code, bankName: name, accountNumber: acct, accountName: resolvedName, nameResolved: !!looked.found, simulated: r.simulated });
+  ctx.db.prepare('INSERT INTO naira_orders (id, user_id, side, rail, status, ngn_kobo, usdc_micro, rate_milli, fee_bps, bank_json, deposit_address, provider_ref, idempotency_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(id, userId, 'sell', sellRailId, 'prepared', q.ngnKobo.toString(), amount.toString(), q.rateMilli.toString(), q.feeBps, bankJson, deposit, id, idem, t, t);
   audit(ctx.db, { actor: 'user:' + userId, action: 'naira.sell_prepare', subject: id, data: { rail: sellRailId, usdcMicro: amount.toString() } });
   return {
     orderId: id, simulated: r.simulated, ngnKobo: q.ngnKobo.toString(), usdcMicro: amount.toString(),
@@ -388,13 +483,15 @@ async function sellConfirm(ctx, { userId, id, txHash }) {
   return view(load(ctx, id));
 }
 
-function finishSell(ctx, o) {
-  setStatus(ctx, o.id, 'completed');
+function finishSell(ctx, o, nibssSessionId = null) {
+  const sess = nibssSessionId ? String(nibssSessionId).trim().slice(0, 80) : null;
+  const won = ctx.db.prepare("UPDATE naira_orders SET status = 'completed', detail = NULL, nibss_session_id = COALESCE(?, nibss_session_id), next_poll_at = NULL, updated_at = ? WHERE id = ? AND status = 'processing'").run(sess, nowMs(ctx), o.id);
+  if (!Number(won.changes)) return;
   const b = JSON.parse(o.bank_json);
   ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(o.user_id, 'withdraw', o.tx_hash || o.id, 'naira at ' + b.bankName + ' ' + b.accountNumber.slice(-4), o.usdc_micro, 'done', nowMs(ctx));
   if (ctx.notify) ctx.notify(o.user_id, { type: 'send_confirmed', title: 'Cashed out ' + ngnText(o.ngn_kobo), privateTitle: 'Your naira payout was sent', body: 'Naira is on its way to ' + b.bankName + ' ending ' + b.accountNumber.slice(-4) + '.', amountMicro: o.usdc_micro, action: { label: 'View', href: '/app#activity' } });
   ledger.tryBook(ctx, 'naira sell', () => ledger.bookNairaSell(ctx, { userId: o.user_id, ref: o.id, ngnKobo: o.ngn_kobo, usdcMicro: o.usdc_micro }));
-  audit(ctx.db, { actor: 'system', action: 'naira.sell_completed', subject: o.id, data: {} });
+  audit(ctx.db, { actor: 'system', action: 'naira.sell_completed', subject: o.id, data: sess ? { nibssSessionId: sess } : {} });
 }
 
 /* a payout the partner could not make sends the USDC back to the user, once */
@@ -420,6 +517,13 @@ async function refundFailedPayout(ctx, { id }) {
   return view(load(ctx, id));
 }
 
+function scheduleNextPoll(ctx, o) {
+  const n = Number(o.poll_count || 0);
+  const delay = TSQ_BACKOFF_MS[Math.min(n, TSQ_BACKOFF_MS.length - 1)];
+  const t = nowMs(ctx);
+  ctx.db.prepare('UPDATE naira_orders SET poll_count = poll_count + 1, next_poll_at = ?, updated_at = ? WHERE id = ?').run(t + delay, t, o.id);
+}
+
 async function refreshSell(ctx, o) {
   if (o.status !== 'processing') return;
   if (o.rail === 'sim') { if (nowMs(ctx) >= o.payout_at) finishSell(ctx, o); return; }
@@ -427,9 +531,21 @@ async function refreshSell(ctx, o) {
   if (p) {
     let payout;
     try { payout = await require('./rails').payoutStatus(ctx, p, o.provider_ref); }
-    catch (e) { if (!e.unknown && o.detail === 'payout_unconfirmed' && nowMs(ctx) - o.updated_at > 10 * 60 * 1000) needsAttention(ctx, o, 'payout_unknown'); return; }
-    if (payout.status === 'success') return finishSell(ctx, o);
-    if (payout.status === 'failed') await refundSell(ctx, o, 'payout_failed');
+    catch (e) {
+      if (!e.unknown && o.detail === 'payout_unconfirmed' && nowMs(ctx) - o.updated_at > 10 * 60 * 1000) { needsAttention(ctx, o, 'payout_unknown'); return; }
+      if (nowMs(ctx) - o.created_at > DAY_MS) { needsAttention(ctx, o, 'manual_review_24h'); return; }
+      scheduleNextPoll(ctx, o);
+      return;
+    }
+    if (!payout) {
+      if (nowMs(ctx) - o.created_at > DAY_MS) { needsAttention(ctx, o, 'manual_review_24h'); return; }
+      scheduleNextPoll(ctx, o);
+      return;
+    }
+    if (payout.status === 'success') return finishSell(ctx, o, payout.sessionId || payout.nibssSessionId || (payout.raw && (payout.raw.session_id || payout.raw.nibss_session_id)) || null);
+    if (payout.status === 'failed') { await refundSell(ctx, o, 'payout_failed'); return; }
+    if (nowMs(ctx) - o.created_at > DAY_MS) { needsAttention(ctx, o, 'manual_review_24h'); return; }
+    scheduleNextPoll(ctx, o);
   }
 }
 
@@ -460,8 +576,9 @@ function list(ctx, userId) {
 /* background settle for orders nobody is watching */
 async function tick(ctx) {
   if (!rail(ctx)) return;
-  const rows = ctx.db.prepare("SELECT * FROM naira_orders WHERE status IN ('awaiting_payment','processing','crediting') AND created_at > ? ORDER BY updated_at LIMIT 20").all(nowMs(ctx) - 2 * DAY_MS);
+  const t = nowMs(ctx);
+  const rows = ctx.db.prepare("SELECT * FROM naira_orders WHERE status IN ('awaiting_payment','processing','crediting') AND created_at > ? AND (next_poll_at IS NULL OR next_poll_at <= ?) ORDER BY updated_at LIMIT 20").all(t - 2 * DAY_MS, t);
   for (const o of rows) { try { await refresh(ctx, o); } catch (e) { console.error('[dovi] naira tick', o.id, e.message); } }
 }
 
-module.exports = { refundFailedPayout, refreshByRef, payoutProvider, collectionProvider, resolveProvider, NairaError, FEE_BPS, MIN_KOBO, MIN_USDC_MICRO, BANKS, options, resolveAccount, buyStart, buyTestPaid, sellPrepare, sellConfirm, get, list, tick, quoteFor, parseNgn, ngnText, rail, activeRailProvider, getRailById };
+module.exports = { testPaymentOnMainnet, refundFailedPayout, refreshByRef, payoutProvider, collectionProvider, resolveProvider, NairaError, FEE_BPS, MIN_KOBO, MIN_USDC_MICRO, BANKS, options, resolveAccount, buyStart, buyTestPaid, sellPrepare, sellConfirm, get, list, tick, quoteFor, quoteSellFromNgn, policyLimits, parseNgn, ngnText, rail, activeRailProvider, getRailById };

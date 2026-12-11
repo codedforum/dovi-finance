@@ -17,6 +17,7 @@ const TRANSFER_ABI = [{ type: 'function', name: 'transfer', stateMutability: 'no
 
 async function prepareDirect(ctx, { userId, senderAddress, text, amountMicro }) {
   ctx.registry.assertLive('base');
+  if (typeof senderAddress !== 'string' || !senderAddress) throw new SendError('no_wallet', 'Your wallet is still connecting. Try again in a moment.');
   const sender = parseAddress(senderAddress);
   const target = await resolveRecipient(ctx, text);
   if (!target.existingUserId) return { mode: 'claim', target: { kind: target.kind, label: target.label } };
@@ -35,7 +36,8 @@ async function prepareDirect(ctx, { userId, senderAddress, text, amountMicro }) 
   };
 }
 
-async function confirmDirect(ctx, { userId, txHash = null, from = null, to, amountMicro, label, notBeforeMs = null }) {
+async function confirmDirect(ctx, { userId, txHash = null, from = null, to, amountMicro, label, note = null, notBeforeMs = null }) {
+  const cleanNote = note ? String(note).replace(/[\u2014\u2013\u00b7]/g, ',').replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140) : '';
   const amount = BigInt(amountMicro);
   let hash = txHash;
   const isUsed = (h) => !!ctx.db.prepare('SELECT 1 FROM consumed_transfers WHERE tx_hash = ?').get(String(h).toLowerCase());
@@ -78,11 +80,15 @@ async function confirmDirect(ctx, { userId, txHash = null, from = null, to, amou
     const rcpt = ctx.db.prepare('SELECT user_id FROM addresses WHERE chain = ? AND lower(address) = lower(?)').get('base', to);
     if (rcpt) {
       require('./requests').settlePaid(ctx, { payerUserId: userId, requesterUserId: rcpt.user_id, amountMicro: amount });
-      ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(rcpt.user_id, 'receive', hash, null, amount.toString(), 'done', now);
-      if (ctx.notify) ctx.notify(rcpt.user_id, { type: 'payment_received', title: 'You received ' + formatUsd(amount), privateTitle: 'You received a payment', body: 'It is in your DOVI account.', amountMicro: amount.toString(), action: { label: 'Open', href: '/app' } });
+      // The receiver is told who paid, by the name their sender uses everywhere else.
+      const payer = ctx.db.prepare('SELECT display_name FROM users WHERE id = ?').get(userId);
+      const from = (payer && payer.display_name) || 'a DOVI account';
+      ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(rcpt.user_id, 'receive', hash, from, amount.toString(), 'done', now);
+      const rcptBody = cleanNote ? 'Note: "' + cleanNote + '". It is in your DOVI account.' : 'It is in your DOVI account.';
+      if (ctx.notify) ctx.notify(rcpt.user_id, { ref: hash, type: 'payment_received', title: 'You received ' + formatUsd(amount) + ' from ' + from, privateTitle: 'You received a payment', body: rcptBody, amountMicro: amount.toString(), action: { label: 'View', href: '/app#activity' } });
     }
-    if (ctx.notify) ctx.notify(userId, { type: 'send_confirmed', title: 'Sent ' + formatUsd(amount) + (label ? ' to ' + label : ''), privateTitle: 'Your payment was sent', body: 'It settled on Base.', amountMicro: amount.toString(), action: { label: 'View', href: '/app#activity' } });
-    audit(ctx.db, { actor: 'user:' + userId, action: 'send.direct', subject: hash, data: { amount, to } });
+    if (ctx.notify) ctx.notify(userId, { type: 'send_confirmed', title: 'Sent ' + formatUsd(amount) + (label ? ' to ' + label : ''), privateTitle: 'Your payment was sent', body: cleanNote ? 'Note: "' + cleanNote + '". Settled on Base.' : 'It settled on Base.', amountMicro: amount.toString(), action: { label: 'View', href: '/app#activity' } });
+    audit(ctx.db, { actor: 'user:' + userId, action: 'send.direct', subject: hash, data: { amount, to, ...(cleanNote ? { note: cleanNote } : {}) } });
   });
   if (duplicate) return { ok: true, duplicate: true, txHash: hash };
   return { ok: true, txHash: hash };

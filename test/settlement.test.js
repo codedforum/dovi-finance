@@ -12,7 +12,7 @@ function world({ env = {}, rail = null } = {}) {
   const ctx = makeCtx({ env: { DOVI_NETWORK: 'sepolia', DOVI_NAIRA: '1', ...env } });
   ctx.env = { DOVI_NAIRA: '1', ...env };
   ctx.fetch = async () => ({ ok: true, json: async () => ({ rates: { NGN: 1500 }, time_last_update_unix: 1 }) });
-  if (rail) ctx.bankrail = rail;
+  if (rail) ctx.nuvion = rail;
   ctx.sent = [];
   ctx.executor = {
     async address() { return '0x00000000000000000000000000000000000e0ec1'; },

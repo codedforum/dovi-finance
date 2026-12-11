@@ -49,7 +49,7 @@ test('a send becomes a preview with the fee line and a first-time warning, and n
   const r = await engine.handle(ctx, alice.id, 'send 5 to @amara');
   assert.equal(r.ok, true);
   assert.deepEqual(r.preview.lines.map((l) => l.label), ['To', 'They receive', 'DOVI fee', 'You pay']);
-  assert.equal(r.preview.lines[3].value, '$5.10');
+  assert.equal(r.preview.lines[3].value, '$5.05');
   assert.match(r.preview.warning, /not paid @amara before/);
   assert.equal(ctx.db.prepare('SELECT COUNT(*) AS n FROM claims').get().n, 0);
 });
@@ -57,7 +57,7 @@ test('a send becomes a preview with the fee line and a first-time warning, and n
 test('policy rejects over-cap, below-minimum, self and a paused chain', async () => {
   const { ctx, alice } = world();
   assert.equal((await engine.handle(ctx, alice.id, 'send 50 to @amara')).code, 'above_cap');
-  assert.equal((await engine.handle(ctx, alice.id, 'send 0.5 to @amara')).code, 'below_minimum');
+  assert.equal((await engine.handle(ctx, alice.id, 'send 0.1 to @amara')).code, 'below_minimum');
   ctx.registry.setStatus('base', 'off', 't');
   assert.equal((await engine.handle(ctx, alice.id, 'send 5 to @amara')).code, 'chain_not_live');
 });

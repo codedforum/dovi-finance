@@ -20,13 +20,13 @@ function fund(w, d) {
   w.ctx.chain.onchainCreate(d.claimId, { sender: ADDR.alice, amount: row.amount_micro, fee: row.fee_micro, expiry: row.expiry, recipientHash: row.recipient_hash });
 }
 
-test('draft math: fee is the 0.10 minimum at 1 and 5 USDC and 1 percent at 50 USDC, never above 1.5 percent', () => {
+test('draft math: 1 percent from 1 USDC up, with a 0.01 floor, never above 1.5 percent', () => {
   const w = world();
   w.ctx.cfg.claim.perClaimCapMicro = 100000000n;
   w.ctx.cfg.claim.perUserDayCapMicro = 1000000000n;
   const d1 = draft(w, { amountMicro: 1000000n, idempotencyKey: 'a' });
-  assert.equal(d1.feeMicro, '100000'); assert.equal(d1.totalMicro, '1100000');
-  assert.equal(draft(w, { amountMicro: 5000000n, idempotencyKey: 'b' }).feeMicro, '100000');
+  assert.equal(d1.feeMicro, '10000'); assert.equal(d1.totalMicro, '1010000');
+  assert.equal(draft(w, { amountMicro: 5000000n, idempotencyKey: 'b' }).feeMicro, '50000');
   const d50 = draft(w, { amountMicro: 50000000n, idempotencyKey: 'c' });
   assert.equal(d50.feeMicro, '500000');
   assert.ok(BigInt(d50.feeMicro) * 10000n <= BigInt(d50.amountMicro) * 150n);
@@ -40,7 +40,7 @@ test('draft returns the two transactions, a preview with the visible fee line, a
   assert.equal(d.txs[0].to, w.ctx.cfg.base.usdc);
   assert.equal(d.txs[1].to, w.ctx.cfg.claim.contract);
   assert.deepEqual(d.preview.lines.map((l) => l.label), ['They receive', 'DOVI fee', 'You pay']);
-  assert.equal(d.preview.lines[2].value, '$5.10');
+  assert.equal(d.preview.lines[2].value, '$5.05');
   assert.match(d.link, /^https:\/\/dovi\.test\/c\/[2-9a-hj-km-np-zA-HJ-NP-Z]{8}$/);
   assert.ok(d.link.length < 40);
   const code = d.link.split('/c/')[1];
@@ -63,7 +63,7 @@ test('refuses non-live chain, self send, bad amounts and over-cap with specific 
   w.ctx.registry.setStatus('base', 'live', 't');
   assert.throws(() => draft(w, { kind: 'email', providerId: 'ALICE@mail.com' }), (e) => e.code === 'self_send');
   assert.throws(() => draft(w, { amountMicro: 0n }), (e) => e.code === 'bad_amount');
-  assert.throws(() => draft(w, { amountMicro: 500000n }), (e) => e.code === 'below_minimum');
+  assert.throws(() => draft(w, { amountMicro: 100000n }), (e) => e.code === 'below_minimum');
   assert.throws(() => draft(w, { amountMicro: 10000001n }), (e) => e.code === 'above_cap');
   assert.throws(() => draft(w, { amountMicro: 'abc' }), (e) => e.code === 'bad_amount');
 });

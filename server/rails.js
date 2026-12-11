@@ -62,7 +62,7 @@ async function banks(ctx, { refresh = false } = {}) {
       if (cached && Array.isArray(cached.list) && cached.list.length) {
         return { banks: cached.list, source: 'stale', fetchedAt: cached.at, rail: r.id, error: e && e.code || 'rail_error' };
       }
-      if (e && (e.code === 'auth' || e.code === 'forbidden')) throw new RailError('rail_auth', 'The payout rail rejected our key. Check BANKRAIL_API_KEY.', 502);
+      if (e && (e.code === 'auth' || e.code === 'forbidden')) throw new RailError('rail_auth', 'The payout rail rejected our key. Check NUVION_API_KEY.', 502);
       return { banks: BANKS, source: 'local', fetchedAt: null, rail: r.id, error: e && e.code || 'rail_error' };
     }
   }
@@ -124,7 +124,7 @@ async function checkLimits(ctx, { totalKobo, itemKobo = null, userId = null }) {
 /* a bank account is registered with the rail once. A counterparty is not idempotent, so the ids
    are stored against the bank code and account number. */
 async function ensureRecipient(ctx, { bankCode, accountNumber, accountName, bankName, email }) {
-  const rail = (ctx.env && ctx.env.DOVI_PAYOUT_PROVIDER) || (ctx.env && ctx.env.DOVI_RAIL_PROVIDER) || 'bankrail';
+  const rail = (ctx.env && ctx.env.DOVI_PAYOUT_PROVIDER) || (ctx.env && ctx.env.DOVI_RAIL_PROVIDER) || 'nuvion';
   const code = String(bankCode || '');
   const account = String(accountNumber || '');
   const found = ctx.db.prepare('SELECT * FROM rail_recipients WHERE rail = ? AND bank_code = ? AND account_number = ?').get(rail, code, account);
@@ -166,9 +166,9 @@ function bankNameOf(code) {
   try { return require('./banks').bankName(code); } catch { return null; }
 }
 
-/* one payout, whatever the rail. Bankrail needs the counterparty and payment detail ids. */
+/* one payout, whatever the rail. Nuvion needs the counterparty and payment detail ids. */
 async function pay(ctx, provider, { reference, amountKobo, bank, account, name, email, narration }) {
-  if (provider.id === 'bankrail' && provider.payBank) {
+  if (provider.id === 'nuvion' && provider.payBank) {
     const rec = await ensureRecipient(ctx, { bankCode: bank, accountNumber: account, accountName: name, email });
     const out = await provider.payBank({ reference, amountKobo, paymentDetailId: rec.paymentDetailId, counterpartyId: rec.counterpartyId, narration: narration || 'DOVI payout' });
     return { status: out.status, transferId: out.id, raw: out.raw, reason: out.reason };
@@ -176,9 +176,9 @@ async function pay(ctx, provider, { reference, amountKobo, bank, account, name, 
   return provider.disburse({ reference, amountKobo, bank, account, name, email });
 }
 
-/* Bankrail keys transfers by its own id, and knows our reference. Look up by our reference. */
+/* Nuvion keys transfers by its own id, and knows our reference. Look up by our reference. */
 async function payoutStatus(ctx, provider, reference) {
-  if (provider.id === 'bankrail' && provider.findByReference) return provider.findByReference(reference);
+  if (provider.id === 'nuvion' && provider.findByReference) return provider.findByReference(reference);
   return provider.getPayout(reference);
 }
 
@@ -221,11 +221,15 @@ function readEvent(payload) {
 /* one place that turns a rail event into a refresh. A duplicate event is ignored by event id. */
 async function handleEvent(ctx, { eventId, type, reference, data }) {
   const exists = ctx.db.prepare('SELECT status FROM rail_events WHERE event_id = ?').get(eventId);
-  if (exists) return { duplicate: true, status: exists.status };
+  if (exists && exists.status !== 'error') return { duplicate: true, status: exists.status };
 
-  const rail = (ctx.env && ctx.env.DOVI_RAIL_PROVIDER) || (railOf(ctx) && railOf(ctx).id) || 'bankrail';
-  ctx.db.prepare('INSERT INTO rail_events (event_id, rail, event_type, reference, payload_json, status, received_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(eventId, rail, type || 'unknown', reference || null, JSON.stringify(data).slice(0, 20000), 'received', nowMs(ctx));
+  const rail = (ctx.env && ctx.env.DOVI_RAIL_PROVIDER) || (railOf(ctx) && railOf(ctx).id) || 'nuvion';
+  if (exists) {
+    ctx.db.prepare('UPDATE rail_events SET status = ?, detail = NULL, received_at = ? WHERE event_id = ?').run('received', nowMs(ctx), eventId);
+  } else {
+    ctx.db.prepare('INSERT INTO rail_events (event_id, rail, event_type, reference, payload_json, status, received_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(eventId, rail, type || 'unknown', reference || null, JSON.stringify(data).slice(0, 20000), 'received', nowMs(ctx));
+  }
 
   const setStatus = (status, detail) => ctx.db.prepare('UPDATE rail_events SET status = ?, detail = ? WHERE event_id = ?').run(status, detail || null, eventId);
 
@@ -255,14 +259,14 @@ async function handleEvent(ctx, { eventId, type, reference, data }) {
 }
 
 /* receives a raw body, the headers and returns what happened.
-   Bankrail signs `${x-bankrail-event-timestamp}.${rawBody}` with the full webhook secret. */
+   Nuvion signs `${x-nuvion-event-timestamp}.${rawBody}` with the full webhook secret. */
 async function inbound(ctx, { raw, headers }) {
   const r = railOf(ctx);
   if (!r || !r.provider) throw new RailError('no_rail', 'No payout rail is switched on.', 503);
   const provider = r.provider;
-  const secret = (ctx.env && ctx.env.BANKRAIL_WEBHOOK_SECRET) || null;
+  const secret = (ctx.env && ctx.env.NUVION_WEBHOOK_SECRET) || null;
   /* fail closed: without a shared secret any stranger could post a completed event */
-  if (!secret) throw new RailError('webhook_secret_missing', 'Set BANKRAIL_WEBHOOK_SECRET to accept rail events.', 503);
+  if (!secret) throw new RailError('webhook_secret_missing', 'Set NUVION_WEBHOOK_SECRET to accept rail events.', 503);
   const ok = provider.verifyWebhook ? provider.verifyWebhook(raw, headers, secret) : false;
   if (!ok) throw new RailError('bad_signature', 'The webhook signature did not match.', 401);
 

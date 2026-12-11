@@ -1,5 +1,5 @@
-import { api } from './api.js?v=a94284768e';
-import { toast, errorText } from './ui.js?v=a94284768e';
+import { api } from './api.js?v=22c82d45fc';
+import { sheet, toast, busy, errorText } from './ui.js?v=22c82d45fc';
 
 function toBuf(value) {
   const s = String(value || '').replace(/-/g, '+').replace(/_/g, '/');
@@ -84,6 +84,29 @@ export async function signInWithPasskey() {
       userHandle: cred.response.userHandle ? toB64u(cred.response.userHandle) : null
     }
   });
+}
+
+/* After the first sign in on a device that can do it, offer to turn the passkey on. Asking here is
+   the difference between the feature existing in Account and the person ever finding it. */
+export async function offerPasskey() {
+  try {
+    if (!passkeySupported()) return false;
+    if (await passkeyCount()) return false;
+    let seen = null;
+    try { seen = sessionStorage.getItem('dovi.pk.offered'); } catch { /* storage blocked */ }
+    if (seen) return false;
+    try { sessionStorage.setItem('dovi.pk.offered', '1'); } catch { /* storage blocked */ }
+    return await new Promise((resolve) => {
+      let settled = false;
+      const done = (v) => { if (!settled) { settled = true; resolve(v); } };
+      const s = sheet('<h2>Use your face or fingerprint next time</h2><p class="hint">This device can unlock DOVI with Face ID, Touch ID or your fingerprint, so you do not have to wait for an email code. It stays on this device.</p><button class="btn block mint" id="pkgo" type="button">Turn it on</button><button class="btn block ghost" id="pkno" type="button" style="margin-top:8px">Not now</button>', { label: 'Face ID or fingerprint', onClose: () => done(false) });
+      s.el.querySelector('#pkno').addEventListener('click', () => { s.close(); done(false); });
+      s.el.querySelector('#pkgo').addEventListener('click', async (e) => {
+        try { const r = await busy(e.currentTarget, () => addPasskey()); s.close(); done(!!r); }
+        catch (er) { toast({ title: 'Could not turn it on', body: passkeyErrorText(er), tone: 'bad', icon: '!' }); }
+      });
+    });
+  } catch { return false; }
 }
 
 export function passkeyErrorText(e) {

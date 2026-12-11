@@ -29,14 +29,17 @@ function buildCtx(env = process.env) {
     attester: null,
     near: require('./nearintents').makeNearIntents(env),
     circleFaucet: require('../lib/circle-faucet').makeCircleFaucet(env),
-    bankrail: require('../lib/bankrail').makeBankrail(env),
+    oneclick: String(env.DOVI_INTENTS || '') === '1' ? require('../lib/oneclick').makeOneClick(env) : null,
+    nuvion: require('../lib/nuvion').makeNuvion(env),
     providus: require('../lib/providus').makeProvidus(env),
     brails: require('../lib/brails').makeBrails(env),
     kora: require('../lib/kora').makeKora(env),
+    switchRail: require('../lib/switch').makeSwitch(env),
     agentLLM: require('./agent/llm').makeAgentLLM(env),
     executor: null, mentions: null, xposter: null, postChecker: require('./autorelease').makePostChecker(env), reqlog: require('./reqlog').makeReqLog(env),
   };
-  ctx.notify = makeNotifier(db, hub, ctx.now);
+  ctx.push = require('./push').makePush(env, db, { now: ctx.now });
+  ctx.notify = makeNotifier(db, hub, ctx.now, ctx.push);
   ctx.mailer = require('../lib/mailer').makeMailer(env);
   if (cfg.giveaway) { try { ctx.engagement = require('./giveaway').makeEngagementReader(env); } catch (e) { console.error('[dovi] giveaways not ready:', e.message); } }
   if ((env.DOVI_XPAY === '1' || env.DOVI_MCP === '1') && cfg.claim.contract) {
@@ -56,6 +59,10 @@ function start() {
   process.on('unhandledRejection', (e) => console.error('[dovi] unhandled rejection', e && e.stack || e));
   const ctx = buildCtx();
   ctx.registry.assertRegistryHonest();
+  // Historical rows written before the scope column existed carry no scope, which zeroes every scoped
+  // count and makes a live site read as if nothing had ever happened. Stamp them before anything
+  // reads stats.
+  try { const stamped = require('./indexer').backfillScope(ctx); if (stamped) console.log('[dovi] stamped scope on ' + stamped + ' historical chain events'); } catch (e) { console.error('[dovi] scope backfill', e.message); }
   const { handler } = createApp(ctx);
   const server = http.createServer(handler);
   server.listen(ctx.cfg.port, ctx.cfg.host, () => console.log('DOVI listening on http://' + ctx.cfg.host + ':' + ctx.cfg.port + ' | ' + ctx.registry.statusLine()));
@@ -67,7 +74,15 @@ function start() {
   if (ctx.engagement && ctx.cfg.giveaway) timers.push(setInterval(once(() => require('./giveaway').drawDue(ctx).catch((e) => console.error('[dovi] giveaway draw', e.message))), 60 * 1000));
   if (ctx.executor) timers.push(require('./gaswatch').start(ctx));
   if (ctx.executor && env0(ctx) === '1') timers.push(setInterval(once(() => require('./naira').tick(ctx).catch((e) => console.error('[dovi] naira', e.message))), 20 * 1000));
+  if (env0(ctx) === '1' && ctx.env.DOVI_NAIRA_RATE_PUSH !== '0') {
+    const rateTick = once(() => require('./rate-notify').tick(ctx).catch((e) => console.error('[dovi] rate notify', e.message)));
+    timers.push(setTimeout(rateTick, 60 * 1000));
+    timers.push(setInterval(rateTick, 15 * 60 * 1000));
+  }
   timers.push(setInterval(once(() => require('./webhooks').tick(ctx).catch((e) => console.error('[dovi] webhooks', e.message))), 15 * 1000));
+  // A reversed bill owes USDC back. The callback tries once; this retries what it could not finish.
+  timers.push(setInterval(once(() => require('./bills').refundsDue(ctx).catch((e) => console.error('[dovi] bill refunds', e.message))), 60 * 1000));
+  if (ctx.oneclick) timers.push(setInterval(once(() => require('./intents').tick(ctx).catch((e) => console.error('[dovi] intents', e.message))), 5 * 1000));
   if (ctx.executor) {
     timers.push(setInterval(once(() => require('./payouts').tick(ctx).catch((e) => console.error('[dovi] payouts', e.message))), 30 * 1000));
     timers.push(setInterval(once(() => require('./treasury').tick(ctx).catch((e) => console.error('[dovi] treasury', e.message))), 60 * 1000));

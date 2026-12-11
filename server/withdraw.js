@@ -116,7 +116,18 @@ async function confirm(ctx, { userId, id, txHash }) {
     finish(ctx, ctx.db.prepare('SELECT * FROM withdrawals WHERE id = ?').get(id));
   }
   audit(ctx.db, { actor: 'user:' + userId, action: 'withdraw.confirm', subject: id, data: { txHash, route: w.route } });
+  newAddressNotice(ctx, userId, w);
   return view(ctx, ctx.db.prepare('SELECT * FROM withdrawals WHERE id = ?').get(id));
+}
+
+// security: tell the owner the first time money leaves for an address this account never used before
+function newAddressNotice(ctx, userId, w) {
+  if (!ctx.notify || !w.to_address) return;
+  try {
+    const seen = ctx.db.prepare("SELECT 1 FROM withdrawals WHERE user_id = ? AND lower(to_address) = lower(?) AND id != ? AND status NOT IN ('prepared') LIMIT 1").get(userId, w.to_address, w.id);
+    if (seen) return;
+    ctx.notify(userId, { type: 'new_address', ref: 'addr:' + String(w.to_address).toLowerCase(), title: 'Money went to a new address', privateTitle: 'Money went to a new address', body: 'A withdrawal went to ' + w.to_address.slice(0, 6) + '…' + w.to_address.slice(-4) + ' for the first time. If this was not you, freeze the account from Account.', action: { label: 'Open', href: '/app#account' } });
+  } catch { /* the withdrawal stands */ }
 }
 
 function finish(ctx, w) {
@@ -131,7 +142,11 @@ async function refresh(ctx, w) {
   const st = String(s && s.status || '').toUpperCase();
   const now = nowMs(ctx);
   if (st === 'SUCCESS') { ctx.db.prepare("UPDATE withdrawals SET status = 'done', updated_at = ? WHERE id = ?").run(now, w.id); const nw = ctx.db.prepare('SELECT * FROM withdrawals WHERE id = ?').get(w.id); finish(ctx, nw); return nw; }
-  if (st === 'REFUNDED' || st === 'FAILED') { ctx.db.prepare('UPDATE withdrawals SET status = ?, detail = ?, updated_at = ? WHERE id = ?').run(st === 'REFUNDED' ? 'refunded' : 'failed', st, now, w.id); return ctx.db.prepare('SELECT * FROM withdrawals WHERE id = ?').get(w.id); }
+  if (st === 'REFUNDED' || st === 'FAILED') {
+    const r = ctx.db.prepare("UPDATE withdrawals SET status = ?, detail = ?, updated_at = ? WHERE id = ? AND status = 'submitted'").run(st === 'REFUNDED' ? 'refunded' : 'failed', st, now, w.id);
+    if (Number(r.changes) && ctx.notify) { try { ctx.notify(w.user_id, { type: 'withdraw_failed', ref: 'wd:' + w.id, title: st === 'REFUNDED' ? 'Your withdrawal of ' + formatUsd(BigInt(w.amount_micro)) + ' was refunded' : 'Your withdrawal of ' + formatUsd(BigInt(w.amount_micro)) + ' did not complete', privateTitle: st === 'REFUNDED' ? 'A withdrawal was refunded' : 'A withdrawal did not complete', body: st === 'REFUNDED' ? 'The money is back in your DOVI account.' : 'Check Activity for the details.', amountMicro: w.amount_micro, action: { label: 'View', href: '/app#activity' } }); } catch { /* the status change stands */ } }
+    return ctx.db.prepare('SELECT * FROM withdrawals WHERE id = ?').get(w.id);
+  }
   return w;
 }
 
@@ -151,4 +166,4 @@ function list(ctx, userId) {
   return ctx.db.prepare("SELECT * FROM withdrawals WHERE user_id = ? AND status != 'prepared' ORDER BY created_at DESC LIMIT 30").all(userId).map((w) => view(ctx, w));
 }
 
-module.exports = { WithdrawError, options, prepare, confirm, get, list };
+module.exports = { WithdrawError, options, prepare, confirm, get, list, newAddressNotice };

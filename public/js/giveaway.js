@@ -1,6 +1,6 @@
-import { api } from './api.js?v=a94284768e';
-import { esc, usd, fmtDateTime } from './format.js?v=a94284768e';
-import { $ } from './ui.js?v=a94284768e';
+import { api } from './api.js?v=22c82d45fc';
+import { esc, usd, fmtDateTime } from './format.js?v=22c82d45fc';
+import { $ } from './ui.js?v=22c82d45fc';
 
 const view = $('#view');
 api('/api/public/cdp-config').then((c) => { const n = document.getElementById('net'); if (n && c) { n.lastChild.textContent = c.testnet ? 'Test network' : 'Base'; n.classList.toggle('test', !!c.testnet); } }).catch(() => {});

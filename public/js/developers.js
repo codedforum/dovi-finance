@@ -1,7 +1,8 @@
 'use strict';
-import { api } from './api.js?v=a94284768e';
-import { esc, timeAgo } from './format.js?v=a94284768e';
-import { busy, copy, errorText, toast, $, $$ } from './ui.js?v=a94284768e';
+import { api } from './api.js?v=22c82d45fc';
+import { esc, timeAgo } from './format.js?v=22c82d45fc';
+import { busy, copy, errorText, toast, $, $$ } from './ui.js?v=22c82d45fc';
+import { signInSheet, consumeLoginError } from './signin.js?v=22c82d45fc';
 
 const panel = $('#panel');
 let tab = 'keys';
@@ -15,7 +16,15 @@ const money = (micro, currency = 'USD') => {
 function shell(inner) { panel.innerHTML = inner; }
 
 function signIn() {
-  shell('<div class="dev-card"><h2>Sign in first</h2><p class="hint">The console is tied to your DOVI account.</p><a class="btn mint" href="/app">Open DOVI</a></div>');
+  shell('<div class="dev-card"><h2>Sign in first</h2><p class="hint">The console is tied to your DOVI account.</p><button class="btn mint" id="devsi" type="button">Sign in</button></div>');
+  $('#devsi').addEventListener('click', async () => {
+    const ok = await signInSheet({ next: '/developers' });
+    if (!ok) return;
+    if (tab === 'webhooks') return webhooks();
+    if (tab === 'logs') return logs();
+    if (tab === 'books') return books();
+    return keys();
+  });
 }
 
 /* keys */
@@ -230,4 +239,5 @@ async function show(next) {
   try { await RENDER[next](); } catch (e) { shell('<div class="dev-card"><p class="err">' + esc(errorText(e)) + '</p></div>'); }
 }
 $$('.tabs button').forEach((b) => b.addEventListener('click', () => show(b.dataset.tab)));
+consumeLoginError();
 show('keys');

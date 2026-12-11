@@ -73,6 +73,27 @@ test('markRead all zeroes the count and groups filter the list', () => {
   assert.equal(n.markRead(db, 1, 'all'), 0);
 });
 
+test('every type sits in one group, a partial read leaves the rest, and an unknown type is rejected', () => {
+  const { db, notify } = setup();
+  const made = {};
+  for (const type of n.TYPES) made[type] = notify(1, evt(type, { title: 'Notice', privateTitle: 'Notice', body: 'Open it', amountMicro: null }));
+  const seen = new Set();
+  for (const g of ['money', 'links', 'claims', 'security', 'news']) {
+    for (const row of n.listNotifications(db, 1, { group: g, limit: 100 })) {
+      assert.equal(seen.has(row.type), false, row.type);
+      seen.add(row.type);
+    }
+  }
+  assert.equal(seen.size, n.TYPES.length);
+  assert.ok(n.GROUPS.claims.includes('dm_failed') && n.GROUPS.claims.includes('dm_skipped'));
+  assert.ok(n.GROUPS.security.includes('recovery'));
+  assert.ok(n.GROUPS.money.includes('intent_updated'));
+  assert.throws(() => notify(1, evt('nope')), /bad_notification_type/);
+  assert.equal(n.markRead(db, 1, [made.system.id]), 1);
+  assert.equal(n.unreadCount(db, 1), n.TYPES.length - 1);
+  assert.equal(n.listNotifications(db, 1, { limit: 100 }).find((x) => x.id === made.payment_received.id).read, false);
+});
+
 test('unknown types are rejected and paging works', () => {
   const { db, notify } = setup();
   assert.throws(() => notify(1, evt('nope')), /bad_notification_type/);

@@ -43,8 +43,12 @@ function adminSet(ctx, { id, status, note, actor }) {
   if (!STATUSES.includes(status)) throw new DataRequestError('bad_status', 'Status must be open, done or declined.');
   const r = ctx.db.prepare('SELECT * FROM data_requests WHERE id = ?').get(id);
   if (!r) throw new DataRequestError('not_found', 'That request was not found.', 404);
+  const prev = r.status;
   ctx.db.prepare('UPDATE data_requests SET status = ?, admin_note = ?, updated_at = ? WHERE id = ?').run(status, note ? String(note).slice(0, 300) : null, nowMs(ctx), id);
   audit(ctx.db, { actor, action: 'datarequest.' + status, subject: String(id) });
+  if (prev !== status && ctx.notify && (status === 'done' || status === 'declined')) {
+    try { ctx.notify(r.user_id, { type: 'system', title: status === 'done' ? 'Your data request is done' : 'Your data request was closed', privateTitle: status === 'done' ? 'Your data request is done' : 'Your data request was closed', body: 'Open Your data in the You tab.', action: { label: 'Open', href: '/app#you' } }); } catch { /* the request is already updated */ }
+  }
   return view(ctx.db.prepare('SELECT * FROM data_requests WHERE id = ?').get(id));
 }
 

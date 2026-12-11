@@ -5,6 +5,18 @@ const { DatabaseSync } = require('node:sqlite');
 
 const MIGRATIONS = path.join(__dirname, 'migrations');
 
+// columns this release needs, added only when missing, so a database that already has them (a restore) still boots
+const PREF_COLUMNS = [
+  ['push_amounts', 'INTEGER NOT NULL DEFAULT 0'],
+  ['links', 'INTEGER NOT NULL DEFAULT 1'],
+  ['news', 'INTEGER NOT NULL DEFAULT 1'],
+];
+function ensureColumns(db, table, cols) {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)) return;
+  const have = new Set(db.prepare('PRAGMA table_info(' + table + ')').all().map((c) => c.name));
+  for (const [name, decl] of cols) if (!have.has(name)) db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + name + ' ' + decl);
+}
+
 function openDb(file) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
@@ -22,6 +34,7 @@ function openDb(file) {
       db.exec('COMMIT');
     } catch (e) { db.exec('ROLLBACK'); throw e; }
   }
+  ensureColumns(db, 'notification_prefs', PREF_COLUMNS);
   return db;
 }
 
@@ -63,4 +76,4 @@ async function txAsync(db, fn) {
   try { const r = await fn(); commit(db); return r; } catch (e) { rollback(db); throw e; }
 }
 
-module.exports = { openDb, tx, txAsync, begin, commit, rollback };
+module.exports = { ensureColumns, openDb, tx, txAsync, begin, commit, rollback };

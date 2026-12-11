@@ -180,9 +180,11 @@ test('seo: og image asset exists and is 1200 by 630', () => {
   assert.equal(height, 630, 'OG image height is 630');
 });
 
-test('seo: live-index.html in dovi-seo-work is valid, has JSON-LD and adheres to copy rules', () => {
-  const p = process.env.DOVI_SEO_INDEX || path.join(__dirname, '..', 'dovi-seo-work', 'live-index.html');
-  if (!fs.existsSync(p)) return; // optional local fixture, not shipped
+test('seo: live-index.html in dovi-seo-work is valid, has JSON-LD and adheres to copy rules', (t) => {
+  const p = path.join('/Users/smartcoded2011/dovi-seo-work/live-index.html');
+  /* that folder lives outside the repo, on the mac only, so a Linux host has nothing to check */
+  if (!fs.existsSync(p)) return t.skip('dovi-seo-work is not present on this host');
+  assert.ok(fs.existsSync(p), 'live-index.html exists');
   const html = fs.readFileSync(p, 'utf8');
 
   assert.doesNotMatch(html, /[—–·]/, 'No forbidden punctuation');

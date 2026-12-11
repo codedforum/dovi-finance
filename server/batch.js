@@ -64,6 +64,7 @@ async function draftBatch(ctx, { userId, senderAddress, title, items, lockSecond
     }
   }
   const sender = parseAddress(senderAddress);
+  if (ctx.configDrift && ctx.configDrift.length) throw new BatchError('config_drift', 'DOVI is being checked for a moment. Please try again soon.', 503);
   if (!Array.isArray(items) || !items.length) throw new BatchError('empty', 'Add at least one payment.');
   if (items.length > MAX_ITEMS) throw new BatchError('too_many', 'A batch can hold up to ' + MAX_ITEMS + ' payments. Split it into more batches.');
   const c = ctx.cfg.claim;

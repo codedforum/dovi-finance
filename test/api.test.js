@@ -116,6 +116,19 @@ test('X sign in redirects to X, and the callback sets the session and keeps the 
   await s.close();
 });
 
+test('a failed X sign in keeps the screen you were opening, and a missing X config returns to the app', async () => {
+  const s = await boot({ fetch: async () => ({ ok: false, json: async () => ({}) }) });
+  const start = await s.call('GET', '/api/auth/x/start?return=' + encodeURIComponent('/app#send'));
+  assert.equal(start.status, 302);
+  const state = new URL(start.headers.get('location')).searchParams.get('state');
+  const cb = await s.call('GET', '/api/auth/x/callback?code=abc&state=' + state);
+  assert.equal(cb.headers.get('location'), '/app?login_error=x_token_failed#send');
+  s.ctx.cfg.x.clientId = '';
+  const off = await s.call('GET', '/api/auth/x/start?return=' + encodeURIComponent('/app#money'));
+  assert.equal(off.headers.get('location'), '/app?login_error=x_not_configured#money');
+  await s.close();
+});
+
 test('status and chains are generated from the registry and say Base only', async () => {
   const s = await boot();
   const st = await (await s.call('GET', '/api/status')).json();
@@ -169,7 +182,7 @@ test('full flow over HTTP: draft, fund, public view, wrong user refused, right u
   s.ctx.db.prepare("INSERT OR IGNORE INTO identities (user_id, kind, provider_id, label, verified_at) SELECT id, 'x', '555', '@bob', 1 FROM users WHERE cdp_sub = 'x:555'").run();
   const a = 'email:alice@mail.com';
   const d = await (await s.call('POST', '/api/claims/draft', { identity: a, body: { to: '@bob', amount: '5', address: ADDR.alice, idempotencyKey: 'k1' } })).json();
-  assert.equal(d.status, 'draft'); assert.equal(d.preview.lines[2].value, '$5.10');
+  assert.equal(d.status, 'draft'); assert.equal(d.preview.lines[2].value, '$5.05');
   const row = s.ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(d.claimId);
   s.ctx.chain.onchainCreate(d.claimId, { sender: ADDR.alice, amount: row.amount_micro, fee: row.fee_micro, expiry: row.expiry, recipientHash: row.recipient_hash });
   assert.equal((await (await s.call('POST', '/api/claims/' + d.claimId + '/funded', { identity: a, body: { txHash: '0x' + '1'.repeat(64) } })).json()).status, 'funded');
@@ -251,13 +264,20 @@ test('direct send to an existing DOVI user has no fee, and unknown recipients fa
 test('requests reach an existing user and cannot be self-addressed', async () => {
   const s = await boot();
   const a = 'email:alice@mail.com';
-  userFromSession(s.ctx, a);
+  const alice = userFromSession(s.ctx, a);
+  s.ctx.db.prepare("UPDATE identities SET label = 'alice@mail.com' WHERE user_id = ?").run(alice.id);
   const bob = userFromSession(s.ctx, 'x:555');
   s.ctx.db.prepare("UPDATE identities SET label = '@bob' WHERE user_id = ?").run(bob.id);
   const r = await (await s.call('POST', '/api/requests', { identity: a, body: { to: '@bob', amount: '4', note: 'lunch' } })).json();
   assert.equal(r.delivered, true);
   const inc = await (await s.call('GET', '/api/requests', { identity: 'x:555' })).json();
   assert.equal(inc.incoming.length, 1);
+  assert.equal(inc.incoming[0].fromHandle, 'alice@mail.com');
+  const bobNotes = (await (await s.call('GET', '/api/notifications', { identity: 'x:555' })).json()).notifications;
+  assert.ok(bobNotes.some((x) => x.type === 'request_received' && x.action && x.action.href === '/app#home'));
+  assert.equal((await s.call('POST', '/api/requests/' + r.id + '/decline', { identity: 'x:555', body: {} })).status, 200);
+  const aliceNotes = (await (await s.call('GET', '/api/notifications', { identity: a })).json()).notifications;
+  assert.ok(aliceNotes.some((x) => x.type === 'system' && x.privateTitle === 'A request was declined'));
   assert.equal((await s.call('POST', '/api/requests', { identity: a, body: { to: 'alice@mail.com', amount: '4' } })).status, 400);
   await s.close();
 });
@@ -549,16 +569,25 @@ test('top up: confirmed from the chain balance, recorded once in Activity, never
   const again = await (await post({ before: '1000000', after: '99000000' })).json(); assert.equal(again.duplicate, true);
   const list = (await (await s.call('GET', '/api/activity', { identity: id })).json()).activity;
   assert.equal(list.filter((x) => x.kind === 'topup').length, 1); assert.equal(list[0].counterparty, 'Test faucet');
+  const added = (await (await s.call('GET', '/api/notifications', { identity: id })).json()).notifications.filter((x) => x.type === 'payment_received' && x.privateTitle === 'Money was added');
+  assert.equal(added.length, 1);
   assert.equal((await s.call('POST', '/api/topup/confirmed', { body: {} })).status, 401);
   await s.close();
 });
 
-test('referral: an X-linked app user gets the same permanent code the waitlist uses, others are asked to link X', async () => {
+test('referral: any app user (email or X) gets a permanent code without requiring X', async () => {
   const s = await boot({ fetch: async (url, init) => (String(url).includes('oauth2/token') ? { ok: true, json: async () => ({ access_token: 't' }) } : { ok: true, json: async () => ({ data: { id: '888', username: 'dayo', name: 'Dayo' } }) }) });
   s.ctx.env = { X_CLIENT_SECRET: 'sec' }; s.ctx.cfg.x.clientSecret = 'sec';
   userFromSession(s.ctx, 'x:888'); s.ctx.db.prepare("UPDATE identities SET label = '@dayo' WHERE kind = 'x' AND provider_id = '888'").run();
   userFromSession(s.ctx, 'email:plain@mail.com');
-  assert.equal((await (await s.call('GET', '/api/referral', { identity: 'email:plain@mail.com' })).json()).linked, false);
+  s.ctx.db.prepare("UPDATE identities SET label = 'plain@mail.com' WHERE kind = 'email' AND provider_id = 'plain@mail.com'").run();
+  const em = await (await s.call('GET', '/api/referral', { identity: 'email:plain@mail.com' })).json();
+  assert.equal(em.linked, true); assert.match(em.code, /^[2-9A-HJKMNP-Z]{8}$/); assert.equal(em.handle, 'plain@mail.com');
+  assert.equal((await (await s.call('GET', '/api/referral', { identity: 'email:plain@mail.com' })).json()).code, em.code);
+  const { loginWithIdentity } = require('../server/auth/login');
+  loginWithIdentity(s.ctx, { kind: 'email', providerId: 'friend@mail.com', label: 'friend@mail.com', invite: em.code });
+  const emAfter = await (await s.call('GET', '/api/referral', { identity: 'email:plain@mail.com' })).json();
+  assert.equal(emAfter.referrals, 1); assert.equal(emAfter.appInvited, 1);
   const a = await (await s.call('GET', '/api/referral', { identity: 'x:888' })).json();
   assert.equal(a.linked, true); assert.match(a.code, /^[2-9A-HJKMNP-Z]{8}$/); assert.equal(a.onWaitlist, false); assert.equal(a.position, null); assert.equal(a.referrals, 0);
   const b = await (await s.call('GET', '/api/referral', { identity: 'x:888' })).json(); assert.equal(b.code, a.code);
@@ -566,7 +595,7 @@ test('referral: an X-linked app user gets the same permanent code the waitlist u
   const cb = await s.call('GET', '/api/waitlist/x/callback?code=c1&state=' + state, { noOrigin: true });
   assert.equal(cb.status, 302);
   const c = await (await s.call('GET', '/api/referral', { identity: 'x:888' })).json();
-  assert.equal(c.code, a.code); assert.equal(c.onWaitlist, true); assert.equal(c.position, 1);
+  assert.equal(c.code, a.code); assert.equal(c.onWaitlist, true); assert.equal(c.position, 2);
   assert.equal((await s.call('GET', '/api/referral')).status, 401);
   await s.close();
 });
@@ -626,6 +655,16 @@ test('invite only: a new account needs a real code, an existing account does not
   assert.equal(Number(s.ctx.db.prepare('SELECT COUNT(*) n FROM users WHERE invited_by IS NOT NULL').get().n), 1);
   assert.equal((await verify('new@mail.com')).status, 200);
   const cfg = await (await fetch(s.base + '/api/public/cdp-config')).json(); assert.equal(cfg.inviteOnly, true);
+  await s.close();
+});
+
+test('send prepare without a sender wallet says it is still connecting', async () => {
+  const s = await boot();
+  const id = 'email:nowallet@mail.com';
+  userFromSession(s.ctx, id);
+  const r = await s.call('POST', '/api/send/prepare', { identity: id, body: { to: '@bob', amount: '3' } });
+  assert.equal(r.status, 400);
+  assert.equal((await r.json()).error, 'no_wallet');
   await s.close();
 });
 
@@ -794,8 +833,12 @@ test('naira quote: indicative rate with its source, cached, and a clear unavaila
   const s = await boot({ fetch: async (url) => { calls.push(String(url)); return { ok: true, json: async () => ({ rates: { NGN: 1500.5 }, time_last_update_unix: 1793750000 }) }; } });
   const a = await (await s.call('GET', '/api/public/fx')).json();
   assert.equal(a.available, true); assert.equal(a.rate, 1500.5); assert.equal(a.source, 'ExchangeRate-API'); assert.equal(a.indicative, true);
+  assert.ok(['parallel', 'official'].includes(a.basis), 'the quote says which market it came from');
+  // One round of sources at most, and the next request is served from cache.
+  assert.ok(calls.length >= 1 && calls.length <= 3, 'calls: ' + calls.length);
+  const before = calls.length;
   await s.call('GET', '/api/public/fx');
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, before, 'a cached quote asks nobody');
   const s2 = await boot({ fetch: async () => { throw new Error('down'); } });
   const b = await (await s2.call('GET', '/api/public/fx')).json();
   assert.equal(b.available, false);
@@ -901,6 +944,74 @@ test('an operator hold blocks sending, cannot be undone by the account, and the 
   assert.equal(b.banner.text, 'Short pause tonight');
 });
 
+test('a revoked session does not bring a removed account back', async () => {
+  const s = await boot();
+  const r = await fetch(s.base + '/api/auth/email/verify', { method: 'POST', headers: { 'content-type': 'application/json', origin: s.ctx.cfg.publicUrl }, body: JSON.stringify({ email: 'gone@mail.com', code: '123456' }) });
+  const cookie = (r.headers.getSetCookie ? r.headers.getSetCookie() : []).map((c) => c.split(';')[0]).join('; ');
+  const me = await (await fetch(s.base + '/api/me', { headers: { cookie } })).json();
+  const id = me.user.id;
+  s.ctx.db.prepare('UPDATE user_sessions SET revoked_at = ? WHERE user_id = ?').run(Date.now(), id);
+  const tables = s.ctx.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all();
+  const wanted = new Set(['user_id', 'sender_user_id', 'claimed_by_user_id', 'from_user_id', 'target_user_id', 'requester_user_id', 'payer_user_id']);
+  for (const { name } of tables) {
+    if (!/^[A-Za-z0-9_]+$/.test(name) || name === 'users' || name === 'user_sessions') continue;
+    const info = s.ctx.db.prepare('PRAGMA table_info(' + name + ')').all();
+    for (const col of info) {
+      if (!wanted.has(col.name)) continue;
+      s.ctx.db.prepare('DELETE FROM ' + name + ' WHERE ' + col.name + ' = ?').run(id);
+    }
+  }
+  s.ctx.db.prepare('DELETE FROM users WHERE id = ?').run(id);
+  assert.equal((await fetch(s.base + '/api/me', { headers: { cookie } })).status, 401);
+  assert.equal(Number(s.ctx.db.prepare('SELECT COUNT(*) AS n FROM users WHERE id = ?').get(id).n), 0);
+  await s.close();
+});
+
+test('a new sign-in is stored as a security notification', async () => {
+  const s = await boot();
+  const ua = { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/537.36 Chrome/120 Safari/537.36' };
+  const r = await fetch(s.base + '/api/auth/email/verify', { method: 'POST', headers: { 'content-type': 'application/json', origin: s.ctx.cfg.publicUrl, ...ua }, body: JSON.stringify({ email: 'fresh-login@mail.com', code: '123456' }) });
+  assert.equal(r.status, 200);
+  const cookie = (r.headers.getSetCookie ? r.headers.getSetCookie() : []).map((c) => c.split(';')[0]).join('; ');
+  const notes = (await (await fetch(s.base + '/api/notifications', { headers: { cookie } })).json()).notifications;
+  const row = notes.find((x) => x.type === 'security_login');
+  assert.ok(row);
+  assert.equal(row.privateTitle, 'New sign-in');
+  assert.match(row.title, /Chrome on Mac/);
+  assert.equal(row.action.href, '/app#account');
+  await s.close();
+});
+
+test('a transaction PIN gates the next spend once and leaves accounts without one alone', async () => {
+  const s = await boot();
+  assert.equal((await s.call('GET', '/api/account/lock')).status, 401);
+  const id = 'email:pin@mail.com';
+  userFromSession(s.ctx, id);
+  const open = await s.call('POST', '/api/send/prepare', { identity: id, body: { to: 'not-a-person', amount: '1' } });
+  assert.notEqual((await open.json()).error, 'pin_required');
+  const set = await s.call('POST', '/api/account/pin', { identity: id, body: { pin: '4821' } });
+  assert.equal(set.status, 200);
+  const created = await set.json();
+  assert.equal(created.ok, true);
+  assert.equal(typeof created.stepUp, 'string');
+  const bare = await s.call('POST', '/api/send/prepare', { identity: id, body: { to: 'not-a-person', amount: '1' } });
+  assert.equal(bare.status, 403);
+  assert.equal((await bare.json()).error, 'pin_required');
+  const withToken = await s.call('POST', '/api/send/prepare', { identity: id, body: { to: 'not-a-person', amount: '1', stepUp: created.stepUp } });
+  const passed = await withToken.json();
+  assert.notEqual(withToken.status, 403);
+  assert.notEqual(passed.error, 'pin_required');
+  const reuse = await s.call('POST', '/api/send/prepare', { identity: id, body: { to: 'not-a-person', amount: '1', stepUp: created.stepUp } });
+  assert.equal(reuse.status, 403);
+  assert.equal((await reuse.json()).error, 'pin_required');
+  const lock = await (await s.call('GET', '/api/account/lock', { identity: id })).json();
+  assert.equal(lock.set, true);
+  assert.equal(lock.biometric, false);
+  const notes = (await (await s.call('GET', '/api/notifications', { identity: id })).json()).notifications;
+  assert.ok(notes.some((x) => x.privateTitle === 'Your transaction PIN is on'));
+  await s.close();
+});
+
 test('logout revokes the session on the server, so a copied cookie stops working', async () => {
   const s = await boot();
   const r = await fetch(s.base + '/api/auth/email/verify', { method: 'POST', headers: { 'content-type': 'application/json', origin: s.ctx.cfg.publicUrl }, body: JSON.stringify({ email: 'out@mail.com', code: '123456' }) });
@@ -910,4 +1021,33 @@ test('logout revokes the session on the server, so a copied cookie stops working
   assert.equal(out.status, 200);
   assert.equal((await fetch(s.base + '/api/me', { headers: { cookie } })).status, 401, 'the old cookie still works after logout');
   await s.close();
+});
+
+test('the bills callback answers without an origin, with the literal body the provider retries on', async () => {
+  const s = await boot();
+  s.ctx.cfg.bills = { apiKey: 'k', secretKey: 'sk', publicKey: 'pk', treasury: '0x2222222222222222222222222222222222222222' };
+  const r = await s.call('POST', '/api/bills/webhook', { body: { requestId: 'bill_x', data: { content: { transactions: { status: 'delivered' } } } }, noOrigin: true });
+  assert.equal(r.status, 200);
+  // VTPass retries anything that is not this exact object, so it must be this exact object.
+  assert.deepEqual(await r.json(), { response: 'success' });
+  // And it must not be gated behind a session: the provider has no cookie.
+  assert.equal(s.ctx.db.prepare('SELECT COUNT(*) c FROM bill_orders').get().c, 0);
+  await s.close();
+});
+
+test('a stock quote states its floor, whichever venue won', async () => {
+  const tok = JSON.stringify([{ symbol: 'NVDAc', name: 'NVIDIA', address: '0xb20000000000000000000078ee7ce2fE4908108C', decimals: 8, min: '0.01', cap: '10', global: '100' }]);
+  const s = await boot({ env: { DOVI_NETWORK: 'mainnet', DOVI_STOCK_RAIL: '1', DOVI_TOKENS_JSON: tok } });
+  // Uniswap answers without a floor of its own: the route has to supply the one its build would.
+  const uniswap = require('../server/uniswapv3');
+  const aerodrome = require('../server/aerodrome');
+  const keepU = uniswap.quote; const keepA = aerodrome.quote;
+  uniswap.quote = async () => ({ venue: 'uniswap', amountOut: 1000000000n, amountOutText: '10', inUsd: 1, outUsd: 1, impactPct: 0.1, usable: true, hopsCount: 1 });
+  aerodrome.quote = async () => null;
+  try {
+    const r = await s.call('GET', '/api/stocks/swap/quote?symbol=NVDAc&usd=1', { identity: 'email:q@mail.com' });
+    const q = await r.json();
+    assert.equal(q.ok, true);
+    assert.equal(q.minOut, '990000000', 'one percent under the quoted output, as the build would floor it');
+  } finally { uniswap.quote = keepU; aerodrome.quote = keepA; await s.close(); }
 });

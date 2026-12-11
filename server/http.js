@@ -92,12 +92,17 @@ function originOk(req, publicUrl) {
 
 const CSP = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' https://esm.sh https://accounts.google.com https://apis.google.com https://us-assets.i.posthog.com https://eu-assets.i.posthog.com",
+  // No 'unsafe-inline': every inline block is either external now or carried as a hash. These two
+  // are one-liners that must run before the first paint, so a file would arrive too late. Any edit
+  // to one of them changes the hash and the console says so, which is the point.
+  "script-src 'self' 'sha256-qOhFsq0QMV2REqNwk5hGH5bZE9SkX6gt6yeyKdYPv+U=' 'sha256-IsSrg5d/QUeClAbK8M4HzFHXkNxndJ4F5FtbeSKcx0w=' https://esm.sh https://accounts.google.com https://apis.google.com https://us-assets.i.posthog.com https://eu-assets.i.posthog.com",
   "style-src 'self' 'unsafe-inline' https://accounts.google.com",
   "font-src 'self' data:",
-  "img-src 'self' data: https:",
-  "connect-src 'self' https://esm.sh https://accounts.google.com https://us.i.posthog.com https://us-assets.i.posthog.com https://eu.i.posthog.com https://eu-assets.i.posthog.com",
+  "img-src 'self' data: blob: https:",
+  "connect-src 'self' blob: https://esm.sh https://accounts.google.com https://us.i.posthog.com https://us-assets.i.posthog.com https://eu.i.posthog.com https://eu-assets.i.posthog.com",
   "frame-src 'self' https://accounts.google.com https://pay.coinbase.com",
+  "worker-src 'self'",
+  "manifest-src 'self'",
   "frame-ancestors 'self'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -105,7 +110,7 @@ const CSP = [
 ].join('; ');
 
 function secHeaders() {
-  return { 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'content-security-policy-report-only': CSP, 'content-security-policy': "frame-ancestors 'none'", 'x-frame-options': 'DENY', 'permissions-policy': 'camera=(), microphone=(), geolocation=()' };
+  return { 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'content-security-policy': CSP, 'x-frame-options': 'DENY', 'permissions-policy': 'camera=(), microphone=(), geolocation=()' };
 }
 
 function serveStatic(publicDir, urlPath, req, res, aliases = {}) {
@@ -123,9 +128,14 @@ function serveStatic(publicDir, urlPath, req, res, aliases = {}) {
   let cache = 'no-cache';
   if (versioned || rel.startsWith(path.sep + 'fonts' + path.sep) || /-2026\d{4}[-.]/.test(rel)) cache = 'public, max-age=31536000, immutable';
   else if (rel.startsWith(path.sep + 'brand' + path.sep) || /\.(svg|png|webp|avif|jpg|woff2)$/.test(ext) || ext === '.json') cache = 'public, max-age=86400, stale-while-revalidate=604800';
+  const extra = {};
+  if (rel === path.sep + 'sw.js') { cache = 'no-cache, max-age=0'; extra['service-worker-allowed'] = '/'; }
+  if (rel === path.sep + 'manifest.json' || ext === '.webmanifest') { cache = 'no-cache'; extra['content-type'] = 'application/manifest+json; charset=utf-8'; }
+  if (rel === path.sep + 'offline.html') cache = 'no-cache';
   const etag = 'W/"' + st.size.toString(16) + '-' + Math.round(st.mtimeMs).toString(16) + '"';
-  if (cache === 'no-cache' && req.headers && req.headers['if-none-match'] === etag) { res.writeHead(304, { etag, 'cache-control': cache, ...secHeaders() }); res.end(); return true; }
-  res.writeHead(200, { 'content-type': TYPES[ext] || 'application/octet-stream', 'cache-control': cache, 'content-length': st.size, ...(cache === 'no-cache' ? { etag } : {}), ...secHeaders() });
+  const revalidate = cache.startsWith('no-cache');
+  if (revalidate && req.headers && req.headers['if-none-match'] === etag) { res.writeHead(304, { etag, 'cache-control': cache, ...extra, ...secHeaders() }); res.end(); return true; }
+  res.writeHead(200, { 'content-type': TYPES[ext] || 'application/octet-stream', 'cache-control': cache, 'content-length': st.size, ...(revalidate ? { etag } : {}), ...secHeaders(), ...extra });
   if (req.method === 'HEAD') { res.end(); return true; }
   const rs = fs.createReadStream(abs); rs.on('error', () => { if (!res.headersSent) res.writeHead(404); res.end(); }); rs.pipe(res);
   return true;
