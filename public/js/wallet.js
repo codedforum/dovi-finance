@@ -69,32 +69,16 @@ function mockAddress(id) { return '0x' + String(id).padStart(40, '0'); }
 
 export async function address() { return (await account()).address; }
 
-const ERC8021_MARKER = '80218021802180218021802180218021';
-export function erc8021Suffix(code) {
-  const s = String(code || '').trim();
-  if (!s || s.length > 64 || !/^[\x21-\x7e]+$/.test(s)) return '';
-  let hex = '';
-  for (let i = 0; i < s.length; i++) hex += s.charCodeAt(i).toString(16).padStart(2, '0');
-  return hex + s.length.toString(16).padStart(2, '0') + '00' + ERC8021_MARKER;
-}
-function withBuilderCode(data, suffix) {
-  if (!suffix || typeof data !== 'string' || !/^0x[0-9a-fA-F]+$/.test(data)) return data;
-  if (data.toLowerCase().endsWith(ERC8021_MARKER)) return data;
-  return data + suffix;
-}
-
 export async function sendCalls(calls) {
   const a = await account();
   const pc = await api('/api/public/cdp-config');
   const network = pc.network || 'base'; const chainId = pc.chainId || 8453;
-  const suffix = !pc.testnet && pc.builderCode ? erc8021Suffix(pc.builderCode) : '';
-  const tagged = calls.map((c) => ({ ...c, data: withBuilderCode(c.data, suffix) }));
   if (a.mock) {
-    const r = await api('/api/dev/execute', { method: 'POST', body: { from: a.address, calls: tagged.map((c) => ({ to: c.to, data: c.data })) } });
+    const r = await api('/api/dev/execute', { method: 'POST', body: { from: a.address, calls: calls.map((c) => ({ to: c.to, data: c.data })) } });
     return { hash: r.hash };
   }
   if (a.smart) {
-    const r = await sdk.sendUserOperation({ evmSmartAccount: a.smart, network, calls: tagged.map((c) => ({ to: c.to, value: 0n, data: c.data })), useCdpPaymaster: true });
+    const r = await sdk.sendUserOperation({ evmSmartAccount: a.smart, network, calls: calls.map((c) => ({ to: c.to, value: 0n, data: c.data })), useCdpPaymaster: true });
     const hash = r.userOperationHash || null;
     // Accepted is not executed: a user operation can be taken by the bundler and then never land,
     // or revert, and the sheet would go on to claim a trade that never happened. Wait for the
@@ -102,7 +86,7 @@ export async function sendCalls(calls) {
     return { hash: hash ? await waitUserOperation(a.smart, hash, network) : null };
   }
   let last = null;
-  for (const c of tagged) {
+  for (const c of calls) {
     const r = await sdk.sendEvmTransaction({ evmAccount: a.eoa, network, transaction: { to: c.to, value: 0n, data: c.data, chainId, type: 'eip1559' } });
     last = r && (r.transactionHash || r.hash);
   }
