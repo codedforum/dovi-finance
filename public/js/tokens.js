@@ -582,10 +582,12 @@ export async function openStockSell(session, holdings, onDone) {
     if (!f || !f.ok || !f.usable) return;
     const mine = ours && ours.usable ? Number(ours.impactPct) : null;
     const theirs = Number(f.impactPct);
+    if (ours && ours.usable && Number(f.outUsd) <= Number(ours.outUsd)) return;
     if (mine != null && Number.isFinite(mine) && theirs <= mine + 0.2) return;
     if (!s.el.querySelector('#fl')) return;
+    const sellQty = (Number(units) / Math.pow(10, t.decimals || 8)).toLocaleString('en-US', { maximumFractionDigits: 8 });
     slot.innerHTML = '<div class="flash-box"><div class="flash-h"><b>Market price</b><span class="chip">Aggregated</span></div>'
-      + '<p class="flash-p">You get <b>' + money(f.outUsd) + ' USDC</b> for ' + Number(f.amountOutText).toLocaleString('en-US', { maximumFractionDigits: 8 }) + ' ' + esc(t.symbol)
+      + '<p class="flash-p">You get <b>' + money(f.outUsd) + ' USDC</b> for ' + sellQty + ' ' + esc(t.symbol)
       + (f.impactPct == null ? '' : ', impact ' + f.impactPct + '%') + '.</p>'
       + '<button class="btn block" id="flgs" type="button">Sell at market</button>'
       + '<p class="note">Filled by the market venue across many pools, not only DOVI\'s own.</p></div>';

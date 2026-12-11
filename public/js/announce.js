@@ -392,12 +392,19 @@ export async function renderAnnounce(root, session, { go }) {
       const { rails, earnings, claims, waitlist } = sysData;
       const railEntries = rails && rails.health ? Object.entries(rails.health) : [];
       const claimList = claims && Array.isArray(claims.claims) ? claims.claims.slice(0, 10) : [];
+      const RAIL_LABELS = { rail: 'Active Naira rail', simulated: 'Rail mode', configured: 'Rail configured', banks: 'Nigerian bank list', checkedAt: 'Last checked' };
       panel.innerHTML = '<section class="card" style="margin-bottom:14px"><h3 class="mini">Rails & health</h3>'
         + (railEntries.length ? '<div class="listcard">' + railEntries.map(([k, v]) => {
           const isObj = v !== null && typeof v === 'object';
-          const desc = v === null || v === undefined ? 'Not configured' : (isObj ? (v.status || v.mode || JSON.stringify(v).slice(0, 80)) : String(v));
+          let desc;
+          if (k === 'checkedAt' && Number.isFinite(Number(v))) desc = when(v) || 'just now';
+          else if (k === 'banks' && isObj) desc = (v.cached || 0) + ' banks cached' + (v.fetchedAt ? ', updated ' + when(v.fetchedAt) : '');
+          else if (k === 'simulated') desc = v === null ? 'Not active' : (v ? 'Test mode' : 'Live');
+          else if (k === 'configured') desc = v ? 'Configured' : 'Not configured';
+          else if (v === null || v === undefined) desc = 'Not configured';
+          else desc = isObj ? (v.status || v.mode || 'Active') : String(v);
           const bad = (isObj && v.ok === false) || v === false;
-          return '<div class="hrow"><span class="grow"><b>' + esc(k) + '</b><small>' + esc(desc) + '</small></span><span class="adm-badge ' + (bad ? 'bad' : 'ok') + '">' + (bad ? 'Off' : 'OK') + '</span></div>';
+          return '<div class="hrow"><span class="grow"><b>' + esc(RAIL_LABELS[k] || k) + '</b><small>' + esc(desc) + '</small></span><span class="adm-badge ' + (bad ? 'bad' : 'ok') + '">' + (bad ? 'Off' : 'OK') + '</span></div>';
         }).join('') + '</div>' : '<p class="note">Rails telemetry ready.</p>')
         + '</section>'
         + '<section class="card" style="margin-bottom:14px"><h3 class="mini">Treasury & waitlist</h3><div class="adm-kpis">'

@@ -29,9 +29,9 @@ function onchainHtml(d) {
 }
 
 function marketChip(market) {
-  if (!market) return { text: 'Status unknown', state: 'unknown' };
+  if (!market) return { text: 'Base on-chain 24/7', state: 'ok' };
   if (market.tradable && market.marketStatus === 'closed') return { text: 'Trades 24h', state: 'ok' };
-  return { text: LABEL[market.marketStatus] || 'Status unknown', state: market.tradable ? 'ok' : 'closed' };
+  return { text: LABEL[market.marketStatus] || 'Base on-chain 24/7', state: market.tradable === false ? 'closed' : 'ok' };
 }
 
 /* A close line and its fill. No library: two paths over a fixed viewBox, scaled by the browser, so
