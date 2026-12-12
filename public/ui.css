@@ -48,7 +48,7 @@ label.field{display:block;font-size:13px;font-weight:700;color:var(--muted);marg
 .sheet .x{float:none;position:absolute;top:12px;right:12px;z-index:10;display:grid;place-items:center;width:44px;height:44px;min-width:44px;min-height:44px;margin:0;border-radius:999px;background:rgba(7,19,15,.06);color:var(--ink);border:0;font-size:24px;line-height:1;cursor:pointer;transition:background .15s ease,transform .12s ease}
 .sheet .x:hover{background:rgba(7,19,15,.12)}
 .sheet .x:active{transform:scale(.94)}
-.sheet .sb>h2:first-child,.sheet .rv:not(.ok)>h2:first-child{padding-right:48px}
+.sheet .sb>h2:first-child,.sheet .rv:not(.ok)>h2:first-child{padding-right:54px}
 .sheet .rv.ok>h2,.sheet .rv[style*="text-align:center"]>h2{padding-left:44px;padding-right:44px;text-align:center}
 @keyframes fade{from{opacity:0}to{opacity:1}}
 @keyframes rise{from{transform:translateY(24px);opacity:0}to{transform:none;opacity:1}}
