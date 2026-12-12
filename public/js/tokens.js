@@ -75,7 +75,7 @@ export async function mountSendPicker(root, session) {
 
 export async function mountTokens(root, session, opts = {}) {
   const slot = root.querySelector('#tok'); if (!slot) return;
-  const [info] = await Promise.all([tokenInfo(), netReady]); if (!info || !root.isConnected) { slot.innerHTML = ''; return; }
+  const [info] = await Promise.all([opts.preloadedInfo ? Promise.resolve(opts.preloadedInfo) : tokenInfo(), netReady]); if (!info || !root.isConnected) { slot.innerHTML = ''; return; }
   // A malformed or unauthorised answer must not blank the card, so the shape is enforced here
   // rather than trusted from the wire.
   let mine = { sent: [], incoming: [] };
@@ -97,9 +97,6 @@ export async function mountTokens(root, session, opts = {}) {
   };
   const total = info.tokens.reduce((sum, x) => sum + valueOf(x), 0);
   const held = info.tokens.filter((x) => units(x) > 0).length;
-  if (opts && typeof opts.onSummary === 'function') {
-    try { opts.onSummary({ totalUsd: total, heldCount: held }); } catch { /* ignore */ }
-  }
   const sendable = info.tokens.map((x) => Object.assign({}, x, {
     balanceText: (info.balances && info.balances[x.symbol] && info.balances[x.symbol].text) || '0',
   }));
@@ -112,6 +109,24 @@ export async function mountTokens(root, session, opts = {}) {
   // Only what is actually held is shown by default. The rest stay one tap away, because the
   // send sheet has to be able to offer a stock the person does not own yet.
   const heldOrdered = ordered.filter((x) => units(x) > 0);
+  let costUsdSum = 0;
+  let trackedValUsd = 0;
+  let hasCost = false;
+  if (opts && opts.positions) {
+    for (const x of heldOrdered) {
+      const pos = opts.positions[String(x.symbol || '').toUpperCase()];
+      if (pos && pos.costMicro != null && Number(pos.costMicro) > 0) {
+        costUsdSum += Number(pos.costMicro) / 1e6;
+        trackedValUsd += valueOf(x);
+        hasCost = true;
+      }
+    }
+  }
+  const totalCostMicro = hasCost ? Math.round(costUsdSum * 1e6) : null;
+  const totalPnlMicro = hasCost && trackedValUsd > 0 ? Math.round((trackedValUsd - costUsdSum) * 1e6) : null;
+  if (opts && typeof opts.onSummary === 'function') {
+    try { opts.onSummary({ totalUsd: total, heldCount: held, totalCostMicro, totalPnlMicro, tokens: info.tokens, sendable, heldOrdered }); } catch { /* ignore */ }
+  }
   const pendingRow = (v, who) => '<div class="r r-pend"><span>' + esc(who) + '</span><b class="amt">' + esc(v.amountText) + '</b><span class="status ' + (v.status === 'claimed' ? 'done' : 'draft') + '">' + esc(STATUS[v.status] || v.status) + '</span>' +
     (who.startsWith('From') || v.status === 'funded' ? '<button class="btn sm" data-tk="' + (who.startsWith('From') ? 'claim' : 'back') + '" data-id="' + esc(v.claimId) + '" type="button">' + (who.startsWith('From') ? 'Claim' : 'Take back') + '</button>' : '') + '</div>';
   const pending = mine.incoming.map((v) => pendingRow(v, 'From ' + (v.from || 'someone'))).concat(mine.sent.slice(0, 4).map((v) => pendingRow(v, 'To ' + v.to))).join('');
@@ -166,37 +181,39 @@ export async function mountTokens(root, session, opts = {}) {
       + (!allTest ? '<button class="btn ' + (heldOrdered.length ? 'ghost' : 'mint') + '" id="tkbuy" type="button">Buy with USDC</button>' : '')
       + (heldOrdered.length ? '<button class="btn ghost" id="tksell" type="button">Sell</button>' : '')
       + (swSym && heldOrdered.length ? '<button class="btn ghost" id="tkw" type="button">Swap ' + esc(swSym) + '</button>' : '') + '</div></div>';
+    const refresh = () => (opts && typeof opts.onRefresh === 'function' ? opts.onRefresh() : mountTokens(root, session, Object.assign({}, opts, { preloadedInfo: null })));
     const sendb = slot.querySelector('#tks');
-    if (sendb) sendb.addEventListener('click', () => openTokenSend(session, sendable, (heldOrdered[0] || ordered[0]).symbol, () => mountTokens(root, session)));
+    if (sendb) sendb.addEventListener('click', () => openTokenSend(session, sendable, (heldOrdered[0] || ordered[0]).symbol, refresh));
     const buyb = slot.querySelector('#tkbuy');
-    if (buyb) buyb.addEventListener('click', () => openStockBuy(session, sendable, () => mountTokens(root, session)));
+    if (buyb) buyb.addEventListener('click', () => openStockBuy(session, sendable, refresh));
     const sb = slot.querySelector('#tksell');
-    if (sb) sb.addEventListener('click', () => openStockSell(session, heldOrdered.map((x) => Object.assign({}, x, { units: (info.balances && info.balances[x.symbol] && info.balances[x.symbol].units) || '0' })), () => mountTokens(root, session)));
+    if (sb) sb.addEventListener('click', () => openStockSell(session, heldOrdered.map((x) => Object.assign({}, x, { units: (info.balances && info.balances[x.symbol] && info.balances[x.symbol].units) || '0' })), refresh));
     const swb = slot.querySelector('#tkw');
-    if (swb) swb.addEventListener('click', () => openSwap(session, sw, () => setTimeout(() => mountTokens(root, session), 800)));
+    if (swb) swb.addEventListener('click', () => openSwap(session, sw, () => setTimeout(refresh, 800)));
   }
 
   paint();
   if (tokLive) document.removeEventListener('dovi:notification', tokLive);
+  const refreshLive = () => (opts && typeof opts.onRefresh === 'function' ? opts.onRefresh() : mountTokens(root, session, Object.assign({}, opts, { preloadedInfo: null })));
   let again = null;
   tokLive = (ev) => {
     const k = ev.detail && ev.detail.type;
     if (k !== 'stock_bought' && k !== 'stock_sold') return;
     clearTimeout(again);
-    again = setTimeout(() => { if (root.isConnected && root.querySelector('#tok')) mountTokens(root, session, opts); }, 500);
+    again = setTimeout(() => { if (root.isConnected && root.querySelector('#tok')) refreshLive(); }, 500);
   };
   document.addEventListener('dovi:notification', tokLive);
   slot.onclick = (ev) => {
     const tk = ev.target.closest('[data-tk]');
     if (tk) {
-      if (tk.dataset.tk === 'claim') openTokenClaim(tk.dataset.id, session, () => mountTokens(root, session));
-      else takeBack(tk.dataset.id, () => mountTokens(root, session));
+      if (tk.dataset.tk === 'claim') openTokenClaim(tk.dataset.id, session, refreshLive);
+      else takeBack(tk.dataset.id, refreshLive);
       return;
     }
     const pick = ev.target.closest('[data-send]');
     if (pick) {
       if (opts && typeof opts.onRowClick === 'function') return opts.onRowClick(pick.dataset.send);
-      openTokenSend(session, sendable, pick.dataset.send, () => mountTokens(root, session, opts));
+      openTokenSend(session, sendable, pick.dataset.send, refreshLive);
     }
   };
 }
