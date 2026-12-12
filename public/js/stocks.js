@@ -13,9 +13,17 @@ import { toast, sheet, copy } from './ui.js?v=22c82d45fc';
    never disagree with the trade beside it. The pool price is shown next to it and labelled, because
    the pool is what actually fills the order and the two are not always the same number. */
 
-const LABEL = { open: 'Market open', pre: 'Pre-market', post: 'After hours', closed: 'Market closed' };
+const LABEL = {
+  regular: 'Live 24/7 | US Open',
+  open: 'Live 24/7 | US Open',
+  pre: 'Live 24/7 | Pre-market',
+  after: 'Live 24/7 | After-hours',
+  post: 'Live 24/7 | After-hours',
+  overnight: 'Live 24/7 | Overnight',
+  closed: 'Live 24/7 on Base',
+};
 const RANGES = ['1H', '4H', '1D', '7D', '1M', 'ALL'];
-const STK_TABS = [['market', 'Market'], ['holdings', 'Holdings'], ['trades', 'Trades']];
+const STK_TABS = [['market', 'Market'], ['holdings', 'Holdings'], ['trades', 'Trades'], ['research', 'Research']];
 const FILTERS = [['all', 'All'], ['gainers', 'Gainers'], ['movers', 'Movers'], ['held', 'Held'], ['price', 'Price']];
 const TRADE_FILTERS = [['all', 'All'], ['buy', 'Buys'], ['sell', 'Sells']];
 
@@ -46,9 +54,32 @@ function logoMark(logo, symbol, extraCls = '') {
 }
 
 function marketChip(market) {
-  if (!market) return { text: 'Base on-chain 24/7', state: 'ok' };
-  if (market.tradable && market.marketStatus === 'closed') return { text: 'Trades 24h', state: 'ok' };
-  return { text: LABEL[market.marketStatus] || 'Base on-chain 24/7', state: market.tradable === false ? 'closed' : 'ok' };
+  const st = market && market.marketStatus;
+  return { text: LABEL[st] || 'Live 24/7 on Base', state: 'ok' };
+}
+
+function nyClockText(market) {
+  if (!market || !market.newYork) return '-';
+  const day = market.newYork.day || '';
+  const m = Number(market.newYork.minutes) || 0;
+  const hh = String(Math.floor(m / 60)).padStart(2, '0');
+  const mm = String(m % 60).padStart(2, '0');
+  return (day ? day + ' ' : '') + hh + ':' + mm + ' ET';
+}
+
+function usSessionLabel(market) {
+  const st = market && market.marketStatus;
+  if (st === 'regular') return 'Regular (09:30-16:00 ET)';
+  if (st === 'pre') return 'Pre-market (04:00-09:30 ET)';
+  if (st === 'after' || st === 'post') return 'After-hours (16:00-20:00 ET)';
+  if (st === 'overnight') return 'Overnight (20:00-04:00 ET)';
+  return 'Weekend (US closed, Base DEX live 24/7)';
+}
+
+function venueLabel(venue) {
+  if (venue === 'uniswap') return 'Uniswap v3';
+  if (venue === 'slipstream') return 'Aerodrome CL';
+  return 'Aerodrome';
 }
 
 function pnlText(micro, costMicro = null) {
@@ -99,12 +130,37 @@ function openTradeModal(raw, go) {
 
 /* The on-chain card, drawn from one place so a refresh can redraw it without touching the rest. */
 function onchainHtml(d) {
-  return '<div class="stk-oc-h"><span>On-chain price</span><span class="stk-oc-v">' + (d.onchain ? money(d.onchain.priceUsd) : 'no route') + '</span></div>'
-    + (d.onchain ? '<dl class="rows"><div class="r"><dt>Difference to the oracle</dt><dd><b>' + (d.deltaBps == null ? '-' : (d.deltaBps > 0 ? '+' : '') + d.deltaBps + ' bps') + '</b></dd></div><div class="r"><dt>Quoted on</dt><dd><b>' + esc(d.onchain.venue === 'uniswap' ? 'Uniswap v3' : 'Aerodrome') + (d.onchain.hopsCount > 1 ? ', ' + d.onchain.hopsCount + ' pools' : '') + '</b></dd></div><div class="r"><dt>Size quoted</dt><dd><b>' + esc(money(d.onchain.probeUsd)) + '</b></dd></div><div class="r"><dt>Price impact</dt><dd><b>' + (d.onchain.impactPct == null ? '-' : esc(d.onchain.impactPct) + '%') + '</b></dd></div></dl>' : '<p class="note" style="margin:8px 2px 0">The pool is not answering for this size right now.</p>')
-    + '<p class="note" style="margin:8px 2px 0">The oracle is what the chart and your cost basis use. The pool is what fills the trade, so the two differ a little.</p>';
+  const absBps = d.deltaBps == null ? null : Math.abs(Number(d.deltaBps));
+  const eq = absBps == null ? null : absBps <= 30 ? ['tight', 'Tight spread'] : absBps <= 100 ? ['normal', 'Normal spread'] : ['wide', 'Wide spread'];
+  const ladder = Array.isArray(d.executionLadder) ? d.executionLadder : [];
+  const ladderHtml = ladder.length
+    ? '<div class="stk-ladder-wrap"><div class="stk-ladder-h"><span>Execution depth ladder</span><span class="stk-hint">Live DEX quotes</span></div>'
+      + '<table class="stk-ladder"><thead><tr><th>Size</th><th>Venue</th><th>Price</th><th>vs Oracle</th><th>Impact</th></tr></thead><tbody>'
+      + ladder.map((r) => {
+        if (!r || !r.venue || !(Number(r.priceUsd) > 0)) {
+          return '<tr><td><b>' + esc(money(r.sizeUsd)) + '</b></td><td colspan="4" class="muted">No usable route</td></tr>';
+        }
+        const bps = r.deltaBps == null ? '-' : (r.deltaBps > 0 ? '+' : '') + r.deltaBps + ' bps';
+        const imp = r.impactPct == null ? '-' : esc(r.impactPct) + '%';
+        return '<tr><td><b>' + esc(money(r.sizeUsd)) + '</b></td><td>' + esc(venueLabel(r.venue)) + '</td><td><b>' + esc(money(r.priceUsd)) + '</b></td><td>' + esc(bps) + '</td><td>' + imp + '</td></tr>';
+      }).join('')
+      + '</tbody></table></div>'
+    : '';
+  const gridHtml = d.onchain
+    ? '<div class="stkd-oc-grid">'
+      + '<div class="stk-kpi"><small>vs Oracle</small><b>' + (d.deltaBps == null ? '-' : (d.deltaBps > 0 ? '+' : '') + d.deltaBps + ' bps') + '</b></div>'
+      + '<div class="stk-kpi"><small>Best venue</small><b>' + esc(venueLabel(d.onchain.venue)) + (d.onchain.hopsCount > 1 ? ' (' + d.onchain.hopsCount + 'p)' : '') + '</b></div>'
+      + '<div class="stk-kpi"><small>Size quoted</small><b>' + esc(money(d.onchain.probeUsd)) + '</b></div>'
+      + '<div class="stk-kpi"><small>Price impact</small><b>' + (d.onchain.impactPct == null ? '-' : esc(d.onchain.impactPct) + '%') + '</b></div>'
+      + '</div>'
+    : '<p class="note" style="margin:8px 2px 0">The pool is not answering for this size right now.</p>';
+  return '<div class="stk-oc-h"><div class="stk-oc-l"><span>On-chain execution</span>' + (eq ? '<span class="stk-eq-badge ' + eq[0] + '">' + esc(eq[1]) + '</span>' : '') + '</div><span class="stk-oc-v">' + (d.onchain ? money(d.onchain.priceUsd) : 'no route') + '</span></div>'
+    + gridHtml
+    + ladderHtml
+    + '<p class="note" style="margin:8px 2px 0">Oracle sets chart and cost basis. DEX pools settle fills 24/7 on Base.</p>';
 }
 
-/* A close line and its fill plus optional hover/touch crosshair overlay. */
+/* A close line and its fill plus subtle reference lines and hover/touch crosshair overlay. */
 function chartSvg(points, up) {
   if (!points || points.length < 2) return '';
   const w = 100; const h = 46; const pad = 2;
@@ -120,7 +176,9 @@ function chartSvg(points, up) {
   const lx = x(points.length - 1).toFixed(2);
   const ly = y(Number(last.p)).toFixed(2);
   return '<svg class="stkc-svg' + (up ? ' up' : ' down') + '" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none" aria-hidden="true" focusable="false">'
-    + '<defs><linearGradient id="stkg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".28"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>'
+    + '<defs><linearGradient id="stkg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".32"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>'
+    + '<line class="stkc-grid" x1="0" x2="' + w + '" y1="15" y2="15" vector-effect="non-scaling-stroke"/>'
+    + '<line class="stkc-grid" x1="0" x2="' + w + '" y1="31" y2="31" vector-effect="non-scaling-stroke"/>'
     + '<path class="stkc-area" d="' + area + '" fill="url(#stkg)"/>'
     + '<path class="stkc-line" d="' + line + '" vector-effect="non-scaling-stroke"/>'
     + '<circle class="stkc-pulse" cx="' + lx + '" cy="' + ly + '" r="3.4" vector-effect="non-scaling-stroke"/>'
@@ -143,7 +201,6 @@ function sparkSvg(points, up) {
 function changePill(pct) {
   if (pct == null || !Number.isFinite(Number(pct))) return '<span class="stk-chg flat">-</span>';
   const n = Number(pct);
-  const arrow = n > 0 ? '+ ' : n < 0 ? '' : '';
   return '<span class="stk-chg ' + (n > 0 ? 'up' : n < 0 ? 'down' : 'flat') + '">' + (n > 0 ? '+' : '') + n.toFixed(2) + '%</span>';
 }
 
@@ -169,6 +226,7 @@ async function renderList(root, session, { go, tab = null }) {
     positions: {},
     orders: [],
     ordersHasMore: false,
+    research: null,
     balMicro: null,
     fetchedAt: 0,
     loading: false,
@@ -178,12 +236,12 @@ async function renderList(root, session, { go, tab = null }) {
     '<div class="page stk">',
     '<section class="hero-card hero-card--pro stk-hero" aria-label="Stocks portfolio">',
     '<div class="hc-aurora" aria-hidden="true"></div>',
-    '<div class="lbl"><span class="hc-title"><span class="pulse-dot" aria-hidden="true"></span>Stocks portfolio</span><div class="stk-hero-r"><button class="stk-refbtn" id="stk-ref" type="button" aria-label="Refresh live prices" title="Refresh prices">&#8635;</button><span class="chip stk-mkt" id="mkt" role="status">Live 24/7</span></div></div>',
+    '<div class="lbl"><span class="hc-title"><span class="pulse-dot" aria-hidden="true"></span>Stocks portfolio</span><div class="stk-hero-r"><button class="stk-refbtn" id="stk-ref" type="button" aria-label="Refresh live prices" title="Refresh prices">&#8635;</button><span class="chip stk-mkt" id="mkt" data-s="ok" role="status">Live 24/7 on Base</span></div></div>',
     '<div class="stk-bal-row"><div class="bal" id="stk-total"><span class="bal-cur">$</span><span class="bal-w">0</span><span class="bal-f">.00</span></div><span class="stk-pnl" id="stk-pnl" hidden></span></div>',
     '<div class="sub" id="stk-sub">Fractions of real companies on Base. Priced on chain.</div>',
     '<div class="hc-split">',
     '<button class="hc-pill" id="stk-bp" type="button"><span class="hc-pk">Buying power</span><span class="hc-pv" id="stk-bp-v">Checking USDC</span></button>',
-    '<div class="hc-pill hc-pill--stk" id="stk-feed"><span class="hc-pk">Live market</span><span class="hc-pv" id="stk-feed-v">Base Mainnet</span></div>',
+    '<div class="hc-pill hc-pill--stk" id="stk-feed"><span class="hc-pk">Live market</span><span class="hc-pv" id="stk-feed-v">Base 24/7</span></div>',
     '</div>',
     '<div class="stk-hero-acts stk-hero-acts--3">',
     '<button class="btn mint" id="stk-hbuy" type="button">Buy stock</button>',
@@ -198,6 +256,9 @@ async function renderList(root, session, { go, tab = null }) {
     '<div class="stk-fchips" id="stk-tf" role="group" aria-label="Filter trades">' + TRADE_FILTERS.map(([k, l]) => '<button type="button" class="stk-fchip" data-tf="' + k + '" aria-pressed="' + (k === tradeFilter) + '">' + l + '</button>').join('') + '</div>',
     '<h2 class="sec" style="display:flex;justify-content:space-between;align-items:baseline"><span>Every trade</span><span class="stk-hint" id="ordn"></span></h2>',
     '<div class="card stk-orders" id="ord"><p class="note" style="margin:8px 2px">Loading your trades...</p></div>',
+    '</section>',
+    '<section role="tabpanel" id="stk-p-research" aria-labelledby="stk-t-research"' + (open === 'research' ? '' : ' hidden') + '>',
+    '<div id="stk-res"><div class="skeleton" style="height:180px"></div></div>',
     '</section>',
     '<section role="tabpanel" id="stk-p-market" aria-labelledby="stk-t-market"' + (open === 'market' ? '' : ' hidden') + '>',
     '<div id="stk-movers-wrap" hidden><h2 class="sec" style="display:flex;justify-content:space-between;align-items:baseline"><span>Top movers</span><span class="stk-hint">24h change</span></h2><div class="stk-movers" id="stk-movers"></div></div>',
@@ -260,7 +321,7 @@ async function renderList(root, session, { go, tab = null }) {
       }
     }
     if (sEl) {
-      const upd = state.fetchedAt ? ' | Updated ' + timeAgo(Math.floor(state.fetchedAt / 1000)) : '';
+      const upd = state.fetchedAt ? ' | Updated ' + timeAgo(state.fetchedAt) : '';
       sEl.textContent = (heldCount > 0 ? heldCount + (heldCount === 1 ? ' stock held' : ' stocks held') + ' on Base' : 'Fractions of real companies on Base') + upd;
     }
     if (sellBtn) sellBtn.disabled = !(heldCount > 0);
@@ -381,13 +442,113 @@ async function renderList(root, session, { go, tab = null }) {
     }).join('') : '<p class="note" style="margin:8px 2px">' + (state.orders.length ? 'No ' + (tradeFilter === 'buy' ? 'buys' : 'sells') + ' yet.' : 'No trades yet. A buy or a sale shows here, whichever stock it was in.') + '</p>';
   };
 
+  const paintResearch = () => {
+    const box = root.querySelector('#stk-res');
+    const r = state.research;
+    if (!box) return;
+    if (!r || !r.ok) {
+      box.innerHTML = '<div class="card"><p class="note">Research metrics are still loading.</p></div>';
+      return;
+    }
+    const mkt = r.market || {};
+    const split = r.sessionSplit || {};
+    const flows = r.spotFlows || {};
+    const ws = r.walletStats || {};
+    const curSt = mkt.marketStatus || 'closed';
+
+    const sessSegs = [
+      ['pre', 'Pre', '04:00'],
+      ['regular', 'Regular', '09:30'],
+      ['after', 'After', '16:00'],
+      ['overnight', 'Overnight', '20:00'],
+    ].map(([k, l, tm]) => '<div class="stk-sess-seg' + (curSt === k ? ' is-now' : '') + '"><b>' + l + '</b><small>' + tm + '</small></div>').join('');
+
+    const regPct = Number(split.regularPct || 0);
+    const extPct = Number(split.extendedPct || 0);
+    const buyPct = Number(flows.buyRatioPct != null ? flows.buyRatioPct : 50);
+    const sellPct = Math.max(0, 100 - buyPct);
+    const netFlow = Number(flows.netFlowMicro || 0);
+
+    // Wallet holdings P&L across tracked positions
+    let totCost = 0; let totVal = 0; let hasTracked = false;
+    for (const p of Object.values(state.positions || {})) {
+      if (p && p.costMicro != null && Number(p.costMicro) > 0 && p.valueMicro != null) {
+        totCost += Number(p.costMicro);
+        totVal += Number(p.valueMicro);
+        hasTracked = true;
+      }
+    }
+    const netPnlStr = hasTracked ? pnlText(totVal - totCost, totCost) : '-';
+
+    const topHtml = (flows.topTickers || []).length
+      ? '<div class="stk-flows-list">' + flows.topTickers.map((t) => {
+        const net = Number(t.netFlowMicro || 0);
+        const bp = Number(t.buyPct != null ? t.buyPct : 50);
+        return '<button class="stk-flow-row" type="button" data-sym="' + esc(t.symbol) + '">'
+          + logoMark(t.logo, t.symbol)
+          + '<span class="stk-flow-mid"><b>' + esc(t.symbol) + ' <small>' + esc(t.trades) + ' trade' + (t.trades === 1 ? '' : 's') + '</small></b>'
+          + '<span class="stk-mini-bar"><i style="width:' + bp + '%"></i></span></span>'
+          + '<span class="stk-flow-val"><b>' + esc(usd(t.volumeMicro)) + '</b><small class="' + (net >= 0 ? 'up' : 'down') + '">' + (net > 0 ? '+' : '') + esc(usd(t.netFlowMicro)) + ' net</small></span>'
+          + '</button>';
+      }).join('') + '</div>'
+      : '<p class="note" style="margin:6px 0 0">No platform spot fills recorded yet.</p>';
+
+    box.innerHTML = [
+      '<section class="hero-card hero-card--pro stk-res-hero">',
+      '<div class="hc-aurora" aria-hidden="true"></div>',
+      '<div class="stk-res-kicker"><span class="pulse-dot" aria-hidden="true"></span>LIVE ON-CHAIN RESEARCH</div>',
+      '<h2 class="stk-res-title">Spot Flows, Sessions &amp; Execution</h2>',
+      '<p class="stk-res-sub">Live venue, oracle and wallet-flow intelligence on Base, 24/7.</p>',
+      '<div class="stk-res-badges"><span class="chip live">Chainlink NAV</span><span class="chip live">Aerodrome + Uni v3</span><span class="chip live">24/7 Base DEX</span></div>',
+      '</section>',
+
+      '<section class="card stk-res-card">',
+      '<div class="stk-res-ch"><div><h3>24/7 Base vs US equity session</h3><p class="note" style="margin:2px 0 0">' + esc(usSessionLabel(mkt)) + '</p></div><span class="chip live sm">' + esc(nyClockText(mkt)) + '</span></div>',
+      '<div class="stk-sess-bar">' + sessSegs + '</div>',
+      '<div class="stk-split-lbl"><span>Regular session flow (' + regPct + '%)</span><span>Extended &amp; 24/7 (' + extPct + '%)</span></div>',
+      '<div class="stk-split-bar"><div class="stk-split-a" style="width:' + Math.max(4, regPct) + '%"></div><div class="stk-split-b" style="width:' + Math.max(4, extPct) + '%"></div></div>',
+      '<div class="stk-split-leg"><span><b>' + esc(split.regularTrades || 0) + '</b> fills (' + esc(usd(split.regularVolumeMicro || 0)) + ')</span><span><b>' + esc(split.extendedTrades || 0) + '</b> fills (' + esc(usd(split.extendedVolumeMicro || 0)) + ')</span></div>',
+      '</section>',
+
+      '<section class="card stk-res-card">',
+      '<div class="stk-res-ch"><div><h3>Tokenized stock spot flows</h3><p class="note" style="margin:2px 0 0">Verified on-chain fills across DOVI</p></div><span class="chip sm ' + (netFlow >= 0 ? 'live' : '') + '">' + (netFlow > 0 ? '+' : '') + esc(usd(flows.netFlowMicro || 0)) + ' net</span></div>',
+      '<div class="stk-tr-kpis" style="margin-top:12px">',
+      '<div class="stk-kpi"><small>Total spot vol</small><b>' + esc(usd(flows.totalVolumeMicro || 0)) + '</b></div>',
+      '<div class="stk-kpi"><small>24h volume</small><b>' + esc(usd(flows.last24hVolumeMicro || 0)) + '</b></div>',
+      '<div class="stk-kpi"><small>Active traders</small><b>' + esc(flows.uniqueTraders || 0) + '</b></div>',
+      '</div>',
+      '<div class="stk-split-lbl"><span>Buys ' + buyPct + '% (' + esc(usd(flows.buyVolumeMicro || 0)) + ')</span><span>Sells ' + sellPct + '% (' + esc(usd(flows.sellVolumeMicro || 0)) + ')</span></div>',
+      '<div class="stk-split-bar"><div class="stk-split-a" style="width:' + Math.max(4, buyPct) + '%"></div><div class="stk-split-s" style="width:' + Math.max(4, sellPct) + '%"></div></div>',
+      '<h4 class="stk-res-subh">Most active stocks</h4>',
+      topHtml,
+      '</section>',
+
+      '<section class="card stk-res-card">',
+      '<div class="stk-res-ch"><div><h3>Your trader stats</h3><p class="note" style="margin:2px 0 0">Wallet execution summary on Base</p></div><span class="chip sm">' + esc(ws.trades || 0) + ' trades</span></div>',
+      '<div class="stk-wstats">',
+      '<div class="stk-kpi"><small>Your volume</small><b>' + esc(usd(ws.totalVolumeMicro || 0)) + '</b></div>',
+      '<div class="stk-kpi"><small>Avg trade</small><b>' + esc(usd(ws.avgTradeMicro || 0)) + '</b></div>',
+      '<div class="stk-kpi"><small>Top stock</small><b>' + esc(ws.topTicker || '-') + '</b></div>',
+      '<div class="stk-kpi"><small>Buys / Sells</small><b>' + esc((ws.buys || 0) + ' / ' + (ws.sells || 0)) + '</b></div>',
+      '<div class="stk-kpi"><small>Reg / 24h</small><b>' + esc((ws.regularTrades || 0) + ' / ' + (ws.extendedTrades || 0)) + '</b></div>',
+      '<div class="stk-kpi"><small>Holdings P&amp;L</small><b>' + esc(netPnlStr) + '</b></div>',
+      '</div>',
+      '</section>',
+    ].join('');
+
+    box.onclick = (ev) => {
+      const b = ev.target.closest('[data-sym]');
+      if (b) go('stocks/' + b.dataset.sym);
+    };
+  };
+
   const applyData = (payload, animateTicks = false) => {
     if (!root.isConnected || !payload) return;
-    const { info, sparks, posData, ordersData, balData, fetchedAt } = payload;
+    const { info, sparks, posData, ordersData, balData, researchData, fetchedAt } = payload;
     state.fetchedAt = fetchedAt || Date.now();
 
     const chip = root.querySelector('#mkt');
-    const market = (posData && posData.market) || (info && info.market) || null;
+    const market = (posData && posData.market) || (info && info.market) || (researchData && researchData.market) || null;
     if (chip) { const c = marketChip(market); chip.textContent = c.text; chip.dataset.s = c.state; }
 
     if (balData && balData.micro != null) {
@@ -425,12 +586,11 @@ async function renderList(root, session, { go, tab = null }) {
 
       setCount('market', state.rows.length);
       const fv = root.querySelector('#stk-feed-v');
-      if (fv) fv.textContent = state.rows.length + ' stocks | Base';
+      if (fv) fv.textContent = state.rows.length + ' stocks | 24/7';
 
       paintMovers();
       paintMarket(animateTicks);
 
-      // Update price baseline after painting tick direction
       const nextPrev = new Map();
       for (const t of state.rows) {
         if (Number(t.priceUsd) > 0) nextPrev.set(t.symbol, Number(t.priceUsd));
@@ -452,6 +612,11 @@ async function renderList(root, session, { go, tab = null }) {
       state.ordersHasMore = !!ordersData.next;
       paintTrades();
     }
+
+    if (researchData) {
+      state.research = researchData;
+      paintResearch();
+    }
   };
 
   async function refreshAll(silent = false) {
@@ -461,16 +626,17 @@ async function renderList(root, session, { go, tab = null }) {
     if (refBtn) refBtn.classList.add('spinning');
     try {
       const addr = session && (session.address || (session.user && session.user.address));
-      const [info, sparks, posData, ordersData, balData] = await Promise.all([
+      const [info, sparks, posData, ordersData, balData, researchData] = await Promise.all([
         api('/api/tokens').catch(() => null),
         api('/api/stocks/sparks').catch(() => null),
         api('/api/stocks/positions').catch(() => null),
         api('/api/stocks/orders?limit=30').catch(() => null),
         addr ? api('/api/wallet/balance?address=' + encodeURIComponent(addr)).catch(() => null) : Promise.resolve(null),
+        api('/api/stocks/research').catch(() => null),
       ]);
       if (!root.isConnected) return;
-      const next = { info, sparks, posData, ordersData, balData, fetchedAt: Date.now() };
-      if (info || posData || ordersData) {
+      const next = { info, sparks, posData, ordersData, balData, researchData, fetchedAt: Date.now() };
+      if (info || posData || ordersData || researchData) {
         const hadPrev = prevPrices.size > 0;
         listCache = next;
         applyData(next, hadPrev && silent);
@@ -484,7 +650,6 @@ async function renderList(root, session, { go, tab = null }) {
     }
   }
 
-  // Paint instant cached data if returning from a stock detail screen, then refresh live.
   if (listCache) applyData(listCache, false);
   refreshAll(false);
 
@@ -584,7 +749,7 @@ async function renderList(root, session, { go, tab = null }) {
 }
 
 async function renderOne(root, session, { go, symbol }) {
-  root.innerHTML = '<div class="page stkd"><div class="stk-back"><button class="btn sm ghost" id="sback" type="button">' + icon('back', 15) + ' Stocks</button></div><div class="skeleton" style="height:120px"></div></div>';
+  root.innerHTML = '<div class="page stkd"><div class="stk-back"><button class="btn sm ghost" id="sback" type="button">' + icon('back', 15) + ' Stocks</button></div><div class="skeleton" style="height:240px;border-radius:22px"></div></div>';
   const back = root.querySelector('#sback');
   if (back) back.addEventListener('click', () => go('stocks'));
 
@@ -612,32 +777,84 @@ async function renderOne(root, session, { go, symbol }) {
       + '<div class="stkc-stat"><small>Pool spread</small><b>' + esc(sp) + '</b></div>';
   };
 
+  const posSpotlightHtml = () => {
+    const p = d.position;
+    if (!p) return '';
+    let avgPx = '-';
+    if (p.costMicro != null && Number(p.costMicro) > 0 && p.qty && Number(p.qty) > 0) {
+      const shares = Number(p.qty) / (10 ** Number(d.decimals || 8));
+      if (shares > 0) avgPx = money((Number(p.costMicro) / 1e6) / shares);
+    }
+    const pnlCls = p.pnlMicro == null ? 'flat' : Number(p.pnlMicro) > 0 ? 'up' : Number(p.pnlMicro) < 0 ? 'down' : 'flat';
+    const realStr = p.realizedMicro == null ? '-' : (Number(p.realizedMicro) > 0 ? '+' : Number(p.realizedMicro) < 0 ? '-' : '') + money(Math.abs(Number(p.realizedMicro)) / 1e6);
+    return '<div class="stkd-pos-top"><span class="stkd-pos-lbl">Your ' + esc(d.symbol) + ' position</span><span class="stk-chg ' + pnlCls + '">' + esc(pnlText(p.pnlMicro, p.costMicro)) + '</span></div>'
+      + '<div class="stkd-pos-main"><div><b class="stkd-pos-val">' + (p.valueMicro == null ? '-' : esc(money(Number(p.valueMicro) / 1e6))) + '</b><small class="stkd-pos-qty">' + esc(unitsText(p.qty, d.decimals) + ' ' + d.symbol) + '</small></div>'
+      + '<button class="btn sm ghost" id="spos-send" type="button">Send to @handle</button></div>'
+      + '<div class="stkd-pos-grid">'
+      + '<div class="stk-kpi"><small>Avg buy</small><b>' + esc(avgPx) + '</b></div>'
+      + '<div class="stk-kpi"><small>Cost basis</small><b>' + (p.costMicro == null ? '-' : esc(money(Number(p.costMicro) / 1e6))) + '</b></div>'
+      + '<div class="stk-kpi"><small>Realised</small><b>' + esc(realStr) + '</b></div>'
+      + '</div>';
+  };
+
   root.innerHTML = '<div class="page stkd">'
-    + '<div class="stk-back"><button class="btn sm ghost" id="sback" type="button">' + icon('back', 15) + ' Stocks</button><div class="stk-hero-r"><button class="stk-refbtn stk-refbtn--light" id="sref" type="button" aria-label="Refresh quote">&#8635;</button><span class="chip stk-mkt" data-s="' + esc(c.state) + '">' + esc(c.text) + '</span></div></div>'
-    + '<div class="stk-top">'
-    + logoMark(d.logo, d.symbol, 'stk-logo')
-    + '<div class="stk-name"><h1>' + esc(d.symbol) + '</h1><p>' + esc(d.name) + '</p></div>'
-    + '<div class="stk-quote"><b id="spx">' + (d.priceUsd == null ? '-' : money(d.priceUsd)) + '</b><div id="schg">' + changePill(d.series && d.series.changePct) + '</div></div>'
+    + '<div class="stk-back"><button class="btn sm ghost" id="sback" type="button">' + icon('back', 15) + ' Stocks</button>'
+    + '<div class="stk-hero-r"><button class="stk-refbtn stk-refbtn--light" id="sshare" type="button" aria-label="Share stock link" title="Share link"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M16 6l-4-4-4 4M12 2v13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button class="stk-refbtn stk-refbtn--light" id="sref" type="button" aria-label="Refresh quote" title="Refresh quote">&#8635;</button><span class="chip stk-mkt" id="smkt" data-s="' + esc(c.state) + '">' + esc(c.text) + '</span></div></div>'
+    + '<div class="stkd-switcher" id="sswitch" aria-label="Switch stock"></div>'
+    + '<section class="hero-card hero-card--pro stkd-terminal" aria-label="' + esc(d.symbol) + ' terminal">'
+    + '<div class="hc-aurora" aria-hidden="true"></div>'
+    + '<div class="stkd-top">'
+    + logoMark(d.logo, d.symbol, 'stkd-logo')
+    + '<div class="stkd-name"><h1>' + esc(d.symbol) + '</h1><p>' + esc(d.name) + ' | Base ERC-20</p></div>'
+    + '<div class="stkd-quote"><b id="spx">' + (d.priceUsd == null ? '-' : money(d.priceUsd)) + '</b><div id="schg">' + changePill(d.series && d.series.changePct) + '</div></div>'
     + '</div>'
-    + '<section class="card stkc" aria-label="' + esc(d.symbol) + ' price chart">'
-    + '<div class="stkc-h"><span id="sscrub">Definitive price, oracle</span>' + (d.priceStale ? '<span class="chip stk-stale">Feed quiet</span>' : '<span class="stkc-live-tag"><span class="pulse-dot" aria-hidden="true"></span>Live</span>') + '</div>'
+    + '<div class="stkc-h"><span id="sscrub">Chainlink NAV oracle</span>' + (d.priceStale ? '<span class="chip stk-stale">US closed | 24/7 DEX</span>' : '<span class="stkc-live-tag"><span class="pulse-dot" aria-hidden="true"></span>Live 24/7</span>') + '</div>'
     + '<div class="stkc-body" id="sbody">' + chartSvg(d.series && d.series.points, up) + '</div>'
     + '<div class="stkc-axis" id="saxis"></div>'
     + '<div class="stkc-stats" id="sstats">' + rangeStatsHtml() + '</div>'
     + '<div class="stkc-ranges" role="group" aria-label="Range">' + RANGES.map((r) => '<button type="button" class="stk-r' + (r === range ? ' on' : '') + '" data-r="' + r + '" aria-pressed="' + (r === range) + '">' + r + '</button>').join('') + '</div>'
+    + '<div class="stk-acts stk-acts--3 stkd-acts"><button class="btn mint" id="sbuys" type="button">Buy ' + esc(d.symbol) + '</button><button class="btn ghost" id="ssells" type="button"' + (d.position ? '' : ' disabled') + '>Sell</button><button class="btn ghost" id="ssends" type="button"' + (d.position ? '' : ' disabled') + '>Send</button></div>'
+    + '<div class="stkd-qbuy" id="sqbuy"><span>Quick buy</span>' + [1, 5, 10, 25].map((a) => '<button class="stkd-qpill" type="button" data-qb="' + a + '">$' + a + '</button>').join('') + '</div>'
     + '<p class="sr-only" id="sdesc"></p>'
     + '</section>'
-    + '<div class="stk-acts stk-acts--3"><button class="btn mint" id="sbuys" type="button">Buy</button><button class="btn ghost" id="ssells" type="button"' + (d.position ? '' : ' disabled') + '>Sell</button><button class="btn ghost" id="ssends" type="button"' + (d.position ? '' : ' disabled') + '>Send</button></div>'
-    + '<p class="stk-why" id="swhy"' + (d.position ? ' hidden' : '') + '>Sell and Send turn on once you hold ' + esc(d.symbol) + '.</p>'
-    + '<section class="card stk-onchain" aria-label="On-chain price" id="ocon">'
+    + '<section class="card stkd-pos" id="spos" aria-label="Your position"' + (d.position ? '' : ' hidden') + '>' + posSpotlightHtml() + '</section>'
+    + '<section class="card stk-onchain" aria-label="On-chain execution" id="ocon">'
     + onchainHtml(d)
     + '</section>'
-    + '<div class="stkc-tabs" role="tablist" aria-label="Stock detail">' + [['perf', 'Performance'], ['act', 'Activity'], ['mk', 'Market']].map(([k, l], i) => '<button type="button" role="tab" class="stk-tab" data-t="' + k + '" aria-selected="' + (i === 0) + '">' + l + '</button>').join('') + '</div>'
+    + '<div class="stk-tabs stkd-tabs" role="tablist" aria-label="Stock detail">' + [['perf', 'Performance'], ['act', 'Activity'], ['mk', 'Market']].map(([k, l], i) => '<button type="button" role="tab" class="stk-tab" data-t="' + k + '" aria-selected="' + (i === 0) + '">' + l + '</button>').join('') + '</div>'
     + '<div id="spanel" class="stk-panel"></div>'
     + '<p class="stk-fine">' + esc(d.symbol) + ' is a tokenized stock on Base. It tracks the share price, is not a share, and carries no voting rights.</p>'
     + '</div>';
 
   const backB = root.querySelector('#sback'); if (backB) backB.addEventListener('click', () => go('stocks'));
+  const shareB = root.querySelector('#sshare');
+  if (shareB) shareB.addEventListener('click', async () => {
+    const url = location.origin + '/app#stocks/' + encodeURIComponent(d.symbol);
+    if (await copy(url)) toast({ title: d.symbol + ' link copied', body: 'Share it anywhere.', ms: 2200 });
+  });
+
+  const paintSwitcher = (tokens) => {
+    const sw = root.querySelector('#sswitch');
+    if (!sw || !Array.isArray(tokens)) return;
+    const liveTokens = tokens.filter((t) => !t.test).sort((a, b) => String(a.symbol).localeCompare(String(b.symbol)));
+    if (!liveTokens.length) return;
+    sw.innerHTML = liveTokens.map((t) => '<button class="stkd-sw-pill" type="button" data-sw="' + esc(t.symbol) + '"' + (t.symbol === d.symbol ? ' aria-current="true"' : '') + '>'
+      + (t.logo ? '<img src="' + esc(t.logo) + '" alt="" width="16" height="16" loading="lazy">' : '')
+      + '<span>' + esc(t.symbol) + '</span></button>').join('');
+    sw.onclick = (ev) => {
+      const b = ev.target.closest('[data-sw]');
+      if (b && b.dataset.sw !== d.symbol) go('stocks/' + b.dataset.sw);
+    };
+    const act = sw.querySelector('[aria-current="true"]');
+    if (act && act.scrollIntoView) act.scrollIntoView({ inline: 'center', block: 'nearest' });
+  };
+  if (listCache && listCache.info && Array.isArray(listCache.info.tokens)) {
+    paintSwitcher(listCache.info.tokens);
+  } else {
+    api('/api/tokens').then((info) => {
+      if (info && info.enabled && root.isConnected) paintSwitcher(info.tokens);
+    }).catch(() => {});
+  }
 
   const axis = () => {
     const pts = (d.series && d.series.points) || [];
@@ -692,7 +909,7 @@ async function renderOne(root, session, { go, symbol }) {
       if (sdot) sdot.hidden = true;
       if (pxEl) pxEl.textContent = livePxText;
       if (chgEl) chgEl.innerHTML = liveChgHtml;
-      if (lblEl) lblEl.textContent = 'Definitive price, oracle';
+      if (lblEl) lblEl.textContent = 'Chainlink NAV oracle';
     };
 
     let active = false;
@@ -755,7 +972,7 @@ async function renderOne(root, session, { go, symbol }) {
           + '<div class="r"><span>Realised so far</span><b>' + (p.realizedMicro == null ? '-' : (Number(p.realizedMicro) > 0 ? '+' : Number(p.realizedMicro) < 0 ? '-' : '') + esc(money(Math.abs(Number(p.realizedMicro)) / 1e6))) + '</b></div>'
           + '</div><p class="note" style="margin:8px 2px 0">Cost is what the units still held actually cost. A sale takes its share of it, so an exit realises a result and does not reprice what is left.</p></div>'
         : '<div class="empty"><h3>You do not hold ' + esc(d.symbol) + '</h3><p>Buy a fraction and this fills in.</p><button class="btn mint" id="pempty" type="button">Buy ' + esc(d.symbol) + '</button></div>';
-      const pe = panel.querySelector('#pempty'); if (pe) pe.addEventListener('click', buy);
+      const pe = panel.querySelector('#pempty'); if (pe) pe.addEventListener('click', () => openBuy(''));
       return;
     }
     if (which === 'act') {
@@ -778,15 +995,31 @@ async function renderOne(root, session, { go, symbol }) {
       return;
     }
     panel.innerHTML = '<div class="card"><div class="rows">'
-      + '<div class="r"><span>Session</span><b>' + esc(c.text) + '</b></div>'
+      + '<div class="r"><span>Base trading</span><b>Live 24/7</b></div>'
+      + '<div class="r"><span>US equity session</span><b>' + esc(usSessionLabel(d.market)) + '</b></div>'
+      + '<div class="r"><span>New York time</span><b>' + esc(nyClockText(d.market)) + '</b></div>'
       + '<div class="r"><span>Definitive price</span><b>' + (d.priceUsd == null ? '-' : esc(money(d.priceUsd))) + '</b></div>'
       + '<div class="r"><span>On-chain price</span><b>' + (d.onchain ? esc(money(d.onchain.priceUsd)) : 'no route') + '</b></div>'
       + '<div class="r"><span>Oracle updated</span><b>' + esc(timeAgo(d.priceAt)) + '</b></div>'
       + '<div class="r"><span>Network</span><b>Base</b></div>'
-      + '</div><p class="note" style="margin:8px 2px 0">The oracle is the reference price. The pool moves on its own, which is why the quote on the trade screen is the one that decides your fill.</p></div>';
+      + '</div><p class="note" style="margin:8px 2px 0">The oracle tracks the US equity reference feed. Base DEX pools stay live 24/7 and settle your fill directly on chain.</p></div>';
   };
-  root.querySelectorAll('.stk-tab').forEach((b) => b.addEventListener('click', () => tab(b.dataset.t)));
+  root.querySelectorAll('.stkd-tabs .stk-tab').forEach((b) => b.addEventListener('click', () => tab(b.dataset.t)));
   tab('perf');
+
+  const list = [{ symbol: d.symbol, name: d.name, priceUsd: d.priceUsd, decimals: d.decimals }];
+  const wirePos = () => {
+    const sp = root.querySelector('#spos');
+    if (!sp) return;
+    if (d.position) {
+      sp.innerHTML = posSpotlightHtml();
+      sp.hidden = false;
+      const ps = sp.querySelector('#spos-send');
+      if (ps) ps.addEventListener('click', sendStock);
+    } else {
+      sp.hidden = true;
+    }
+  };
 
   /* The screen redraws itself from the chain. A fill is booked server side and announced, and the
      page is the thing being looked at, so it is the thing that has to catch up: the quote, the
@@ -803,6 +1036,7 @@ async function renderOne(root, session, { go, symbol }) {
     d = r;
     const px = root.querySelector('#spx'); if (px) px.textContent = d.priceUsd == null ? '-' : money(d.priceUsd);
     redraw();
+    wirePos();
     const oc = root.querySelector('#ocon'); if (oc) oc.innerHTML = onchainHtml(d);
     const sb = root.querySelector('#ssells');
     if (sb) {
@@ -814,14 +1048,12 @@ async function renderOne(root, session, { go, symbol }) {
       snd.disabled = !d.position;
       if (d.position) snd.onclick = sendStock; else snd.onclick = null;
     }
-    const why = root.querySelector('#swhy'); if (why) why.hidden = !!d.position;
     tab(current);
   };
   const scheduled = () => { clearTimeout(again); again = setTimeout(live, 250); };
 
-  const list = [{ symbol: d.symbol, name: d.name, priceUsd: d.priceUsd, decimals: d.decimals }];
-  function buy() {
-    openStockBuy(session, list, () => { toast({ title: 'Bought', body: 'Refreshing your position.', ms: 1800 }); live(); });
+  function openBuy(initialUsd = '') {
+    openStockBuy(session, list, () => { toast({ title: 'Bought', body: 'Refreshing your position.', ms: 1800 }); live(); }, initialUsd);
   }
   function sell() {
     if (!d.position) return;
@@ -840,9 +1072,11 @@ async function renderOne(root, session, { go, symbol }) {
     }], d.symbol, () => { toast({ title: 'Sent', body: 'Refreshing your position.', ms: 1800 }); live(); });
   }
 
-  root.querySelector('#sbuys').addEventListener('click', buy);
+  root.querySelector('#sbuys').addEventListener('click', () => openBuy(''));
+  root.querySelectorAll('#sqbuy [data-qb]').forEach((b) => b.addEventListener('click', () => openBuy(b.dataset.qb)));
   const sellB = root.querySelector('#ssells'); if (sellB && d.position) sellB.addEventListener('click', sell);
   const sendB = root.querySelector('#ssends'); if (sendB && d.position) sendB.addEventListener('click', sendStock);
+  const posSendB = root.querySelector('#spos-send'); if (posSendB && d.position) posSendB.addEventListener('click', sendStock);
   const sref = root.querySelector('#sref'); if (sref) sref.addEventListener('click', live);
 
   stopLive();

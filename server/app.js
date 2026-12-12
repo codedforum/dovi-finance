@@ -800,6 +800,8 @@ function createApp(ctx) {
     return { ok: true, sparks: out };
   }, { rl: ['bal', 60] });
 
+  authed('GET', '/api/stocks/research', async ({ user }) => ({ ok: true, ...require('./positions').research(ctx, user.id) }), { rl: ['bal', 60] });
+
   /* One stock, in full: the definitive NAV price and its chart, the on-chain price for a size you
      would actually trade, your own position, and your fills. `swap` and `sell` are two segments and
      so are matched before this one. */
@@ -809,9 +811,12 @@ function createApp(ctx) {
     const range = String(query.get('range') || '1D').toUpperCase();
     const probeUsd = Math.min(25, Math.max(1, Number(query.get('usd')) || 10));
     const addr = getAddress(ctx.db, user.id, 'base');
-    const [nav, q, ser, held, liveQty] = await Promise.all([
+    const [nav, q, q10, q50, q250, ser, held, liveQty] = await Promise.all([
       stocknav.prices(ctx, [t.symbol]).catch(() => ({})),
       stockQuote({ symbol: t.symbol, usd: probeUsd }).catch(() => ({ error: 'no_route' })),
+      probeUsd === 10 ? Promise.resolve(null) : stockQuote({ symbol: t.symbol, usd: 10 }).catch(() => ({ error: 'no_route' })),
+      stockQuote({ symbol: t.symbol, usd: 50 }).catch(() => ({ error: 'no_route' })),
+      stockQuote({ symbol: t.symbol, usd: 250 }).catch(() => ({ error: 'no_route' })),
       stocknav.series(ctx, t.symbol, range).catch(() => ({ range, points: [], changePct: null })),
       require('./positions').list(ctx, user.id).catch(() => ({ positions: [] })),
       (addr && ctx.chain && typeof ctx.chain.tokenBalance === 'function')
@@ -819,6 +824,27 @@ function createApp(ctx) {
         : Promise.resolve(null),
     ]);
     const def = nav[t.symbol] || null;
+    const shapeQuote = (sz, qr) => {
+      if (!qr || qr.error || !qr.best || !(Number(qr.best.amountOutText) > 0)) {
+        return { sizeUsd: sz, venue: null, priceUsd: null, deltaBps: null, impactPct: null, usable: false, hopsCount: null };
+      }
+      const priceUsd = Math.round((sz / Number(qr.best.amountOutText)) * 1e8) / 1e8;
+      const deltaBps = def && def.priceUsd > 0 ? Math.round(((priceUsd - def.priceUsd) / def.priceUsd) * 10000) : null;
+      return {
+        sizeUsd: sz,
+        venue: qr.best.venue,
+        priceUsd,
+        deltaBps,
+        impactPct: qr.best.impactPct == null ? null : qr.best.impactPct,
+        usable: qr.best.usable === true,
+        hopsCount: qr.best.hopsCount || 1,
+      };
+    };
+    const executionLadder = [
+      shapeQuote(10, probeUsd === 10 ? q : q10),
+      shapeQuote(50, q50),
+      shapeQuote(250, q250),
+    ];
     let onchain = null;
     if (!q.error && q.best && Number(q.best.amountOutText) > 0) {
       const price = probeUsd / Number(q.best.amountOutText);
@@ -857,7 +883,7 @@ function createApp(ctx) {
     return {
       ok: true, symbol: t.symbol, name: t.name, decimals: t.decimals, logo: t.logo || null,
       priceUsd: def ? def.priceUsd : null, priceAt: def ? def.updatedAt : null, priceStale: def ? def.stale : null,
-      series: ser, onchain, deltaBps, position, activity,
+      series: ser, onchain, deltaBps, executionLadder, position, activity,
       market: market.state(ctx.now ? ctx.now() : Date.now()),
     };
   }, { rl: ['bal', 90] });

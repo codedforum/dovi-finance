@@ -307,7 +307,7 @@ export async function openTokenClaim(id, session, onDone) {
   });
 }
 
-export async function openStockBuy(session, tokenList, onDone) {
+export async function openStockBuy(session, tokenList, onDone, initialUsd = '') {
   const list = (Array.isArray(tokenList) ? tokenList : [tokenList]).filter((x) => x && !x.test);
   if (!list.length) return;
   let t = list.find((x) => x.symbol === list[0].symbol) || list[0];
@@ -340,6 +340,7 @@ export async function openStockBuy(session, tokenList, onDone) {
     inp.addEventListener('input', kick);
     s.el.querySelectorAll('.tk-quick [data-a]').forEach((b) => b.addEventListener('click', () => { inp.value = b.dataset.a; kick(); }));
     s.el.querySelector('#bkq').addEventListener('click', (e) => quote(e.currentTarget));
+    if (prevUsd && Number(prevUsd) > 0) kick();
   }
 
   /* The estimate that follows the amount. It never blocks the field and never claims more than the
@@ -499,7 +500,7 @@ export async function openStockBuy(session, tokenList, onDone) {
     }
   }
   void session;
-  form();
+  form('', initialUsd ? String(initialUsd) : '');
 }
 
 /** Selling a held stock back to USDC. Sized in the token's own units, because a holder thinks in
@@ -710,7 +711,7 @@ export async function openStockSell(session, holdings, onDone) {
     }
   }
   void session;
-  form();
+  form('', initialUsd ? String(initialUsd) : '');
 }
 
 async function takeBack(id, onDone) {

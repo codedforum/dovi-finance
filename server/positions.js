@@ -222,4 +222,138 @@ function orders(ctx, { userId, limit = 50, before = null } = {}) {
   };
 }
 
-module.exports = { sync, syncSell, list, orders };
+function research(ctx, userId) {
+  const mkt = require('./market').state(nowMs(ctx));
+  const tokenList = (require('./tokens').options(ctx).tokens || []).filter((t) => !t.test);
+  const meta = new Map(tokenList.map((t) => [String(t.symbol || '').toUpperCase(), t]));
+  const cutoff24h = nowMs(ctx) - 86400000;
+
+  let rows = [];
+  try {
+    rows = ctx.db.prepare('SELECT user_id, symbol, direction, usd_micro, created_at FROM stock_fills').all();
+  } catch { rows = []; }
+
+  let totalTrades = 0;
+  let totalVol = 0n;
+  let buyVol = 0n;
+  let sellVol = 0n;
+  let last24hTrades = 0;
+  let last24hVol = 0n;
+  const traders = new Set();
+
+  let regTrades = 0;
+  let regVol = 0n;
+  let extTrades = 0;
+  let extVol = 0n;
+
+  const bySym = new Map();
+  let uTrades = 0;
+  let uBuys = 0;
+  let uSells = 0;
+  let uVol = 0n;
+  let uReg = 0;
+  let uExt = 0;
+  const uSyms = new Map();
+
+  for (const r of rows) {
+    totalTrades += 1;
+    if (r.user_id != null) traders.add(r.user_id);
+    const vol = r.usd_micro != null ? BigInt(r.usd_micro) : 0n;
+    const isSell = r.direction === 'sell';
+    const ts = Number(r.created_at) || 0;
+    const sess = require('./market').state(ts || nowMs(ctx)).marketStatus;
+    const isReg = sess === 'regular';
+
+    totalVol += vol;
+    if (isSell) sellVol += vol; else buyVol += vol;
+    if (ts >= cutoff24h) {
+      last24hTrades += 1;
+      last24hVol += vol;
+    }
+    if (isReg) { regTrades += 1; regVol += vol; } else { extTrades += 1; extVol += vol; }
+
+    const sym = String(r.symbol || '');
+    const key = sym.toUpperCase();
+    if (!bySym.has(key)) {
+      const tok = meta.get(key) || {};
+      bySym.set(key, { symbol: sym, name: tok.name || sym, logo: tok.logo || null, trades: 0, vol: 0n, buyVol: 0n, sellVol: 0n });
+    }
+    const st = bySym.get(key);
+    st.trades += 1;
+    st.vol += vol;
+    if (isSell) st.sellVol += vol; else st.buyVol += vol;
+
+    if (userId != null && r.user_id === userId) {
+      uTrades += 1;
+      if (isSell) uSells += 1; else uBuys += 1;
+      uVol += vol;
+      if (isReg) uReg += 1; else uExt += 1;
+      uSyms.set(sym, (uSyms.get(sym) || 0n) + vol);
+    }
+  }
+
+  const buyRatioPct = totalVol > 0n ? Math.round((Number(buyVol) / Number(totalVol)) * 100) : 50;
+  const regPct = totalTrades > 0 ? Math.round((regTrades / totalTrades) * 100) : 0;
+  const extPct = totalTrades > 0 ? Math.max(0, 100 - regPct) : 0;
+
+  const topTickers = [...bySym.values()]
+    .sort((a, b) => (b.vol > a.vol ? 1 : b.vol < a.vol ? -1 : b.trades - a.trades))
+    .slice(0, 6)
+    .map((x) => {
+      const buyPct = x.vol > 0n ? Math.round((Number(x.buyVol) / Number(x.vol)) * 100) : 50;
+      return {
+        symbol: x.symbol,
+        name: x.name,
+        logo: x.logo,
+        trades: x.trades,
+        volumeMicro: x.vol.toString(),
+        buyVolumeMicro: x.buyVol.toString(),
+        sellVolumeMicro: x.sellVol.toString(),
+        netFlowMicro: (x.buyVol - x.sellVol).toString(),
+        buyPct,
+      };
+    });
+
+  let topTicker = null;
+  let topTickerVol = -1n;
+  for (const [sym, v] of uSyms.entries()) {
+    if (v > topTickerVol) { topTickerVol = v; topTicker = sym; }
+  }
+
+  return {
+    market: mkt,
+    sessionSplit: {
+      regularTrades: regTrades,
+      regularVolumeMicro: regVol.toString(),
+      regularPct: regPct,
+      extendedTrades: extTrades,
+      extendedVolumeMicro: extVol.toString(),
+      extendedPct: extPct,
+    },
+    spotFlows: {
+      totalTrades,
+      totalVolumeMicro: totalVol.toString(),
+      buyVolumeMicro: buyVol.toString(),
+      sellVolumeMicro: sellVol.toString(),
+      netFlowMicro: (buyVol - sellVol).toString(),
+      buyRatioPct,
+      uniqueTraders: traders.size,
+      last24hTrades,
+      last24hVolumeMicro: last24hVol.toString(),
+      topTickers,
+    },
+    walletStats: {
+      trades: uTrades,
+      buys: uBuys,
+      sells: uSells,
+      totalVolumeMicro: uVol.toString(),
+      avgTradeMicro: uTrades > 0 ? (uVol / BigInt(uTrades)).toString() : '0',
+      uniqueTickers: uSyms.size,
+      topTicker,
+      regularTrades: uReg,
+      extendedTrades: uExt,
+    },
+  };
+}
+
+module.exports = { sync, syncSell, list, orders, research };

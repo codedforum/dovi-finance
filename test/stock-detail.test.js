@@ -195,3 +195,36 @@ test('a trade is only called done once the chain shows the fill', () => {
   assert.match(src, /const f = await waitFill\(t\.symbol, before, 'buy'\)/);
   assert.match(src, /const f = await waitFill\(t\.symbol, before, 'sell'\)/);
 });
+
+test('stocks research aggregates session splits, spot flows and wallet stats before :symbol route', () => {
+  const ctx = makeCtx({ env: { DOVI_TOKENS_JSON: JSON.stringify([{ symbol: 'AAPLc', name: 'Apple', address: '0x' + '11'.repeat(20), decimals: 8, min: '0.01', cap: '10', global: '100' }]), DOVI_STOCK_RAIL: '1' } });
+  const u1 = alice(ctx);
+  const u2 = user(ctx, 'email:bob@b.co');
+  // Monday 10:00 ET (15:00 UTC in Jan) -> regular session; Saturday -> extended/weekend
+  const regMs = Date.UTC(2026, 0, 5, 15, 0, 0);
+  const wkndMs = Date.UTC(2026, 0, 3, 15, 0, 0);
+  ctx.now = () => wkndMs;
+  ctx.db.prepare(`INSERT INTO stock_fills (user_id, symbol, token_address, qty, decimals, price_usd, usd_micro, buy_tx, block, created_at, direction)
+    VALUES (?, 'AAPLc', ?, '1000000', 8, '200', '2000000', '0x1', '1', ?, 'buy')`).run(u1.id, '0x' + '11'.repeat(20), regMs);
+  ctx.db.prepare(`INSERT INTO stock_fills (user_id, symbol, token_address, qty, decimals, price_usd, usd_micro, buy_tx, block, created_at, direction)
+    VALUES (?, 'AAPLc', ?, '500000', 8, '200', '1000000', '0x2', '2', ?, 'sell')`).run(u2.id, '0x' + '11'.repeat(20), wkndMs);
+
+  const out = positions.research(ctx, u1.id);
+  assert.ok(out.market && out.market.marketStatus);
+  assert.equal(out.spotFlows.totalTrades, 2);
+  assert.equal(out.spotFlows.totalVolumeMicro, '3000000');
+  assert.equal(out.spotFlows.buyVolumeMicro, '2000000');
+  assert.equal(out.spotFlows.sellVolumeMicro, '1000000');
+  assert.equal(out.spotFlows.netFlowMicro, '1000000');
+  assert.equal(out.spotFlows.uniqueTraders, 2);
+  assert.equal(out.sessionSplit.regularTrades, 1);
+  assert.equal(out.sessionSplit.extendedTrades, 1);
+  assert.equal(out.walletStats.trades, 1);
+  assert.equal(out.walletStats.totalVolumeMicro, '2000000');
+  assert.equal(out.walletStats.topTicker, 'AAPLc');
+
+  const appSrc = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'server', 'app.js'), 'utf8');
+  const resIdx = appSrc.indexOf("'/api/stocks/research'");
+  const symIdx = appSrc.indexOf("'/api/stocks/:symbol'");
+  assert.ok(resIdx > 0 && symIdx > resIdx, '/api/stocks/research must be registered before /api/stocks/:symbol');
+});
