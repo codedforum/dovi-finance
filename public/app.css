@@ -273,9 +273,11 @@ svg.lg{width:1.15em;height:1.15em;flex:none;vertical-align:-.2em;display:inline-
 @keyframes pop{0%{transform:scale(.6)}100%{transform:scale(1)}}
 .rv-foot{margin-top:14px;font-size:13px;color:var(--muted);text-align:center}
 .rv-foot .err{text-align:left}
-.rv.ok{text-align:center;position:relative}
+.rv.ok{text-align:center;position:relative;padding-top:10px}
+.rv.ok .rv-ok-body{text-align:center;max-width:34ch;margin:6px auto 0;font-size:14.5px;line-height:1.45;color:var(--muted)}
+.rv.ok .card{text-align:left;margin-top:14px}
 .rv.ok .burst{position:absolute;left:0;right:0;top:0;height:200px;overflow:visible;pointer-events:none}
-.okmark{width:76px;height:76px;margin:6px auto 8px;border-radius:50%;display:grid;place-items:center;background:rgba(36,228,125,.18);color:var(--green-d);animation:pop .5s cubic-bezier(.2,1.6,.4,1)}
+.okmark{width:76px;height:76px;margin:8px auto 12px;border-radius:50%;display:grid;place-items:center;background:rgba(36,228,125,.18);color:var(--green-d);animation:pop .5s cubic-bezier(.2,1.6,.4,1)}
 .okmark .oc{stroke-dasharray:152;stroke-dashoffset:152;animation:draw .6s .1s ease forwards}
 .okmark .op{stroke-dasharray:40;stroke-dashoffset:40;animation:draw .4s .55s ease forwards}
 @keyframes draw{to{stroke-dashoffset:0}}
@@ -312,7 +314,7 @@ svg.lg{width:1.15em;height:1.15em;flex:none;vertical-align:-.2em;display:inline-
 .btn.danger-solid{background:#b3261e;border-color:#b3261e;color:#fff}
 .btn.danger-solid:hover{background:#9a1f19}
 .status.returned{background:rgba(255,229,155,.7);color:#6b4b00}
-.dh{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-right:36px}
+.dh{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-right:48px;min-height:36px}
 .tl{list-style:none;margin:14px 0 12px;padding:0}
 .tl li{display:flex;gap:14px;position:relative;padding:0 0 18px}
 .tl li:last-child{padding-bottom:2px}
@@ -842,7 +844,6 @@ h2.sec{margin:18px 2px 8px}
 .swq-rows b{font-weight:700;color:#07130f;text-align:right}
 .swq-rows b.imp.ok{color:#1c7a47}.swq-rows b.imp.warn{color:#c2540a}.swq-rows b.imp.bad{color:#b42318}
 .swq-note{margin:10px 0 0;font-size:.78rem;color:#56625c}
-.sheet .x{position:relative;z-index:6}
 
 /* ---- compact pass: tighter sizes on every screen ---- */
 .topbar .in{padding:8px 14px;gap:8px}
@@ -858,8 +859,8 @@ label.field{margin:10px 0 5px}
 .card{padding:14px;border-radius:16px}
 .empty{padding:20px 14px}.empty .big{font-size:28px}.empty h3{margin:6px 0 2px}
 .sheet{padding:16px 16px calc(24px + env(safe-area-inset-bottom));border-radius:22px 22px 0 0}
+@media(min-width:700px){.sheet{border-radius:24px;padding:22px 22px 24px}}
 .sheet h2{font-size:22px}
-.sheet .x{min-width:44px;min-height:44px;margin:-8px -8px 0 0}
 .shell{padding:12px 14px 104px}
 h2.sec{margin:20px 2px 8px;font-size:13px}
 .list{gap:8px}

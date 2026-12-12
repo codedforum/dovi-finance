@@ -199,6 +199,7 @@ export async function openIntentsDeposit(session, { onDone = null } = {}) {
     const left = () => { const t = q.deadline ? Date.parse(q.deadline) - Date.now() : 0; return t > 0 ? Math.ceil(t / 60000) + ' min left' : 'expiring'; };
     const netLabel = chainName();
     s.set('<div class="rv am">'
+      + '<h2>Send on ' + esc(netLabel) + '</h2>'
       + '<div class="hero-card hero-card--pro am-base"><div class="hc-aurora" aria-hidden="true"></div>'
       + '<div class="lbl"><span class="hc-title"><span class="pulse-dot" aria-hidden="true"></span>Send on ' + esc(netLabel) + '</span><span class="chip live sm" id="ileft">' + esc(left()) + '</span></div>'
       + '<div class="am-qr-row"><div class="am-qr" id="iqr"><div class="skeleton" style="width:88px;height:88px"></div></div>'

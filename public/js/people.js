@@ -8,9 +8,11 @@ export function fmtCount(n) {
 }
 
 function initials(text) {
-  const t = String(text || '?').replace(/^@/, '').trim();
-  const parts = t.split(/[\s._-]+/).filter(Boolean);
-  return ((parts[0] || '?')[0] + ((parts[1] || '')[0] || '')).toUpperCase();
+  const raw = String(text || '').replace(/^@/, '').trim();
+  const clean = raw.replace(/^[^A-Za-z0-9]+/, '').trim();
+  const parts = clean.split(/[\s._-]+/).map((p) => p.replace(/^[^A-Za-z0-9]+/, '')).filter(Boolean);
+  if (!parts.length) return (Array.from(raw)[0] || '?').toUpperCase();
+  return ((Array.from(parts[0])[0] || '?') + (Array.from(parts[1] || '')[0] || '')).toUpperCase();
 }
 
 const CHECK = '<svg class="vbadge" viewBox="0 0 24 24" width="16" height="16" role="img" aria-label="Verified"><circle cx="12" cy="12" r="11" fill="#1d9bf0"/><path d="M7 12.5l3.2 3.2L17 9" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';

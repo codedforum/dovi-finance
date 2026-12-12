@@ -2,7 +2,7 @@ import { esc, usd } from './format.js?v=22c82d45fc';
 import { sheet, copy, toast, errorText } from './ui.js?v=22c82d45fc';
 import * as wallet from './wallet.js?v=22c82d45fc';
 import { until } from './api.js?v=22c82d45fc';
-import { particles } from './fx.js?v=22c82d45fc';
+import { particles, confetti } from './fx.js?v=22c82d45fc';
 
 export function backBar(title, sub, help, { back = 'home', backLabel = 'Home' } = {}) {
   return '<div class="pghead"><div class="pgtop"><a class="back" href="#' + esc(back) + '" aria-label="Back to ' + esc(backLabel) + '">&larr; ' + esc(backLabel) + '</a>' + (help ? '<a class="back" href="/help#' + esc(help) + '" target="_blank" rel="noopener">How it works</a>' : '') + '</div><h1>' + esc(title) + '</h1>' + (sub ? '<p class="hint">' + esc(sub) + '</p>' : '') + '</div>';
@@ -46,8 +46,9 @@ export async function sendAndConfirm({ txs, confirm, onStep }) {
 }
 
 export function okSheet(s, { title, body, extra = '', doneLabel = 'Done' }) {
-  s.set('<div class="rv ok"><div class="burst" id="bu" aria-hidden="true"></div><div class="okmark" aria-hidden="true"><svg viewBox="0 0 52 52" width="64" height="64"><circle cx="26" cy="26" r="24" fill="none" stroke="currentColor" stroke-width="3" class="oc"/><path d="M15 27l8 8 14-16" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" class="ok"/></svg></div><h2>' + esc(title) + '</h2><p class="hint" style="text-align:center">' + body + '</p>' + extra + '<div class="rv-actions"><button class="btn block mint" id="dn" type="button">' + esc(doneLabel) + '</button></div></div>');
+  s.set('<div class="rv ok"><div class="burst" id="bu" aria-hidden="true"></div><div class="okmark" aria-hidden="true"><svg viewBox="0 0 52 52" width="64" height="64"><circle cx="26" cy="26" r="24" fill="none" stroke="currentColor" stroke-width="3" class="oc"/><path d="M15 27l8 8 14-16" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" class="op"/></svg></div><h2>' + esc(title) + '</h2><p class="rv-ok-body">' + body + '</p>' + extra + '<div class="rv-actions"><button class="btn block mint" id="dn" type="button">' + esc(doneLabel) + '</button></div></div>');
   particles(s.el.querySelector('#bu'), 22);
+  confetti(28);
   const dn = s.el.querySelector('#dn'); if (dn) dn.addEventListener('click', () => s.close());
 }
 

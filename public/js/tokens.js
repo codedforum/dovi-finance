@@ -423,7 +423,16 @@ export async function openStockBuy(session, tokenList, onDone) {
       if (!r || !r.ok) throw new Error((r && r.message) || 'The order was not accepted.');
       step('confirm', 'done'); step('done', 'done');
       s.lock(false);
-      okSheet(s, { title: 'Order placed', body: 'About ' + esc(f.amountOutText) + ' ' + esc(t.symbol) + ' is on its way. It appears in your holdings once it settles.' });
+      okSheet(s, {
+        title: 'Order placed',
+        body: 'About ' + esc(f.amountOutText) + ' ' + esc(t.symbol) + ' is on its way. It appears in your holdings once it settles.',
+        extra: linesHtml([
+          { label: 'Asset', value: t.symbol },
+          { label: 'Spent', value: money(usd) + ' USDC' },
+          { label: 'Estimated', value: '~' + f.amountOutText + ' ' + t.symbol },
+          { label: 'Venue', value: 'Market aggregated' },
+        ]),
+      });
       if (onDone) onDone();
     } catch (e) {
       s.lock(false);
@@ -453,7 +462,16 @@ export async function openStockBuy(session, tokenList, onDone) {
       const before = await lastOrderId();
       await sendAndConfirm({ txs, confirm: async () => { sent = true; const f = await waitFill(t.symbol, before, 'buy'); return { amountText: f.qty }; }, onStep: (i, st, x) => { last = i; step(i, st, x); } });
       s.lock(false);
-      okSheet(s, { title: 'Bought', body: 'About ' + esc(q.amountOutText) + ' ' + esc(q.symbol) + ' is in your wallet.' });
+      okSheet(s, {
+        title: 'Bought',
+        body: 'About ' + esc(q.amountOutText) + ' ' + esc(q.symbol) + ' is in your wallet.',
+        extra: linesHtml([
+          { label: 'Asset', value: q.symbol },
+          { label: 'Spent', value: money(usd) + ' USDC' },
+          { label: 'Received', value: '~' + q.amountOutText + ' ' + q.symbol },
+          { label: 'Network', value: NET },
+        ]),
+      });
       if (onDone) onDone();
     } catch (e) {
       s.lock(false);
@@ -616,7 +634,17 @@ export async function openStockSell(session, holdings, onDone) {
       if (!r || !r.ok) throw new Error((r && r.message) || 'The order was not accepted.');
       step('confirm', 'done'); step('done', 'done');
       s.lock(false);
-      okSheet(s, { title: 'Order placed', body: 'Your ' + esc(t.symbol) + ' sale is on its way. The USDC appears once it settles.' });
+      const soldQty = unitsToDec(units, t.decimals);
+      okSheet(s, {
+        title: 'Order placed',
+        body: 'Your ' + esc(t.symbol) + ' sale is on its way. The USDC appears once it settles.',
+        extra: linesHtml([
+          { label: 'Asset', value: t.symbol },
+          { label: 'Sold', value: soldQty + ' ' + t.symbol },
+          { label: 'Estimated', value: '~' + money(f.outUsd) + ' USDC' },
+          { label: 'Venue', value: 'Market aggregated' },
+        ]),
+      });
       if (onDone) onDone();
     } catch (e) {
       s.lock(false);
@@ -645,7 +673,17 @@ export async function openStockSell(session, holdings, onDone) {
       const before = await lastOrderId();
       await sendAndConfirm({ txs, confirm: async () => { sent = true; const f = await waitFill(t.symbol, before, 'sell'); return { amountText: f.qty }; }, onStep: (i, st, x) => { last = i; step(i, st, x); } });
       s.lock(false);
-      okSheet(s, { title: 'Sold', body: 'About ' + money(q.outUsd) + ' USDC is in your wallet.' });
+      const soldQty = unitsToDec(units, t.decimals);
+      okSheet(s, {
+        title: 'Sold',
+        body: 'About ' + money(q.outUsd) + ' USDC is in your wallet.',
+        extra: linesHtml([
+          { label: 'Asset', value: t.symbol },
+          { label: 'Sold', value: soldQty + ' ' + t.symbol },
+          { label: 'Received', value: '~' + money(q.outUsd) + ' USDC' },
+          { label: 'Network', value: NET },
+        ]),
+      });
       if (onDone) onDone();
     } catch (e) {
       s.lock(false);

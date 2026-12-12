@@ -72,7 +72,7 @@ html.standalone .tabbar{padding-bottom:env(safe-area-inset-bottom)}
 @keyframes ndDown{from{transform:translateY(-104%)}to{transform:none}}
 @media (prefers-reduced-motion:reduce){.sheet-back.ndrawer .sheet{animation:none}}
 @media (min-width:720px){.sheet-back.ndrawer{justify-content:flex-end;padding:64px 20px 0}.sheet-back.ndrawer .sheet{border-radius:22px;width:420px;max-width:100%}}
-.nd-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-right:44px}
+.nd-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-right:50px}
 .nd-head h2{margin:0}
 .nd-head .btn.sm{min-height:44px;white-space:nowrap}
 .nd-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 10px;padding:0}
@@ -81,7 +81,7 @@ html.standalone .tabbar{padding-bottom:env(safe-area-inset-bottom)}
 .ndrawer .item{cursor:default}
 .ndrawer .item.unread{cursor:pointer}
 .nseg{display:flex;overflow-x:auto;scrollbar-width:none;max-width:100%}.nseg::-webkit-scrollbar{display:none}.nseg button{flex:0 0 auto;min-height:44px}
-.ndrawer .sheet .x{min-width:44px;min-height:44px}
+.ndrawer .sheet .x{top:calc(10px + env(safe-area-inset-top));right:12px;min-width:44px;min-height:44px}
 #mr{min-height:44px}
 
 /* 44px tap targets at every width (phone, tablet, desktop). Text size stays the same; only the box grows. */
