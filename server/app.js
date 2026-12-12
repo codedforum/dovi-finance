@@ -748,7 +748,8 @@ function createApp(ctx) {
     let held = '0';
     try { held = String(await ctx.chain.tokenBalance(r.token.address, addr)); } catch (e) { held = '0'; }
     if (BigInt(r.amountInMicro) > BigInt(held)) return { ok: false, error: 'over_held', held };
-    return Object.assign({ ok: true, symbol: r.token.symbol, name: r.token.name, decimals: r.token.decimals, units: r.amountInMicro, held, venue: r.best.venue, usable: r.best.usable === true, market: r.market }, r.best);
+    const minOut = r.best.minOut || String((BigInt(r.best.amountOut) * 99n) / 100n);
+    return Object.assign({ ok: true, symbol: r.token.symbol, name: r.token.name, decimals: r.token.decimals, units: r.amountInMicro, held, venue: r.best.venue, usable: r.best.usable === true, minOut, market: r.market }, r.best);
   }, { rl: ['bal', 60] });
 
   authed('POST', '/api/stocks/sell/build', async ({ user, body }) => {
@@ -764,9 +765,20 @@ function createApp(ctx) {
     try { market.assertTradable(ctx, r.token.symbol); } catch (e) { return { ok: false, error: e.code, message: e.message, market: r.market }; }
     const args = { token: r.token.address, amountInMicro: r.amountInMicro, minOutMicro: body.minOut ? String(body.minOut) : null, recipient: addr, direction: 'sell' };
     const common = Object.assign({ quote: r.best, usdc: ctx.cfg.base.usdc, decimals: r.token.decimals }, args);
-    const built = r.best.venue === 'uniswap' ? await uniswap.build(ctx.cfg, common)
-      : r.best.venue === 'aero-cl' ? await require('./slipstream').build(ctx.cfg, common)
-      : await aerodrome.build(ctx.cfg, common);
+    let built;
+    try {
+      built = r.best.venue === 'uniswap' ? await uniswap.build(ctx.cfg, common)
+        : r.best.venue === 'aero-cl' ? await require('./slipstream').build(ctx.cfg, common)
+        : await aerodrome.build(ctx.cfg, common);
+    } catch (e) {
+      const code = String((e && e.message) || 'build_failed');
+      const why = code === 'swap_thin_liquidity' ? 'The pool is too thin for this size right now. Try a smaller amount.'
+        : code === 'swap_no_price' ? 'The market price is not available right now, so this trade cannot be priced.'
+        : code === 'no_route' ? 'There is no route for this trade right now.'
+        : code === 'swap_bad_min_out' ? 'The amount is too small to protect with a minimum. Try a slightly larger amount.'
+        : 'The trade could not be prepared. Try again in a moment.';
+      return { ok: false, error: code, message: why, venue: r.best.venue };
+    }
     return Object.assign({ ok: true, symbol: r.token.symbol, name: r.token.name, units: r.amountInMicro, venue: r.best.venue }, built);
   }, { rl: ['money', 30] });
 

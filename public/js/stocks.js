@@ -78,9 +78,21 @@ function usSessionLabel(market) {
 
 function venueLabel(venue) {
   if (venue === 'uniswap') return 'Uniswap v3';
-  if (venue === 'slipstream') return 'Aerodrome CL';
+  if (venue === 'slipstream' || venue === 'aero-cl') return 'Aerodrome CL';
   return 'Aerodrome';
 }
+
+function shortVenue(venue) {
+  if (venue === 'uniswap') return 'Uni v3';
+  if (venue === 'slipstream' || venue === 'aero-cl') return 'Aero CL';
+  return 'Aero';
+}
+
+const fmtUsd2 = (micro) => money(Number(micro || 0) / 1e6);
+const fmtSignedUsd2 = (micro) => {
+  const n = Number(micro || 0) / 1e6;
+  return (n > 0 ? '+' : n < 0 ? '-' : '') + money(Math.abs(n));
+};
 
 function pnlText(micro, costMicro = null) {
   if (micro == null || !Number.isFinite(Number(micro))) return '-';
@@ -135,16 +147,16 @@ function onchainHtml(d) {
   const ladder = Array.isArray(d.executionLadder) ? d.executionLadder : [];
   const ladderHtml = ladder.length
     ? '<div class="stk-ladder-wrap"><div class="stk-ladder-h"><span>Execution depth ladder</span><span class="stk-hint">Live DEX quotes</span></div>'
-      + '<table class="stk-ladder"><thead><tr><th>Size</th><th>Venue</th><th>Price</th><th>vs Oracle</th><th>Impact</th></tr></thead><tbody>'
+      + '<div class="stk-ladder-scroll"><table class="stk-ladder"><thead><tr><th>Size</th><th>Venue</th><th>Price</th><th>Spread</th><th>Impact</th></tr></thead><tbody>'
       + ladder.map((r) => {
         if (!r || !r.venue || !(Number(r.priceUsd) > 0)) {
           return '<tr><td><b>' + esc(money(r.sizeUsd)) + '</b></td><td colspan="4" class="muted">No usable route</td></tr>';
         }
         const bps = r.deltaBps == null ? '-' : (r.deltaBps > 0 ? '+' : '') + r.deltaBps + ' bps';
         const imp = r.impactPct == null ? '-' : esc(r.impactPct) + '%';
-        return '<tr><td><b>' + esc(money(r.sizeUsd)) + '</b></td><td>' + esc(venueLabel(r.venue)) + '</td><td><b>' + esc(money(r.priceUsd)) + '</b></td><td>' + esc(bps) + '</td><td>' + imp + '</td></tr>';
+        return '<tr><td><b>' + esc(money(r.sizeUsd)) + '</b></td><td>' + esc(shortVenue(r.venue)) + '</td><td><b>' + esc(money(r.priceUsd)) + '</b></td><td>' + esc(bps) + '</td><td>' + imp + '</td></tr>';
       }).join('')
-      + '</tbody></table></div>'
+      + '</tbody></table></div></div>'
     : '';
   const gridHtml = d.onchain
     ? '<div class="stkd-oc-grid">'
@@ -244,9 +256,9 @@ async function renderList(root, session, { go, tab = null }) {
     '<div class="hc-pill hc-pill--stk" id="stk-feed"><span class="hc-pk">Live market</span><span class="hc-pv" id="stk-feed-v">Base 24/7</span></div>',
     '</div>',
     '<div class="stk-hero-acts stk-hero-acts--3">',
-    '<button class="btn mint" id="stk-hbuy" type="button">Buy stock</button>',
+    '<button class="btn mint" id="stk-hbuy" type="button">Buy</button>',
     '<button class="btn ghost stk-hsell" id="stk-hsell" type="button" disabled>Sell</button>',
-    '<button class="btn ghost stk-hsell" id="stk-hsend" type="button" disabled>Send stock</button>',
+    '<button class="btn ghost stk-hsell" id="stk-hsend" type="button" disabled>Send</button>',
     '</div>',
     '</section>',
     '<div class="stk-tabs" role="tablist" aria-label="Stocks">' + STK_TABS.map((t) => '<button class="stk-tab" type="button" role="tab" data-st="' + t[0] + '" aria-selected="' + (t[0] === open) + '" id="stk-t-' + t[0] + '" aria-controls="stk-p-' + t[0] + '">' + t[1] + '<span class="stk-tcnt" id="cnt-' + t[0] + '" hidden></span></button>').join('') + '</div>',
@@ -488,7 +500,7 @@ async function renderList(root, session, { go, tab = null }) {
           + logoMark(t.logo, t.symbol)
           + '<span class="stk-flow-mid"><b>' + esc(t.symbol) + ' <small>' + esc(t.trades) + ' trade' + (t.trades === 1 ? '' : 's') + '</small></b>'
           + '<span class="stk-mini-bar"><i style="width:' + bp + '%"></i></span></span>'
-          + '<span class="stk-flow-val"><b>' + esc(usd(t.volumeMicro)) + '</b><small class="' + (net >= 0 ? 'up' : 'down') + '">' + (net > 0 ? '+' : '') + esc(usd(t.netFlowMicro)) + ' net</small></span>'
+          + '<span class="stk-flow-val"><b>' + esc(fmtUsd2(t.volumeMicro)) + '</b><small class="' + (net >= 0 ? 'up' : 'down') + '">' + esc(fmtSignedUsd2(t.netFlowMicro)) + ' net</small></span>'
           + '</button>';
       }).join('') + '</div>'
       : '<p class="note" style="margin:6px 0 0">No platform spot fills recorded yet.</p>';
@@ -503,21 +515,21 @@ async function renderList(root, session, { go, tab = null }) {
       '</section>',
 
       '<section class="card stk-res-card">',
-      '<div class="stk-res-ch"><div><h3>24/7 Base vs US equity session</h3><p class="note" style="margin:2px 0 0">' + esc(usSessionLabel(mkt)) + '</p></div><span class="chip live sm">' + esc(nyClockText(mkt)) + '</span></div>',
+      '<div class="stk-res-ch"><div><h3>24/7 Base vs US session</h3><p class="note" style="margin:2px 0 0">' + esc(usSessionLabel(mkt)) + '</p></div><span class="chip live sm">' + esc(nyClockText(mkt)) + '</span></div>',
       '<div class="stk-sess-bar">' + sessSegs + '</div>',
-      '<div class="stk-split-lbl"><span>Regular session flow (' + regPct + '%)</span><span>Extended &amp; 24/7 (' + extPct + '%)</span></div>',
+      '<div class="stk-split-lbl"><span>Regular (' + regPct + '%)</span><span>Extended 24/7 (' + extPct + '%)</span></div>',
       '<div class="stk-split-bar"><div class="stk-split-a" style="width:' + Math.max(4, regPct) + '%"></div><div class="stk-split-b" style="width:' + Math.max(4, extPct) + '%"></div></div>',
-      '<div class="stk-split-leg"><span><b>' + esc(split.regularTrades || 0) + '</b> fills (' + esc(usd(split.regularVolumeMicro || 0)) + ')</span><span><b>' + esc(split.extendedTrades || 0) + '</b> fills (' + esc(usd(split.extendedVolumeMicro || 0)) + ')</span></div>',
+      '<div class="stk-split-leg"><span><b>' + esc(split.regularTrades || 0) + '</b> fills (' + esc(fmtUsd2(split.regularVolumeMicro || 0)) + ')</span><span><b>' + esc(split.extendedTrades || 0) + '</b> fills (' + esc(fmtUsd2(split.extendedVolumeMicro || 0)) + ')</span></div>',
       '</section>',
 
       '<section class="card stk-res-card">',
-      '<div class="stk-res-ch"><div><h3>Tokenized stock spot flows</h3><p class="note" style="margin:2px 0 0">Verified on-chain fills across DOVI</p></div><span class="chip sm ' + (netFlow >= 0 ? 'live' : '') + '">' + (netFlow > 0 ? '+' : '') + esc(usd(flows.netFlowMicro || 0)) + ' net</span></div>',
+      '<div class="stk-res-ch"><div><h3>Tokenized stock spot flows</h3><p class="note" style="margin:2px 0 0">Verified on-chain fills across DOVI</p></div><span class="chip sm ' + (netFlow >= 0 ? 'live' : '') + '">' + esc(fmtSignedUsd2(flows.netFlowMicro || 0)) + ' net</span></div>',
       '<div class="stk-tr-kpis" style="margin-top:12px">',
-      '<div class="stk-kpi"><small>Total spot vol</small><b>' + esc(usd(flows.totalVolumeMicro || 0)) + '</b></div>',
-      '<div class="stk-kpi"><small>24h volume</small><b>' + esc(usd(flows.last24hVolumeMicro || 0)) + '</b></div>',
-      '<div class="stk-kpi"><small>Active traders</small><b>' + esc(flows.uniqueTraders || 0) + '</b></div>',
+      '<div class="stk-kpi"><small>Spot volume</small><b>' + esc(fmtUsd2(flows.totalVolumeMicro || 0)) + '</b></div>',
+      '<div class="stk-kpi"><small>24h volume</small><b>' + esc(fmtUsd2(flows.last24hVolumeMicro || 0)) + '</b></div>',
+      '<div class="stk-kpi"><small>Traders</small><b>' + esc(flows.uniqueTraders || 0) + '</b></div>',
       '</div>',
-      '<div class="stk-split-lbl"><span>Buys ' + buyPct + '% (' + esc(usd(flows.buyVolumeMicro || 0)) + ')</span><span>Sells ' + sellPct + '% (' + esc(usd(flows.sellVolumeMicro || 0)) + ')</span></div>',
+      '<div class="stk-split-lbl"><span>Buys ' + buyPct + '% (' + esc(fmtUsd2(flows.buyVolumeMicro || 0)) + ')</span><span>Sells ' + sellPct + '% (' + esc(fmtUsd2(flows.sellVolumeMicro || 0)) + ')</span></div>',
       '<div class="stk-split-bar"><div class="stk-split-a" style="width:' + Math.max(4, buyPct) + '%"></div><div class="stk-split-s" style="width:' + Math.max(4, sellPct) + '%"></div></div>',
       '<h4 class="stk-res-subh">Most active stocks</h4>',
       topHtml,
@@ -526,8 +538,8 @@ async function renderList(root, session, { go, tab = null }) {
       '<section class="card stk-res-card">',
       '<div class="stk-res-ch"><div><h3>Your trader stats</h3><p class="note" style="margin:2px 0 0">Wallet execution summary on Base</p></div><span class="chip sm">' + esc(ws.trades || 0) + ' trades</span></div>',
       '<div class="stk-wstats">',
-      '<div class="stk-kpi"><small>Your volume</small><b>' + esc(usd(ws.totalVolumeMicro || 0)) + '</b></div>',
-      '<div class="stk-kpi"><small>Avg trade</small><b>' + esc(usd(ws.avgTradeMicro || 0)) + '</b></div>',
+      '<div class="stk-kpi"><small>Your volume</small><b>' + esc(fmtUsd2(ws.totalVolumeMicro || 0)) + '</b></div>',
+      '<div class="stk-kpi"><small>Avg trade</small><b>' + esc(fmtUsd2(ws.avgTradeMicro || 0)) + '</b></div>',
       '<div class="stk-kpi"><small>Top stock</small><b>' + esc(ws.topTicker || '-') + '</b></div>',
       '<div class="stk-kpi"><small>Buys / Sells</small><b>' + esc((ws.buys || 0) + ' / ' + (ws.sells || 0)) + '</b></div>',
       '<div class="stk-kpi"><small>Reg / 24h</small><b>' + esc((ws.regularTrades || 0) + ' / ' + (ws.extendedTrades || 0)) + '</b></div>',
@@ -792,7 +804,7 @@ async function renderOne(root, session, { go, symbol }) {
       + '<button class="btn sm ghost" id="spos-send" type="button">Send to @handle</button></div>'
       + '<div class="stkd-pos-grid">'
       + '<div class="stk-kpi"><small>Avg buy</small><b>' + esc(avgPx) + '</b></div>'
-      + '<div class="stk-kpi"><small>Cost basis</small><b>' + (p.costMicro == null ? '-' : esc(money(Number(p.costMicro) / 1e6))) + '</b></div>'
+      + '<div class="stk-kpi"><small>Cost</small><b>' + (p.costMicro == null ? '-' : esc(money(Number(p.costMicro) / 1e6))) + '</b></div>'
       + '<div class="stk-kpi"><small>Realised</small><b>' + esc(realStr) + '</b></div>'
       + '</div>';
   };
@@ -805,7 +817,7 @@ async function renderOne(root, session, { go, symbol }) {
     + '<div class="hc-aurora" aria-hidden="true"></div>'
     + '<div class="stkd-top">'
     + logoMark(d.logo, d.symbol, 'stkd-logo')
-    + '<div class="stkd-name"><h1>' + esc(d.symbol) + '</h1><p>' + esc(d.name) + ' | Base ERC-20</p></div>'
+    + '<div class="stkd-name"><h1>' + esc(d.symbol) + '</h1><p>' + esc(d.name) + ' | Base</p></div>'
     + '<div class="stkd-quote"><b id="spx">' + (d.priceUsd == null ? '-' : money(d.priceUsd)) + '</b><div id="schg">' + changePill(d.series && d.series.changePct) + '</div></div>'
     + '</div>'
     + '<div class="stkc-h"><span id="sscrub">Chainlink NAV oracle</span>' + (d.priceStale ? '<span class="chip stk-stale">US closed | 24/7 DEX</span>' : '<span class="stkc-live-tag"><span class="pulse-dot" aria-hidden="true"></span>Live 24/7</span>') + '</div>'
@@ -813,7 +825,7 @@ async function renderOne(root, session, { go, symbol }) {
     + '<div class="stkc-axis" id="saxis"></div>'
     + '<div class="stkc-stats" id="sstats">' + rangeStatsHtml() + '</div>'
     + '<div class="stkc-ranges" role="group" aria-label="Range">' + RANGES.map((r) => '<button type="button" class="stk-r' + (r === range ? ' on' : '') + '" data-r="' + r + '" aria-pressed="' + (r === range) + '">' + r + '</button>').join('') + '</div>'
-    + '<div class="stk-acts stk-acts--3 stkd-acts"><button class="btn mint" id="sbuys" type="button">Buy ' + esc(d.symbol) + '</button><button class="btn ghost" id="ssells" type="button"' + (d.position ? '' : ' disabled') + '>Sell</button><button class="btn ghost" id="ssends" type="button"' + (d.position ? '' : ' disabled') + '>Send</button></div>'
+    + '<div class="stk-acts stk-acts--3 stkd-acts"><button class="btn mint" id="sbuys" type="button">Buy</button><button class="btn ghost" id="ssells" type="button"' + (d.position ? '' : ' disabled') + '>Sell</button><button class="btn ghost" id="ssends" type="button"' + (d.position ? '' : ' disabled') + '>Send</button></div>'
     + '<div class="stkd-qbuy" id="sqbuy"><span>Quick buy</span>' + [1, 5, 10, 25].map((a) => '<button class="stkd-qpill" type="button" data-qb="' + a + '">$' + a + '</button>').join('') + '</div>'
     + '<p class="sr-only" id="sdesc"></p>'
     + '</section>'

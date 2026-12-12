@@ -228,3 +228,17 @@ test('stocks research aggregates session splits, spot flows and wallet stats bef
   const symIdx = appSrc.indexOf("'/api/stocks/:symbol'");
   assert.ok(resIdx > 0 && symIdx > resIdx, '/api/stocks/research must be registered before /api/stocks/:symbol');
 });
+
+test('REGRESSION: stock buy and sell decode router spender for allowance checks and guard sell quotes', () => {
+  const tok = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'public', 'js', 'tokens.js'), 'utf8');
+  assert.match(tok, /function approveSpender\(tx/);
+  assert.equal((tok.match(/waitAllowance\([^)]*approveSpender\(/g) || []).length, 4, 'all 4 swap allowance polls must decode the spender');
+  assert.doesNotMatch(tok, /waitAllowance\([^)]*appr\.to\b/);
+  assert.doesNotMatch(tok, /waitAllowance\([^)]*approveTx\.to\b/);
+
+  const appSrc = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'server', 'app.js'), 'utf8');
+  const sellQ = appSrc.slice(appSrc.indexOf("'/api/stocks/sell/quote'"), appSrc.indexOf("'/api/stocks/sell/build'"));
+  assert.match(sellQ, /minOut/);
+  const sellB = appSrc.slice(appSrc.indexOf("'/api/stocks/sell/build'"), appSrc.indexOf("'/api/stocks/positions'"));
+  assert.match(sellB, /swap_thin_liquidity/);
+});

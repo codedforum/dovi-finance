@@ -40,6 +40,12 @@ const SETTLING = 'It was sent, but it has not settled on Base yet. It may still 
 /* An approval and the swap that needs it cannot ride one wallet request: the wallet prices each
    call on its own, so the swap is simulated before the approval exists and the whole thing is
    refused with a generic error. Send the approval, wait for it on chain, then send the swap. */
+function approveSpender(tx, fallbackTo = '') {
+  const d = String((tx && tx.data) || '');
+  if (/^0x095ea7b3[0-9a-fA-F]{64}/.test(d)) return '0x' + d.slice(34, 74);
+  return fallbackTo || (tx && tx.to) || '';
+}
+
 async function waitAllowance(symbol, direction, spender, min, step) {
   // The approval is a wallet operation plus a block, so it can take a while: say so, with seconds.
   const started = Date.now();
@@ -425,7 +431,7 @@ export async function openStockBuy(session, tokenList, onDone, initialUsd = '') 
       if (f.approveTx) {
         step('send', 'active', 'Approve in your wallet. Network fees are covered.');
         await wallet.sendCalls([{ to: f.approveTx.to, data: f.approveTx.data }]);
-        await waitAllowance(t.symbol, 'buy', f.approveTx.to, amountInMicro, step);
+        await waitAllowance(t.symbol, 'buy', approveSpender(f.approveTx), amountInMicro, step);
       }
       last = 'send';
       step('send', 'active', 'Sign the order in your wallet');
@@ -475,7 +481,7 @@ export async function openStockBuy(session, tokenList, onDone, initialUsd = '') 
         const appr = txs.shift();
         step('send', 'active', 'Approve in your wallet. Network fees are covered.');
         await wallet.sendCalls([{ to: appr.to, data: appr.data }]);
-        await waitAllowance(t.symbol, 'buy', appr.to, q.amountIn, step);
+        await waitAllowance(t.symbol, 'buy', approveSpender(appr, built.router || (txs[0] && txs[0].to)), q.amountIn || String(Math.round(usd * 1e6)), step);
       }
       const before = await lastOrderId();
       await sendAndConfirm({ txs, confirm: async () => { sent = true; const f = await waitFill(t.symbol, before, 'buy'); return { amountText: f.qty }; }, onStep: (i, st, x) => { last = i; step(i, st, x); } });
@@ -637,7 +643,7 @@ export async function openStockSell(session, holdings, onDone) {
       if (f.approveTx) {
         step('send', 'active', 'Approve in your wallet. Network fees are covered.');
         await wallet.sendCalls([{ to: f.approveTx.to, data: f.approveTx.data }]);
-        await waitAllowance(t.symbol, 'sell', f.approveTx.to, units, step);
+        await waitAllowance(t.symbol, 'sell', approveSpender(f.approveTx), units, step);
       }
       step('send', 'active', 'Sign the order in your wallet');
       const userSignature = await wallet.signTypedData(f.orderTypedData);
@@ -686,7 +692,7 @@ export async function openStockSell(session, holdings, onDone) {
         const appr = txs.shift();
         step('send', 'active', 'Approve in your wallet. Network fees are covered.');
         await wallet.sendCalls([{ to: appr.to, data: appr.data }]);
-        await waitAllowance(t.symbol, 'sell', appr.to, units, step);
+        await waitAllowance(t.symbol, 'sell', approveSpender(appr, built.router || (txs[0] && txs[0].to)), units, step);
       }
       const before = await lastOrderId();
       await sendAndConfirm({ txs, confirm: async () => { sent = true; const f = await waitFill(t.symbol, before, 'sell'); return { amountText: f.qty }; }, onStep: (i, st, x) => { last = i; step(i, st, x); } });
@@ -711,7 +717,7 @@ export async function openStockSell(session, holdings, onDone) {
     }
   }
   void session;
-  form('', initialUsd ? String(initialUsd) : '');
+  form();
 }
 
 async function takeBack(id, onDone) {

@@ -1461,23 +1461,34 @@ aside.side{display:none}
 .stk-un.down{color:#b3261e}
 @media (prefers-reduced-motion:reduce){.stk-refbtn.spinning,.stkc-pulse,.stk-flash-up,.stk-flash-down{animation:none!important}}
 
-/* ---- Research tab & execution depth ladder ---- */
+/* ---- Full-width mobile layout & crisp alignment for #stocks and #stocks/:symbol ---- */
+.shell>.page{padding:0;max-width:none}
+.shell[data-screen=stocks]{max-width:740px}
+@media (max-width:600px){
+  .shell[data-screen=stocks]{padding-left:10px;padding-right:10px}
+}
+.stk-hero .hc-title{white-space:nowrap}
+.stk-hero .hc-pv{white-space:nowrap;font-size:14.5px}
+.stk-hero-acts--3 .btn,.stkd-acts .btn{white-space:nowrap;padding:0 10px;font-size:13.5px}
+.stk-tabs .stk-tab{display:inline-flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap}
+.stk-tcnt{margin-left:0}
 @media (max-width:440px){
-  .stk-tabs .stk-tab{font-size:12.5px;padding:7px 3px}
-  .stk-tcnt{margin-left:3px;min-width:15px;height:16px;font-size:10px;padding:0 4px}
+  .stk-tabs .stk-tab{font-size:12px;padding:7px 2px;gap:3px}
+  .stk-tcnt{margin-left:0;min-width:15px;height:15px;font-size:10px;padding:0 4px}
 }
 .stk-res-hero{position:relative;margin-bottom:12px;background-image:radial-gradient(rgba(92,240,160,.14) 1px,transparent 1px),linear-gradient(142deg,#050f0b 0%,#0a2319 55%,#061810 100%);background-size:16px 16px,100% 100%}
 .stk-res-kicker{position:relative;z-index:1;display:inline-flex;align-items:center;gap:7px;font-size:11px;font-weight:800;letter-spacing:.1em;color:#5cf0a0}
 .stk-res-title{position:relative;z-index:1;font-family:var(--serif);font-size:clamp(22px,5.2vw,30px);line-height:1.1;letter-spacing:-.02em;color:#f7f5ee;margin:8px 0 6px}
 .stk-res-sub{position:relative;z-index:1;margin:0;font-size:13.5px;color:#b8ccc1;max-width:44ch}
 .stk-res-badges{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
-.stk-res-card{padding:16px;margin-bottom:12px}
-.stk-res-ch{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
-.stk-res-ch h3{margin:0;font-size:16px;letter-spacing:-.01em}
-.stk-sess-bar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:12px 0 10px}
-.stk-sess-seg{padding:8px 6px;border-radius:12px;background:var(--paper);border:1px solid var(--line);text-align:center}
-.stk-sess-seg b{display:block;font-size:12px;font-weight:800;line-height:1.2}
-.stk-sess-seg small{display:block;font-size:11px;color:var(--muted);margin-top:2px;font-variant-numeric:tabular-nums}
+.stk-res-card{padding:14px;margin-bottom:12px}
+.stk-res-ch{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.stk-res-ch h3{margin:0;font-size:15.5px;letter-spacing:-.01em}
+.stk-res-ch .chip{white-space:nowrap;flex:none}
+.stk-sess-bar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:12px 0 10px}
+.stk-sess-seg{padding:7px 3px;border-radius:12px;background:var(--paper);border:1px solid var(--line);text-align:center}
+.stk-sess-seg b{display:block;font-size:11.5px;font-weight:800;line-height:1.2;white-space:nowrap}
+.stk-sess-seg small{display:block;font-size:10.5px;color:var(--muted);margin-top:2px;font-variant-numeric:tabular-nums}
 .stk-sess-seg.is-now{background:#07130f;color:#f3f1e9;border-color:#24e47d;box-shadow:0 0 0 2px rgba(36,228,125,.18)}
 .stk-sess-seg.is-now small{color:#5cf0a0}
 .stk-split-lbl{display:flex;justify-content:space-between;gap:8px;font-size:12px;font-weight:700;color:var(--muted);margin:10px 0 5px}
@@ -1509,21 +1520,31 @@ aside.side{display:none}
 .stk-eq-badge.wide{background:rgba(255,138,122,.22);color:#9a2a1a}
 .stk-ladder-wrap{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
 .stk-ladder-h{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:6px;font-size:13px;font-weight:800}
-.stk-ladder{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums}
-.stk-ladder th{text-align:left;font-size:10.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);padding:4px 4px 6px;border-bottom:1px solid var(--line)}
-.stk-ladder td{padding:7px 4px;border-bottom:1px solid rgba(7,19,15,.06)}
+.stk-ladder-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.stk-ladder{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+.stk-ladder th{text-align:left;font-size:10.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);padding:4px 3px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
+.stk-ladder td{padding:7px 3px;border-bottom:1px solid rgba(7,19,15,.06);white-space:nowrap}
 .stk-ladder tr:last-child td{border-bottom:0}
 .stk-ladder th:nth-child(n+3),.stk-ladder td:nth-child(n+3){text-align:right}
 .stk-ladder .muted{color:var(--muted)}
+@media (max-width:420px){
+  .stk-ladder{font-size:11.5px}
+  .stk-ladder th,.stk-ladder td{padding:6px 2px}
+}
 
 /* ---- Premium per-stock terminal (#stocks/:symbol) ---- */
 .stkd-switcher{display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:none;padding:2px 0 10px;margin:-2px 0 4px}
 .stkd-switcher::-webkit-scrollbar{display:none}
 .stkd-sw-pill{flex:none;scroll-snap-align:start;display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 11px;border-radius:999px;border:1px solid var(--line);background:var(--white);color:var(--ink);font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;transition:background .14s,border-color .14s,transform .12s}
 .stkd-sw-pill:hover{border-color:rgba(10,95,59,.35);transform:translateY(-1px)}
-.stkd-sw-pill img{width:16px;height:16px;border-radius:50%;object-fit:contain;display:block}
+.stkd-sw-pill img{width:18px;height:18px;border-radius:50%;object-fit:contain;display:block;background:#fff;padding:2px}
 .stkd-sw-pill[aria-current="true"]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
 .stkd-terminal{position:relative;padding:18px 16px;margin-bottom:12px;background-image:radial-gradient(rgba(92,240,160,.12) 1px,transparent 1px),linear-gradient(142deg,#050f0b 0%,#0a2319 54%,#061810 100%);background-size:16px 16px,100% 100%}
+.stkd-terminal .stkc-body{margin:8px -16px 0;width:calc(100% + 32px);height:clamp(168px,46vw,220px)}
+@media (max-width:520px){
+  .stkd-terminal{padding:16px 14px}
+  .stkd-terminal .stkc-body{margin:8px -14px 0;width:calc(100% + 28px);height:176px}
+}
 .stkd-top{position:relative;z-index:1;display:flex;align-items:center;gap:12px;margin-bottom:14px}
 .stkd-logo{width:46px;height:46px;border-radius:14px;flex:none;background:#fff}
 .stkd-logo .tk-logo{width:26px;height:26px}
