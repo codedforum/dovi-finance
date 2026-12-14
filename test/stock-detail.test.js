@@ -266,5 +266,9 @@ test('ANTc resolves Chainlink NAV feed, pool spot fallback validates spread & re
   assert.equal(px.TESTc.source, 'pool');
   const sr = await stocknav.series(ctx, 'TESTc', '1D');
   assert.ok(sr.points.length >= 2, 'pool chart merges OHLCV candles with live spot');
-  assert.ok(fs.existsSync(path.join(__dirname, '..', 'server', 'migrations', '065_stock_price_samples.sql')));
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'server', 'migrations', '065_stock_price_samples.sql'), 'utf8');
+  assert.ok(src.includes('stock_price_samples'));
+  const borrowJs = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'public', 'js', 'borrow.js'), 'utf8');
+  assert.match(borrowJs, /from '\.\/fx\.js/, 'borrow.js must import confetti from ./fx.js');
+  assert.doesNotMatch(borrowJs, /confetti[^;]*from '\.\/flow\.js/, 'flow.js does not export confetti');
 });

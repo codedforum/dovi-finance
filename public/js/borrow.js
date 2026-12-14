@@ -3,7 +3,8 @@
 // person's own wallet, through the same PIN gate as a send.
 import { api } from './api.js?v=b714a3e302';
 import { esc } from './format.js?v=b714a3e302';
-import { backBar, linesHtml, confetti } from './flow.js?v=b714a3e302';
+import { backBar, linesHtml } from './flow.js?v=b714a3e302';
+import { confetti } from './fx.js?v=b714a3e302';
 import { busy, errorText, sheet, toast } from './ui.js?v=b714a3e302';
 import * as wallet from './wallet.js?v=b714a3e302';
 import { icon } from './icons.js?v=b714a3e302';
