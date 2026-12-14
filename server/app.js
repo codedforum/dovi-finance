@@ -54,6 +54,9 @@ const notifications = require('./notifications');
 const { listActivity } = require('./activity');
 const agent = require('./agent/engine');
 const { earnings } = require('./indexer');
+const morpho = require('./morpho');
+const borrowmath = require('./borrow');
+const borrowtx = require('./borrow-tx');
 
 const PAGES = { '/': '/index.html', '/app': '/app.html', '/app/': '/app.html', '/help': '/help.html', '/terms': '/terms.html', '/privacy': '/privacy.html', '/notifications': '/notifications.html', '/live': '/live.html', '/announcement': '/announcement.html', '/proof': '/proof.html', '/developers': '/developers.html' };
 
@@ -240,6 +243,10 @@ function createApp(ctx) {
 
   pub('POST', '/api/auth/cdp-jwt', async ({ identity }) => {
     if (!identity) throw new HttpError(401, 'sign_in_required', 'Sign in first.');
+    /* This JWT is the credential that opens the wallet, so a frozen account cannot mint one.
+       Whoever holds a copied cookie therefore cannot obtain signing rights while it is frozen. */
+    const owner = userFromSession(ctx, identity);
+    if (owner && (owner.frozen_at || owner.admin_frozen_at)) throw new HttpError(423, owner.admin_frozen_at ? 'account_on_hold' : 'account_frozen', owner.admin_frozen_at ? 'Your account is on hold, so signing is paused. Contact support from the Help page.' : 'Your account is frozen, so signing is paused. Unfreeze it in Account to continue.');
     return { jwt: ctx.cdpAuth.mintFor(identity) };
   }, { rl: ['auth', 30] });
   pub('GET', '/api/auth/me', async ({ identity }) => ({ identity }));
@@ -412,17 +419,36 @@ function createApp(ctx) {
     return { ok: true, sent: r.sent };
   }, { rl: ['push', 3] });
 
-  /* account freeze */
-  authed('POST', '/api/account/freeze', async ({ user }) => {
-    ctx.db.prepare('UPDATE users SET frozen_at = COALESCE(frozen_at, ?) WHERE id = ?').run(ctx.now(), user.id);
-    audit(ctx.db, { actor: 'user:' + user.id, action: 'account.freeze' });
-    try { ctx.notify(user.id, { type: 'system', title: 'Your account is frozen', privateTitle: 'Your account is frozen', body: 'Sending is paused. You can still receive money and take payments back.' }); } catch { /* notify is best effort */ }
+  /* account freeze. The point of the button is a session someone else is holding, so it has to
+     remove capability and not just flag the row: every other device is signed out here, signing is
+     refused while the flag is set (see /api/auth/cdp-jwt and the CDP proxy branch below), and
+     unfreezing needs the transaction PIN or a passkey when the account has one. */
+  authed('POST', '/api/account/freeze', async ({ req, user }) => {
+    const now = ctx.now ? ctx.now() : Date.now();
+    ctx.db.prepare('UPDATE users SET frozen_at = COALESCE(frozen_at, ?) WHERE id = ?').run(now, user.id);
+    const info = sessionInfo(ctx, req);
+    const keep = info && info.jti ? String(info.jti) : '';
+    /* Revoke by session id, not by a timestamp: sessions_valid_from would also invalidate this
+       session (its iat is second truncated), and the person frozen out needs it to unfreeze. */
+    const off = ctx.db.prepare('UPDATE user_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND id != ?').run(now, user.id, keep);
+    audit(ctx.db, { actor: 'user:' + user.id, action: 'account.freeze', data: { signedOut: Number(off.changes) || 0 } });
+    try {
+      const pin = ctx.db.prepare('SELECT 1 FROM tx_pins WHERE user_id = ?').get(user.id);
+      const keys = ctx.db.prepare('SELECT COUNT(*) AS n FROM passkeys WHERE user_id = ?').get(user.id);
+      const proof = pin || (keys && Number(keys.n) > 0);
+      ctx.notify(user.id, {
+        type: 'system',
+        title: 'Your account is frozen',
+        privateTitle: 'Your account is frozen',
+        body: proof ? 'Sending and signing are paused, and your other devices were signed out. Receive money as normal. To take a payment back, unfreeze first.' : 'Sending and signing are paused, and your other devices were signed out. Set a transaction PIN in Account so only you can unfreeze it.',
+      });
+    } catch { /* notify is best effort */ }
     return { ok: true, frozen: true };
   }, { rl: ['auth', 10] });
   authed('POST', '/api/account/unfreeze', async ({ user }) => {
     const r = ctx.db.prepare('UPDATE users SET frozen_at = NULL WHERE id = ? AND frozen_at IS NOT NULL').run(user.id);
     audit(ctx.db, { actor: 'user:' + user.id, action: 'account.unfreeze' });
-    if (Number(r.changes)) { try { ctx.notify(user.id, { type: 'system', title: 'Your account is unfrozen', privateTitle: 'Your account is unfrozen', body: 'Sending works again.', action: { label: 'Open', href: '/app#account' } }); } catch { /* the account is already unfrozen */ } }
+    if (Number(r.changes)) { try { ctx.notify(user.id, { type: 'system', title: 'Your account is unfrozen', privateTitle: 'Your account is unfrozen', body: 'Sending and signing work again.', action: { label: 'Open', href: '/app#account' } }); } catch { /* the account is already unfrozen */ } }
     return { ok: true, frozen: false };
   }, { rl: ['auth', 10] });
   authed('GET', '/api/account/lock', async ({ user }) => txpin.status(ctx, user));
@@ -499,7 +525,7 @@ function createApp(ctx) {
       const first = pts.length >= 2 ? pts[0] : null;
       const last = pts.length >= 2 ? pts[pts.length - 1] : null;
       const changePct = first && first > 0 && last != null ? Math.round(((last - first) / first) * 10000) / 100 : null;
-      return { symbol: t.symbol, name: t.name, logo: t.logo || null, priceUsd: p && Number.isFinite(Number(p.priceUsd)) ? Number(p.priceUsd) : null, changePct, points: pts };
+      return { symbol: t.symbol, name: t.name, logo: t.logo || null, priceUsd: p && Number.isFinite(Number(p.priceUsd)) ? Number(p.priceUsd) : null, priceSource: p ? p.source : null, changePct, points: pts };
     }).sort((a, b) => String(a.symbol).localeCompare(String(b.symbol)));
     const out = { ok: true, market: market.state(now), stocks };
     pubStocksCache = { at: now, v: out };
@@ -611,6 +637,7 @@ function createApp(ctx) {
       priceUsd: prices[t.symbol] ? prices[t.symbol].priceUsd : null,
       priceAt: prices[t.symbol] ? prices[t.symbol].updatedAt : null,
       priceStale: prices[t.symbol] ? prices[t.symbol].stale : null,
+      priceSource: prices[t.symbol] ? prices[t.symbol].source : null,
     }));
     return { ...o, market: market.state(ctx.now ? ctx.now() : Date.now()), tokens: priced, balances: o.enabled && addr ? await tokens.balances(ctx, addr) : {} };
   }, { rl: ['bal', 120] });
@@ -894,7 +921,7 @@ function createApp(ctx) {
     const activity = ctx.db.prepare('SELECT direction, qty, decimals, price_usd, usd_micro, buy_tx, created_at FROM stock_fills WHERE user_id = ? AND symbol = ? ORDER BY created_at DESC LIMIT 20').all(user.id, t.symbol);
     return {
       ok: true, symbol: t.symbol, name: t.name, decimals: t.decimals, logo: t.logo || null,
-      priceUsd: def ? def.priceUsd : null, priceAt: def ? def.updatedAt : null, priceStale: def ? def.stale : null,
+      priceUsd: def ? def.priceUsd : null, priceAt: def ? def.updatedAt : null, priceStale: def ? def.stale : null, priceSource: def ? (def.source || 'chainlink') : null,
       series: ser, onchain, deltaBps, executionLadder, position, activity,
       market: market.state(ctx.now ? ctx.now() : Date.now()),
     };
@@ -1104,6 +1131,37 @@ function createApp(ctx) {
   authed('GET', '/api/v1/ledger/balance-sheet', async ({ user }) => ({ sheet: ledger.balanceSheet(ctx, user.id) }), { keyAuth: true });
   authed('GET', '/api/v1/ledger/profit-and-loss', async ({ user, query }) => ({ statement: ledger.profitAndLoss(ctx, user.id, { from: query.get('from'), to: query.get('to') }) }), { keyAuth: true });
   authed('GET', '/api/v1/ledger/pots', async ({ user }) => ledger.listPots(ctx, user.id), { keyAuth: true });
+  authed('GET', '/api/v1/borrow/markets', async () => morpho.marketsFor(ctx), { rl: ['bal', 60], keyAuth: true });
+  authed('GET', '/api/v1/borrow/portfolio', async ({ user }) => morpho.portfolioFor(ctx, getAddress(ctx.db, user.id, 'base')), { rl: ['bal', 60], keyAuth: true });
+  /* One position and one what-if, read from the Morpho Blue contract at the market's own
+     oracle. Read only: nothing here prepares or signs a borrow. */
+  authed('GET', '/api/v1/borrow/position', async ({ user, query }) => {
+    const token = (ctx.cfg.tokens || []).find((t) => String(t.address).toLowerCase() === String(query.get('token') || '').toLowerCase());
+    if (!token) throw new HttpError(400, 'unknown_token', 'That stock is not enabled on DOVI.');
+    return morpho.positionFor(ctx, {
+      address: getAddress(ctx.db, user.id, 'base'),
+      token,
+      lltvPct: Number(query.get('lltv')),
+      borrowMicro: query.get('borrow'),
+      supplyUnits: query.get('supply'),
+      fresh: query.get('fresh') === '1',
+    });
+  }, { rl: ['bal', 120], keyAuth: true });
+  /* The calls for one borrow action: approve and supply, borrow, repay in shares, or
+     withdraw. Built from a fresh read, capped here, and never signed by the server. */
+  authed('POST', '/api/v1/borrow/prepare', async ({ user, body }) => {
+    assertActive(user);
+    if (!ctx.cfg.borrow.enabled) throw new HttpError(503, 'borrow_off', 'Borrowing is paused right now. Nothing was signed.');
+    const token = (ctx.cfg.tokens || []).find((t) => String(t.address).toLowerCase() === String(body.token || '').toLowerCase());
+    if (!token) throw new HttpError(400, 'unknown_token', 'That stock is not enabled on DOVI.');
+    const r = await borrowtx.prepare(ctx, { address: getAddress(ctx.db, user.id, 'base'), token, lltvPct: Number(body.lltv), action: body.action, amountMicro: body.amountMicro, amountUnits: body.amountUnits });
+    audit(ctx.db, { actor: 'user:' + user.id, action: 'borrow.prepare', subject: r.market.id, data: { action: r.action, symbol: r.token.symbol, amount: r.summary.amount || r.summary.approve || null } });
+    return r;
+  }, { rl: ['money', 20], keyAuth: true });
+  /* The receipt for a signed borrow, verified from the chain. No PIN: no money moves. */
+  authed('POST', '/api/v1/borrow/confirm', async ({ user, body }) => borrowtx.confirm(ctx, { userId: user.id, address: getAddress(ctx.db, user.id, 'base'), marketId: body.marketId, action: body.action, txHash: body.txHash }), { rl: ['money', 20], keyAuth: true });
+  authed('GET', '/api/v1/ledger/pots/activity', async ({ user, query }) => ledger.potActivityAll(ctx, { userId: user.id, limit: query.get('limit') }), { rl: ['bal', 60], keyAuth: true });
+  authed('GET', '/api/v1/ledger/pots/:id', async ({ user, params }) => ledger.getPot(ctx, user.id, params.id), { rl: ['bal', 120], keyAuth: true });
   authed('POST', '/api/v1/ledger/pots', async ({ user, body }) => ({ pot: ledger.createPot(ctx, { userId: user.id, name: body.name, purpose: body.purpose, targetAmount: body.targetAmount ? Number(parseUsd(body.targetAmount)) : null, currency: body.currency }) }), { rl: ['money', 20], keyAuth: true });
   authed('POST', '/api/v1/ledger/pots/:id/move', async ({ user, params, body }) => {
     const amount = body.amountMicro ? BigInt(body.amountMicro) : parseUsd(body.amount);
@@ -1120,8 +1178,16 @@ function createApp(ctx) {
       pot: ledger.potView(ctx, user.id, params.id),
     };
   }, { rl: ['money', 40], keyAuth: true });
-  authed('POST', '/api/v1/ledger/pots/:id/rename', async ({ user, params, body }) => ({ pot: ledger.renamePot(ctx, { userId: user.id, potId: params.id, name: body.name, purpose: body.purpose }) }), { rl: ['money', 30], keyAuth: true });
+  authed('POST', '/api/v1/ledger/pots/:id/rename', async ({ user, params, body }) => ({ pot: ledger.renamePot(ctx, { userId: user.id, potId: params.id, name: body.name, purpose: body.purpose, targetAmount: body.targetAmount === undefined ? undefined : (body.targetAmount == null || String(body.targetAmount).trim() === '' ? null : parseUsd(body.targetAmount)) }) }), { rl: ['money', 30], keyAuth: true });
   authed('POST', '/api/v1/ledger/pots/:id/close', async ({ user, params }) => ledger.closePot(ctx, { userId: user.id, potId: params.id }), { rl: ['money', 30], keyAuth: true });
+  authed('POST', '/api/v1/ledger/pots/:id/delete', async ({ user, params, body }) => ledger.deletePot(ctx, { userId: user.id, potId: params.id, confirm: body.confirm }), { rl: ['money', 20], keyAuth: true });
+  authed('POST', '/api/v1/ledger/pots/:id/fund', async ({ user, params, body }) => ledger.fundPot(ctx, { userId: user.id, potId: params.id, amountMicro: parseUsd(body.amount), senderAddress: body.address }), { rl: ['money', 20], keyAuth: true });
+  authed('POST', '/api/v1/ledger/pots/:id/confirm', async ({ user, params, body }) => ledger.confirmPotFund(ctx, { userId: user.id, potId: params.id, txHash: body.txHash }), { rl: ['money', 30], keyAuth: true });
+  authed('POST', '/api/v1/ledger/pots/:id/withdraw', async ({ user, params }) => ledger.withdrawPot(ctx, { userId: user.id, potId: params.id }), { rl: ['money', 20], keyAuth: true });
+  authed('POST', '/api/v1/ledger/pots/:id/withdraw/confirm', async ({ user, params, body }) => ledger.confirmPotWithdraw(ctx, { userId: user.id, potId: params.id, txHash: body.txHash }), { rl: ['money', 30], keyAuth: true });
+  authed('POST', '/api/v1/ledger/pots/:id/refund', async ({ user, params }) => ledger.refundPot(ctx, { userId: user.id, potId: params.id }), { rl: ['money', 20], keyAuth: true });
+  authed('POST', '/api/v1/ledger/pots/:id/refund/confirm', async ({ user, params, body }) => ledger.confirmPotRefund(ctx, { userId: user.id, potId: params.id, txHash: body.txHash }), { rl: ['money', 30], keyAuth: true });
+  authed('GET', '/api/v1/ledger/pots/:id/activity', async ({ user, params, query }) => ledger.potActivity(ctx, { userId: user.id, potId: params.id, limit: query.get('limit'), offset: query.get('offset') }), { rl: ['bal', 240], keyAuth: true });
 
   /* bank payouts, payroll and supplier runs */
   authed('GET', '/api/v1/payouts/runs', async ({ user }) => ({ runs: payouts.list(ctx, user.id), max: payouts.MAX_ITEMS }), { keyAuth: true });
@@ -1134,7 +1200,7 @@ function createApp(ctx) {
   authed('POST', '/api/v1/payouts/runs/:id/confirm', async ({ user, params, body }) => payouts.confirmRun(ctx, { userId: user.id, runId: params.id, txHash: body.txHash }), { rl: ['money', 40], keyAuth: true });
   authed('POST', '/api/v1/payouts/runs/:id/cancel', async ({ user, params }) => payouts.cancelRun(ctx, { userId: user.id, runId: params.id }), { rl: ['money', 20], keyAuth: true });
   authed('GET', '/api/autopay', async ({ user }) => xpay.getSettings(ctx, user.id));
-  authed('POST', '/api/autopay/prepare', async ({ user, body }) => xpay.prepareEnable(ctx, { userId: user.id, perPaymentMicro: parseUsd(body.perPayment), perDayMicro: parseUsd(body.perDay) }), { rl: ['money', 40] });
+  authed('POST', '/api/autopay/prepare', async ({ user, body }) => { assertActive(user); return xpay.prepareEnable(ctx, { userId: user.id, perPaymentMicro: parseUsd(body.perPayment), perDayMicro: parseUsd(body.perDay) }); }, { rl: ['money', 40] });
   authed('POST', '/api/autopay/confirm', async ({ user, body }) => xpay.confirmEnable(ctx, { userId: user.id, perPaymentMicro: parseUsd(body.perPayment), perDayMicro: parseUsd(body.perDay) }), { rl: ['money', 90] });
   authed('POST', '/api/autopay/prepare-off', async ({ user }) => xpay.prepareDisable(ctx, { userId: user.id }), { rl: ['money', 40] });
   const sendHtml = (res, status, html) => { res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', ...secHeaders() }); res.end(html); return { __handled: true }; };
@@ -1153,7 +1219,7 @@ function createApp(ctx) {
   admin('GET', '/api/admin/data-requests', async () => ({ requests: datareq.adminList(ctx) }));
   admin('POST', '/api/admin/data-requests/:id', async ({ params, body, identity }) => ({ request: datareq.adminSet(ctx, { id: Number(params.id), status: body.status, note: body.note, actor: 'admin:' + identity }) }));
   authed('GET', '/api/agent-keys', async ({ user }) => ({ keys: agentkeys.list(ctx, user.id), mcpUrl: ctx.cfg.publicUrl + '/mcp', available: !!ctx.executor }));
-  authed('POST', '/api/agent-keys', async ({ user, body }) => agentkeys.create(ctx, { userId: user.id, name: body.name, perPaymentMicro: parseUsd(body.perPayment), perDayMicro: parseUsd(body.perDay), days: body.days }), { rl: ['money', 20] });
+  authed('POST', '/api/agent-keys', async ({ user, body }) => { assertActive(user); return agentkeys.create(ctx, { userId: user.id, name: body.name, perPaymentMicro: parseUsd(body.perPayment), perDayMicro: parseUsd(body.perDay), days: body.days }); }, { rl: ['money', 20] });
   authed('POST', '/api/agent-keys/:id/revoke', async ({ user, params }) => agentkeys.revoke(ctx, { userId: user.id, id: params.id }), { rl: ['money', 40] });
   router.add('POST', '/mcp', async ({ req, res, body }) => { await mcp.handleHttp(ctx, req, res, body, { json, secHeaders }); return { __handled: true }; }, { auth: false, rl: ['mcp', 120] });
   router.add('GET', '/mcp', async () => { throw new HttpError(405, 'method_not_allowed', 'Use POST with a JSON-RPC body.'); }, { auth: false });
@@ -1168,6 +1234,7 @@ function createApp(ctx) {
      chain id and the account, so a signature cannot be replayed. Built here because this side has
      the hasher; nothing is signed server side. */
   authed('POST', '/api/wallet/typed-data', async ({ user, body }) => {
+    assertActive(user);
     const addr = getAddress(ctx.db, user.id, 'base');
     if (!addr) throw new HttpError(409, 'no_wallet', 'There is no wallet on this account yet.');
     let td = body && body.typedData;
@@ -1254,6 +1321,31 @@ function createApp(ctx) {
   admin('GET', '/api/admin/users', async ({ query }) => ({ users: controls.listUsers(ctx, { q: query ? query.get('q') || '' : '', limit: query ? query.get('limit') : null }) }));
   admin('POST', '/api/admin/users/:id/hold', async ({ user, params, body }) => controls.setHold(ctx, { userId: params.id, on: !!body.on, reason: body.reason, actor: 'admin:' + user.id }));
   admin('POST', '/api/admin/users/:id/limits', async ({ user, params, body }) => controls.setLimits(ctx, { userId: params.id, perClaimMicro: body.perClaimMicro, perDayMicro: body.perDayMicro, actor: 'admin:' + user.id }));
+  /* support view of one account, built from fixed column lists so no secret or hash can leak into it */
+  admin('GET', '/api/admin/users/:id', async ({ params }) => {
+    const id = Number(params.id);
+    if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'bad_user', 'That is not a user ID.');
+    const u = ctx.db.prepare('SELECT id, display_name, created_at, frozen_at, admin_frozen_at, admin_frozen_reason, invited_by FROM users WHERE id = ?').get(id);
+    if (!u) throw new HttpError(404, 'no_user', 'No such account.');
+    const n = (sql, ...a) => Number(ctx.db.prepare(sql).get(...a).n || 0);
+    const lim = ctx.db.prepare('SELECT per_claim_micro, per_day_micro FROM user_limits WHERE user_id = ?').get(id);
+    const auto = ctx.db.prepare('SELECT enabled, per_payment_micro, per_day_micro FROM autopay WHERE user_id = ?').get(id);
+    return {
+      user: { id: u.id, name: u.display_name, createdAt: u.created_at, selfFrozen: !!u.frozen_at, held: !!u.admin_frozen_at, holdReason: u.admin_frozen_reason, invitedBy: u.invited_by },
+      identities: userIdentities(ctx.db, id).map((i) => ({ kind: i.kind, label: i.label, providerId: i.provider_id, verifiedAt: i.verified_at || null })),
+      wallets: ctx.db.prepare('SELECT chain, address FROM addresses WHERE user_id = ?').all(id).map((a) => ({ chain: a.chain, address: a.address })),
+      limits: { perClaimMicro: lim && lim.per_claim_micro != null ? String(lim.per_claim_micro) : null, perDayMicro: lim && lim.per_day_micro != null ? String(lim.per_day_micro) : null },
+      counts: {
+        paymentsSent: n('SELECT COUNT(*) AS n FROM claims WHERE sender_user_id = ?', id),
+        paymentsReceived: n('SELECT COUNT(*) AS n FROM claims WHERE claimed_by_user_id = ?', id),
+        activity: n('SELECT COUNT(*) AS n FROM activity WHERE user_id = ?', id),
+        sessions: n('SELECT COUNT(*) AS n FROM user_sessions WHERE user_id = ? AND revoked_at IS NULL', id),
+      },
+      autopay: auto ? { enabled: !!auto.enabled, perPaymentMicro: auto.per_payment_micro != null ? String(auto.per_payment_micro) : null, perDayMicro: auto.per_day_micro != null ? String(auto.per_day_micro) : null } : null,
+      agentKeys: ctx.db.prepare('SELECT name, prefix, created_at, revoked_at, last_used_at FROM agent_keys WHERE user_id = ? ORDER BY id DESC LIMIT 10').all(id).map((k) => ({ name: k.name, prefix: k.prefix, createdAt: k.created_at, revokedAt: k.revoked_at || null, lastUsedAt: k.last_used_at || null })),
+      sessions: ctx.db.prepare('SELECT label, created_at, last_seen_at, revoked_at FROM user_sessions WHERE user_id = ? ORDER BY last_seen_at DESC LIMIT 8').all(id).map((s) => ({ label: s.label, createdAt: s.created_at, lastSeenAt: s.last_seen_at, revokedAt: s.revoked_at || null })),
+    };
+  });
   admin('POST', '/api/admin/banner', async ({ user, body }) => {
     if (body.hours != null && body.hours !== '') {
       const h = Number(body.hours);
@@ -1485,7 +1577,7 @@ function createApp(ctx) {
     res.setHeader('x-request-id', rid);
     if (ctx.reqlog) res.on('finish', () => ctx.reqlog({ ts: new Date(t0).toISOString(), rid, m: req.method, p: require('./reqlog').redact(pathname), s: res.statusCode, ms: Date.now() - t0, u: req.__uid || null }));
     const fail = (e) => {
-      const known = e instanceof HttpError || e instanceof controls.ControlError || e instanceof tokens.TokenError || e instanceof recovery.RecoveryError || e instanceof swap.SwapError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof naira.NairaError || e instanceof dynamicAccounts.DynamicAccountError || e instanceof treasury.TreasuryError || e instanceof invoices.InvoiceError || e instanceof payouts.PayoutError || e instanceof rails.RailError || e instanceof rates.RateError || e instanceof ledger.LedgerError || e instanceof devkeys.ApiKeyError || e instanceof webhooks.WebhookError || e instanceof xpay.XPayError || e instanceof agentkeys.AgentKeyError || e instanceof datareq.DataRequestError || e instanceof waitlist.WaitlistError || e instanceof paylinks.PaylinkError || e instanceof receipts.ReceiptError || e instanceof giveaway.GiveawayError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || (e && e.code === 'identity_taken');
+      const known = e instanceof HttpError || e instanceof controls.ControlError || e instanceof tokens.TokenError || e instanceof recovery.RecoveryError || e instanceof swap.SwapError || e instanceof claims.ClaimError || e instanceof send.SendError || e instanceof requests.RequestError || e instanceof batch.BatchError || e instanceof withdraw.WithdrawError || e instanceof naira.NairaError || e instanceof dynamicAccounts.DynamicAccountError || e instanceof treasury.TreasuryError || e instanceof invoices.InvoiceError || e instanceof payouts.PayoutError || e instanceof rails.RailError || e instanceof rates.RateError || e instanceof ledger.LedgerError || e instanceof devkeys.ApiKeyError || e instanceof webhooks.WebhookError || e instanceof xpay.XPayError || e instanceof agentkeys.AgentKeyError || e instanceof datareq.DataRequestError || e instanceof waitlist.WaitlistError || e instanceof paylinks.PaylinkError || e instanceof receipts.ReceiptError || e instanceof giveaway.GiveawayError || e instanceof MoneyError || e instanceof IdError || e instanceof ChainNotLive || e instanceof borrowmath.BorrowError || (e && e.code === 'identity_taken');
       const status = e instanceof ChainNotLive ? 503 : (e.status || (known ? 400 : 500));
       if (!known) console.error('[dovi] unhandled', e && e.stack || e);
       if (req.__apiKey) devkeys.record(ctx, { keyId: req.__apiKey.keyId, userId: req.__apiKey.userId, method: req.method, path: pathname, status, ms: Date.now() - t0 });
@@ -1497,6 +1589,15 @@ function createApp(ctx) {
       if (pathname.startsWith('/cdpapi') || pathname.startsWith('/cdpwallet')) {
         if (!hit('cdp:' + clientIp(req), 180, 60000)) throw new HttpError(429, 'rate_limited', 'Too many requests. Please slow down.');
         if (req.headers.origin && !originOk(req, ctx.cfg.publicUrl)) throw new HttpError(403, 'bad_origin', 'That request was blocked.');
+        /* The wallet SDK talks to Coinbase through here, so this is the actual signing path. A
+           frozen account is refused even when it already holds a CDP session from before the freeze. */
+        const cdpWho = sessionIdentity(ctx, req);
+        if (cdpWho) {
+          const cdpOwner = userFromSession(ctx, cdpWho);
+          if (cdpOwner && (cdpOwner.frozen_at || cdpOwner.admin_frozen_at)) {
+            return json(res, 423, { error: cdpOwner.admin_frozen_at ? 'account_on_hold' : 'account_frozen', message: 'This account is frozen, so signing is paused. Unfreeze it in Account to continue.' }, secHeaders());
+          }
+        }
         return ctx.cdpProxy(req, res, url);
       }
       const m = router.match(req.method === 'HEAD' ? 'GET' : req.method, pathname);
@@ -1529,7 +1630,13 @@ function createApp(ctx) {
             try { body = JSON.parse(rawBody || '{}'); } catch { body = {}; }
           } else body = await readJson(req);
         }
-        if (user && !req.__apiKey && txpin.isSpend(req.method, pathname)) txpin.assertSpend(ctx, user, body);
+        if (user && !req.__apiKey && txpin.isSpend(req.method, pathname)) {
+          /* The frozen check sits here as well as in the handlers, so a spend route that forgets
+             assertActive still cannot be reached while the account is frozen. Unfreeze is the one
+             exception, because it is the action that clears the flag. */
+          if (pathname !== '/api/account/unfreeze') assertActive(user);
+          txpin.assertSpend(ctx, user, body);
+        }
         const startedApi = Date.now();
         const out = await route.handler({ req, res, params, query: url.searchParams, body, rawBody, identity, user });
         if (req.__apiKey) devkeys.record(ctx, { keyId: req.__apiKey.keyId, userId: req.__apiKey.userId, method: req.method, path: pathname, status: 200, ms: Date.now() - startedApi });

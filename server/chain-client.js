@@ -13,9 +13,49 @@ const ERC20_ABI = [
   { type: 'function', name: 'allowance', stateMutability: 'view', inputs: [{ name: 'o', type: 'address' }, { name: 's', type: 'address' }], outputs: [{ type: 'uint256' }] },
   { type: 'function', name: 'balanceOf', stateMutability: 'view', inputs: [{ name: 'a', type: 'address' }], outputs: [{ type: 'uint256' }] },
 ];
+/* Morpho Blue is one immutable contract at the same address on every chain. Only the
+   read side is here: market parameters, totals, one position, and the market oracle. */
+const MORPHO_BLUE = '0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb';
+const MORPHO_ABI = [
+  {
+    type: 'function', name: 'idToMarketParams', stateMutability: 'view', inputs: [{ name: 'id', type: 'bytes32' }],
+    outputs: [{ name: 'loanToken', type: 'address' }, { name: 'collateralToken', type: 'address' }, { name: 'oracle', type: 'address' }, { name: 'irm', type: 'address' }, { name: 'lltv', type: 'uint256' }],
+  },
+  {
+    type: 'function', name: 'market', stateMutability: 'view', inputs: [{ name: 'id', type: 'bytes32' }],
+    outputs: [{ name: 'totalSupplyAssets', type: 'uint128' }, { name: 'totalSupplyShares', type: 'uint128' }, { name: 'totalBorrowAssets', type: 'uint128' }, { name: 'totalBorrowShares', type: 'uint128' }, { name: 'lastUpdate', type: 'uint128' }, { name: 'fee', type: 'uint128' }],
+  },
+  {
+    type: 'function', name: 'position', stateMutability: 'view', inputs: [{ name: 'id', type: 'bytes32' }, { name: 'user', type: 'address' }],
+    outputs: [{ name: 'supplyShares', type: 'uint256' }, { name: 'borrowShares', type: 'uint128' }, { name: 'collateral', type: 'uint128' }],
+  },
+];
+const ORACLE_ABI = [{ type: 'function', name: 'price', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] }];
+/* The four events a position changes on, used to turn a signed transaction into a
+   receipt the app can trust: the amount comes from the chain, never from the client. */
+const IRM_ABI = [{
+  type: 'function', name: 'borrowRateView', stateMutability: 'view',
+  inputs: [
+    { name: 'marketParams', type: 'tuple', components: [{ name: 'loanToken', type: 'address' }, { name: 'collateralToken', type: 'address' }, { name: 'oracle', type: 'address' }, { name: 'irm', type: 'address' }, { name: 'lltv', type: 'uint256' }] },
+    { name: 'market', type: 'tuple', components: [{ name: 'totalSupplyAssets', type: 'uint128' }, { name: 'totalSupplyShares', type: 'uint128' }, { name: 'totalBorrowAssets', type: 'uint128' }, { name: 'totalBorrowShares', type: 'uint128' }, { name: 'lastUpdate', type: 'uint128' }, { name: 'fee', type: 'uint128' }] },
+  ],
+  outputs: [{ type: 'uint256' }],
+}];
+const CREATE_MARKET_EVENT = {
+  type: 'event', name: 'CreateMarket',
+  inputs: [{ name: 'id', type: 'bytes32', indexed: true }, { name: 'marketParams', type: 'tuple', indexed: false, components: [{ name: 'loanToken', type: 'address' }, { name: 'collateralToken', type: 'address' }, { name: 'oracle', type: 'address' }, { name: 'irm', type: 'address' }, { name: 'lltv', type: 'uint256' }] }],
+};
+const MORPHO_EVENTS_ABI = [
+  { type: 'event', name: 'SupplyCollateral', inputs: [{ name: 'id', type: 'bytes32', indexed: true }, { name: 'caller', type: 'address', indexed: true }, { name: 'onBehalf', type: 'address', indexed: true }, { name: 'assets', type: 'uint256', indexed: false }] },
+  { type: 'event', name: 'WithdrawCollateral', inputs: [{ name: 'id', type: 'bytes32', indexed: true }, { name: 'onBehalf', type: 'address', indexed: true }, { name: 'receiver', type: 'address', indexed: true }, { name: 'assets', type: 'uint256', indexed: false }] },
+  { type: 'event', name: 'Borrow', inputs: [{ name: 'id', type: 'bytes32', indexed: true }, { name: 'caller', type: 'address', indexed: false }, { name: 'onBehalf', type: 'address', indexed: true }, { name: 'receiver', type: 'address', indexed: true }, { name: 'assets', type: 'uint256', indexed: false }, { name: 'shares', type: 'uint256', indexed: false }] },
+  { type: 'event', name: 'Supply', inputs: [{ name: 'id', type: 'bytes32', indexed: true }, { name: 'caller', type: 'address', indexed: true }, { name: 'onBehalf', type: 'address', indexed: true }, { name: 'assets', type: 'uint256', indexed: false }, { name: 'shares', type: 'uint256', indexed: false }] },
+  { type: 'event', name: 'Withdraw', inputs: [{ name: 'id', type: 'bytes32', indexed: true }, { name: 'caller', type: 'address', indexed: true }, { name: 'onBehalf', type: 'address', indexed: true }, { name: 'receiver', type: 'address', indexed: true }, { name: 'assets', type: 'uint256', indexed: false }, { name: 'shares', type: 'uint256', indexed: false }] },
+  { type: 'event', name: 'Repay', inputs: [{ name: 'id', type: 'bytes32', indexed: true }, { name: 'caller', type: 'address', indexed: true }, { name: 'onBehalf', type: 'address', indexed: true }, { name: 'assets', type: 'uint256', indexed: false }, { name: 'shares', type: 'uint256', indexed: false }] },
+];
 
 function makeChainClient(cfg, client = null) {
-  const { createPublicClient, http, fallback, parseAbiItem } = require('viem');
+  const { createPublicClient, http, fallback, parseAbiItem, getAddress } = require('viem');
   const { base, baseSepolia } = require('viem/chains');
   const rpcs = Array.isArray(cfg.base.rpcs) && cfg.base.rpcs.length ? cfg.base.rpcs : [cfg.base.rpc];
   const transport = rpcs.length > 1
@@ -73,6 +113,65 @@ function makeChainClient(cfg, client = null) {
       const { getAddress } = require('viem');
       const at = (x) => getAddress(String(x).toLowerCase());
       return BigInt(await pc.readContract({ address: at(token), abi: ERC20_ABI, functionName: 'allowance', args: [at(owner), at(spender)] }));
+    },
+    /* Morpho Blue reads. The market id is the only thing trusted from outside: every
+       parameter, price and balance below comes back from the contract itself. */
+    async morphoMarketParams(id) {
+      const r = await pc.readContract({ address: MORPHO_BLUE, abi: MORPHO_ABI, functionName: 'idToMarketParams', args: [id] });
+      return { loanToken: r[0], collateralToken: r[1], oracle: r[2], irm: r[3], lltv: BigInt(r[4]) };
+    },
+    async morphoMarket(id) {
+      const r = await pc.readContract({ address: MORPHO_BLUE, abi: MORPHO_ABI, functionName: 'market', args: [id] });
+      return { supplyAssets: BigInt(r[0]), supplyShares: BigInt(r[1]), borrowAssets: BigInt(r[2]), borrowShares: BigInt(r[3]), lastUpdate: Number(r[4]), fee: BigInt(r[5]) };
+    },
+    async morphoPosition(id, user) {
+      const r = await pc.readContract({ address: MORPHO_BLUE, abi: MORPHO_ABI, functionName: 'position', args: [id, getAddress(String(user).toLowerCase())] });
+      return { supplyShares: BigInt(r[0]), borrowShares: BigInt(r[1]), collateral: BigInt(r[2]) };
+    },
+    async oraclePrice(oracle) {
+      return BigInt(await pc.readContract({ address: getAddress(String(oracle).toLowerCase()), abi: ORACLE_ABI, functionName: 'price' }));
+    },
+    /* Every market at once, through Multicall3: one round trip for positions and one for
+       totals, instead of two calls per market for the account wide debt cap. */
+    async morphoPositions(ids, user) {
+      const u = getAddress(String(user).toLowerCase());
+      const rs = await pc.multicall({ contracts: ids.map((id) => ({ address: MORPHO_BLUE, abi: MORPHO_ABI, functionName: 'position', args: [id, u] })) });
+      return rs.map((r) => (r.status === 'success' ? { supplyShares: BigInt(r.result[0]), borrowShares: BigInt(r.result[1]), collateral: BigInt(r.result[2]) } : null));
+    },
+    async morphoMarkets(ids) {
+      const rs = await pc.multicall({ contracts: ids.map((id) => ({ address: MORPHO_BLUE, abi: MORPHO_ABI, functionName: 'market', args: [id] })) });
+      return rs.map((r) => (r.status === 'success' ? { supplyAssets: BigInt(r.result[0]), supplyShares: BigInt(r.result[1]), borrowAssets: BigInt(r.result[2]), borrowShares: BigInt(r.result[3]), lastUpdate: Number(r.result[4]), fee: BigInt(r.result[5]) } : null));
+    },
+    async oraclePrices(oracles) {
+      const rs = await pc.multicall({ contracts: oracles.map((o) => ({ address: getAddress(String(o).toLowerCase()), abi: ORACLE_ABI, functionName: 'price' })) });
+      return rs.map((r) => (r.status === 'success' ? BigInt(r.result) : null));
+    },
+    /* What a signed transaction actually did in Morpho, decoded from its logs. Null when
+       the node has no receipt for the hash yet, so a caller retries instead of guessing. */
+    /* New markets in a block range. The public nodes refuse very wide log queries, so the
+       caller walks forward in small spans and keeps its cursor in the database. */
+    async morphoCreateMarketLogs(fromBlock, toBlock) {
+      const logs = await pc.getLogs({ address: MORPHO_BLUE, event: CREATE_MARKET_EVENT, fromBlock: BigInt(fromBlock), toBlock: BigInt(toBlock) });
+      return logs.map((l) => ({ id: l.args.id, params: l.args.marketParams, blockNumber: Number(l.blockNumber) }));
+    },
+    /* The interest rate model's answer for this market right now, per second in WAD. It
+       must be borrowRateView: borrowRate is restricted to the Morpho contract itself. */
+    async irmBorrowRate({ irm, marketParams, market }) {
+      return BigInt(await pc.readContract({ address: getAddress(String(irm).toLowerCase()), abi: IRM_ABI, functionName: 'borrowRateView', args: [marketParams, market] }));
+    },
+    /* The latest block's timestamp: interest is measured against the chain's clock, not ours. */
+    async headTime() { const b = await pc.getBlock({ blockTag: 'latest' }); return Number(b.timestamp); },
+    async morphoEvents(txHash) {
+      const { decodeEventLog } = require('viem');
+      if (!/^0x[0-9a-fA-F]{64}$/.test(String(txHash || ''))) return null;
+      const r = await pc.getTransactionReceipt({ hash: txHash }).catch(() => null);
+      if (!r) return null;
+      const events = [];
+      for (const l of r.logs) {
+        if (String(l.address).toLowerCase() !== MORPHO_BLUE.toLowerCase()) continue;
+        try { const d = decodeEventLog({ abi: MORPHO_EVENTS_ABI, data: l.data, topics: l.topics }); events.push({ name: d.eventName, args: d.args }); } catch { /* another contract's log */ }
+      }
+      return { status: r.status, from: r.from, events };
     },
     async blockNumber() { return pc.getBlockNumber(); },
     async getEvents(fromBlock, toBlock) {
@@ -205,4 +304,4 @@ function makeReader(cfg) {
   return { async usdcBalance(owner) { return pc.readContract({ address: cfg.base.usdc, abi: ERC20_ABI, functionName: 'balanceOf', args: [owner] }); } };
 }
 
-module.exports = { POOL_ABI, makeReader, makeChainClient, ERC20_ABI, abi };
+module.exports = { POOL_ABI, makeReader, makeChainClient, ERC20_ABI, abi, MORPHO_BLUE, MORPHO_ABI, ORACLE_ABI, MORPHO_EVENTS_ABI, IRM_ABI };

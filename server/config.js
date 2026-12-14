@@ -126,6 +126,7 @@ function loadConfig(env = process.env) {
       rpc: rpcs[0],
       rpcs,
       usdc: env.BASE_USDC || '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
+      usdcDecimals: 6,
       cdpNetwork: 'base-sepolia',
       testnet: true,
     } : {
@@ -133,6 +134,7 @@ function loadConfig(env = process.env) {
       rpc: rpcs[0],
       rpcs,
       usdc: env.BASE_USDC || BASE_USDC,
+      usdcDecimals: 6,
       cdpNetwork: 'base',
       testnet: false,
     },
@@ -185,6 +187,8 @@ function loadConfig(env = process.env) {
     payBaseUrl: (env.DOVI_PAY_URL || env.DOVI_URL || 'http://localhost:3225').replace(/\/+$/, ''),
     ogImage: env.DOVI_OG_IMAGE || '',
     giveaway: env.DOVI_GIVEAWAY === '1',
+    // Borrowing can be paused from .env alone (DOVI_BORROW=0) without touching the release.
+    borrow: { enabled: String(env.DOVI_BORROW == null ? '1' : env.DOVI_BORROW) !== '0' },
     inviteOnly: env.DOVI_INVITE_ONLY === '1',
     business: {
       name: (env.DOVI_LEGAL_NAME || '').trim(),

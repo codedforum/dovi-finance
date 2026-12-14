@@ -1,9 +1,9 @@
-import { api } from './api.js?v=22c82d45fc';
-import { esc, timeAgo, usd, fmtDateTime } from './format.js?v=22c82d45fc';
-import { mountTokens, openStockBuy, openStockSell, openTokenSend } from './tokens.js?v=22c82d45fc';
-import { openAddMoney } from './addmoney.js?v=22c82d45fc';
-import { icon } from './icons.js?v=22c82d45fc';
-import { toast, sheet, copy } from './ui.js?v=22c82d45fc';
+import { api } from './api.js?v=b714a3e302';
+import { esc, timeAgo, usd, fmtDateTime } from './format.js?v=b714a3e302';
+import { mountTokens, openStockBuy, openStockSell, openTokenSend } from './tokens.js?v=b714a3e302';
+import { openAddMoney } from './addmoney.js?v=b714a3e302';
+import { icon } from './icons.js?v=b714a3e302';
+import { toast, sheet, copy } from './ui.js?v=b714a3e302';
 
 /* Stocks as their own destination. They were buried inside the dollar balance card, which meant the
    only way to a share was to scroll past everything else, and an empty wallet saw no card at all.
@@ -809,6 +809,8 @@ async function renderOne(root, session, { go, symbol }) {
       + '</div>';
   };
 
+  const pxLbl = d.priceSource === 'pool' ? 'Base pool spot' : 'Chainlink NAV oracle';
+
   root.innerHTML = '<div class="page stkd">'
     + '<div class="stk-back"><button class="btn sm ghost" id="sback" type="button">' + icon('back', 15) + ' Stocks</button>'
     + '<div class="stk-hero-r"><button class="stk-refbtn stk-refbtn--light" id="sshare" type="button" aria-label="Share stock link" title="Share link"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M16 6l-4-4-4 4M12 2v13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button class="stk-refbtn stk-refbtn--light" id="sref" type="button" aria-label="Refresh quote" title="Refresh quote">&#8635;</button><span class="chip stk-mkt" id="smkt" data-s="' + esc(c.state) + '">' + esc(c.text) + '</span></div></div>'
@@ -820,7 +822,7 @@ async function renderOne(root, session, { go, symbol }) {
     + '<div class="stkd-name"><h1>' + esc(d.symbol) + '</h1><p>' + esc(d.name) + ' | Base</p></div>'
     + '<div class="stkd-quote"><b id="spx">' + (d.priceUsd == null ? '-' : money(d.priceUsd)) + '</b><div id="schg">' + changePill(d.series && d.series.changePct) + '</div></div>'
     + '</div>'
-    + '<div class="stkc-h"><span id="sscrub">Chainlink NAV oracle</span>' + (d.priceStale ? '<span class="chip stk-stale">US closed | 24/7 DEX</span>' : '<span class="stkc-live-tag"><span class="pulse-dot" aria-hidden="true"></span>Live 24/7</span>') + '</div>'
+    + '<div class="stkc-h"><span id="sscrub">' + pxLbl + '</span>' + (d.priceStale ? '<span class="chip stk-stale">US closed | 24/7 DEX</span>' : '<span class="stkc-live-tag"><span class="pulse-dot" aria-hidden="true"></span>Live 24/7</span>') + '</div>'
     + '<div class="stkc-body" id="sbody">' + chartSvg(d.series && d.series.points, up) + '</div>'
     + '<div class="stkc-axis" id="saxis"></div>'
     + '<div class="stkc-stats" id="sstats">' + rangeStatsHtml() + '</div>'
@@ -921,7 +923,7 @@ async function renderOne(root, session, { go, symbol }) {
       if (sdot) sdot.hidden = true;
       if (pxEl) pxEl.textContent = livePxText;
       if (chgEl) chgEl.innerHTML = liveChgHtml;
-      if (lblEl) lblEl.textContent = 'Chainlink NAV oracle';
+      if (lblEl) lblEl.textContent = d.priceSource === 'pool' ? 'Base pool spot' : 'Chainlink NAV oracle';
     };
 
     let active = false;

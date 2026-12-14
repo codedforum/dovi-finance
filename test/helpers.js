@@ -39,6 +39,22 @@ function fakeChain() {
     events: [],
     async getEvents() { const e = this.events; this.events = []; return e; },
     async usdcBalance() { return 7000000n; },
+    // Morpho Blue reads. Tests fill these maps, and anything unset reads as an empty
+    // market or an empty position, never as an invented number.
+    morpho: { params: new Map(), markets: new Map(), positions: new Map(), prices: new Map() },
+    async morphoMarketParams(id) { return this.morpho.params.get(id) || { loanToken: '0x0000000000000000000000000000000000000000', collateralToken: '0x0000000000000000000000000000000000000000', oracle: '0x0000000000000000000000000000000000000000', irm: '0x0000000000000000000000000000000000000000', lltv: 0n }; },
+    async morphoMarket(id) { return this.morpho.markets.get(id) || { supplyAssets: 0n, supplyShares: 0n, borrowAssets: 0n, borrowShares: 0n, lastUpdate: 0, fee: 0n }; },
+    async morphoPosition(id, user) { return this.morpho.positions.get(id + ':' + String(user).toLowerCase()) || { supplyShares: 0n, borrowShares: 0n, collateral: 0n }; },
+    async oraclePrice(oracle) { return this.morpho.prices.get(String(oracle).toLowerCase()) || 0n; },
+    async morphoPositions(ids, user) { return ids.map((id) => this.morpho.positions.get(id + ':' + String(user).toLowerCase()) || { supplyShares: 0n, borrowShares: 0n, collateral: 0n }); },
+    async morphoMarkets(ids) { return ids.map((id) => this.morpho.markets.get(id) || { supplyAssets: 0n, supplyShares: 0n, borrowAssets: 0n, borrowShares: 0n, lastUpdate: 0, fee: 0n }); },
+    async oraclePrices(oracles) { return oracles.map((o) => this.morpho.prices.get(String(o).toLowerCase()) || 0n); },
+    irmRates: new Map(), headTimestamp: null, createMarketLogs: [],
+    async morphoCreateMarketLogs(from, to) { return this.createMarketLogs.filter((l) => l.blockNumber >= Number(from) && l.blockNumber <= Number(to)); },
+    async irmBorrowRate({ irm }) { return this.irmRates.get(String(irm).toLowerCase()) || 0n; },
+    async headTime() { return this.headTimestamp == null ? 0 : this.headTimestamp; },
+    morphoEventLogs: new Map(),
+    async morphoEvents(h) { return this.morphoEventLogs.get(String(h).toLowerCase()) || null; },
     pool: { a: 5000000000n, b: 50000n * 10n ** 18n },
     async poolReserves() { return this.pool; },
     swaps: [],
@@ -115,6 +131,8 @@ function makeCtx(over = {}) {
   const ctx = {
     db, cfg, registry: makeRegistry(rows), chain: fakeChain(), attester, attesterKey: key,
     events, clock, now: () => clock.t,
+    // Injected so a borrow read never reaches Chainlink in a test, stocknav is optional there.
+    stocknav: { prices: async () => ({}) },
     notify: (userId, evt) => events.push({ userId, ...evt }),
     ...over.ctx,
   };

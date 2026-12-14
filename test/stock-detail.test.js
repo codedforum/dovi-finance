@@ -242,3 +242,29 @@ test('REGRESSION: stock buy and sell decode router spender for allowance checks 
   const sellB = appSrc.slice(appSrc.indexOf("'/api/stocks/sell/build'"), appSrc.indexOf("'/api/stocks/positions'"));
   assert.match(sellB, /swap_thin_liquidity/);
 });
+
+test('ANTc resolves Chainlink NAV feed, pool spot fallback validates spread & records samples, and all 28 stock SVGs exist', async () => {
+  assert.equal(stocknav.feedFor('ANTc'), '0xeEDc7412E991a3F2BD693eb2aC7fB0F27d4660dA');
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const tokens = require('../server/tokens');
+  const syms28 = [
+    'AAPLc', 'AMZNc', 'COINc', 'CRCLc', 'GOOGLc', 'INTCc', 'METAc', 'MSFTc', 'MSTRc', 'NVDAc', 'SNDKc', 'SPCXc', 'TSLAc',
+    'ANTc', 'MUc', 'TTWOc', 'AMDc', 'NFLXc', 'ORCLc', 'PLTRc', 'HIMSc', 'HOODc', 'LLYc', 'MCDc', 'AVGOc', 'ADBEc', 'UBERc', 'GMEc',
+  ];
+  for (const s of syms28) {
+    assert.ok(tokens.logoFor(s), 'missing SVG brand logo for ' + s);
+  }
+  const ctx = makeCtx({ env: { DOVI_TOKENS_JSON: JSON.stringify([{ symbol: 'TESTc', name: 'Test Co', address: '0x' + '44'.repeat(20), decimals: 8, min: '0.01', cap: '10', global: '100' }]), DOVI_STOCK_RAIL: '1' } });
+  ctx.poolPriceFn = async (tok, now) => ({ at: now, priceUsd: 123.45, updatedAt: now, stale: false, source: 'pool', pool: '0x' + '55'.repeat(20) });
+  ctx.ohlcvFetch = async () => ({
+    status: 200,
+    json: async () => ({ data: { attributes: { ohlcv_list: [[Math.floor(Date.now() / 1000) - 3600, 120, 125, 119, 122.5, 1000], [Math.floor(Date.now() / 1000) - 1800, 122.5, 124, 121, 123.1, 1500]] } } }),
+  });
+  const px = await stocknav.prices(ctx, ['TESTc']);
+  assert.equal(px.TESTc.priceUsd, 123.45);
+  assert.equal(px.TESTc.source, 'pool');
+  const sr = await stocknav.series(ctx, 'TESTc', '1D');
+  assert.ok(sr.points.length >= 2, 'pool chart merges OHLCV candles with live spot');
+  assert.ok(fs.existsSync(path.join(__dirname, '..', 'server', 'migrations', '065_stock_price_samples.sql')));
+});

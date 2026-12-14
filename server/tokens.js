@@ -257,4 +257,4 @@ function listFor(ctx, userId) {
   return { sent, incoming };
 }
 
-module.exports = { TokenError, checkBalance, options, balances, createDraft, confirmFunded, publicView, view, prepareClaim, confirmClaimed, prepareReclaim, confirmReclaimed, listFor, parseAmount, show };
+module.exports = { TokenError, checkBalance, options, balances, createDraft, confirmFunded, publicView, view, prepareClaim, confirmClaimed, prepareReclaim, confirmReclaimed, listFor, parseAmount, show, logoFor };
