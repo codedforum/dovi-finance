@@ -1,11 +1,11 @@
-import { api, until } from './api.js?v=22c82d45fc';
-import * as wallet from './wallet.js?v=22c82d45fc';
-import { signInSheet, consumeLoginError } from './signin.js?v=22c82d45fc';
-import { esc, usd, inTime, fmtDateTime } from './format.js?v=22c82d45fc';
-import { busy, errorText, $ } from './ui.js?v=22c82d45fc';
-import { avatarHtml, wireAvatars, recipientCard } from './people.js?v=22c82d45fc';
-import { particles, countUp } from './fx.js?v=22c82d45fc';
-import { downloadReceipt } from './receipt.js?v=22c82d45fc';
+import { api, until } from './api.js?v=dbf246e27a';
+import * as wallet from './wallet.js?v=dbf246e27a';
+import { signInSheet, consumeLoginError } from './signin.js?v=dbf246e27a';
+import { esc, usd, inTime, fmtDateTime } from './format.js?v=dbf246e27a';
+import { busy, errorText, $ } from './ui.js?v=dbf246e27a';
+import { avatarHtml, wireAvatars, recipientCard } from './people.js?v=dbf246e27a';
+import { particles, countUp } from './fx.js?v=dbf246e27a';
+import { downloadReceipt } from './receipt.js?v=dbf246e27a';
 
 consumeLoginError();
 const id = (location.pathname.match(/\/claim\/(0x[0-9a-f]{64})/) || location.pathname.match(/\/c\/([2-9a-hj-km-np-zA-HJ-NP-Z]{8})$/) || [])[1];
@@ -33,7 +33,12 @@ function setStep(id, state, detail) { const li = view.querySelector('li[data-s="
 async function main() {
   if (!id) return card('<h2>Link not valid</h2><p>This payment link is not valid. Ask the sender to send it again.</p>', 'expired');
   let c;
-  try { c = await api('/api/claims/' + id); fullId = c.claimId; } catch (e) { return card('<h2>Payment not found</h2><p>' + esc(e.message) + '</p><a class="btn" href="/">Go to DOVI</a>', 'expired'); }
+  try { c = await api('/api/claims/' + id); fullId = c.claimId; } catch (e) {
+    /* Offline and a dead link are different problems and deserve different sentences. The old
+       single card told someone with no connection that their payment did not exist. */
+    if (!e || e.status === 0) return card('<h2>You are offline</h2><p>This payment has not gone anywhere. Reconnect and open the link again.</p><a class="btn" href="">Try again</a>', 'pending');
+    return card('<h2>Payment not found</h2><p>' + esc(e.message) + '</p><a class="btn" href="/">Go to DOVI</a>', 'expired');
+  }
   const amt = usd(c.amountMicro);
   const who = '<div class="from"><span class="fromrow">' + avatarHtml(null, c.from, 'sm') + '<span>' + esc(c.from) + '</span></span></div>';
   if (c.status === 'pending') return card(who + '<div class="amt">' + esc(amt) + '</div><p>is on the way. This payment is not ready yet, check back in a minute.</p>', 'pending');
@@ -41,7 +46,7 @@ async function main() {
   if (c.status === 'returned') return card('<h2>Payment taken back</h2><div class="amt">' + esc(amt) + '</div><p>' + esc(c.from) + ' took this payment back, so it can no longer be claimed.</p><div class="rows facts"><div class="r"><span>Sent by</span><b>' + esc(c.from) + '</b></div><div class="r"><span>Sent</span><b>' + esc(fmtDateTime(c.sentAt)) + '</b></div><div class="r"><span>Taken back</span><b>' + esc(fmtDateTime(c.returnedAt)) + '</b></div></div><a class="btn" href="/">Go to DOVI</a>', 'returned');
   if (c.status === 'expired') return card('<h2>This payment expired</h2><p>It was not claimed in time. The sender can take it back, or send it again.</p>', 'expired');
   const forX = c.kind === 'x';
-  card(who + '<div class="sent">sent you</div><div class="amt" id="amt">' + esc(amt) + '</div>' + recipientCard({ profile: c.toProfile, label: c.to, hasAccount: false }, { compact: true }) + '<p class="exp">' + esc(inTime(c.expiry)) + '</p>' + (c.note ? '<p class="cnote">&ldquo;' + esc(c.note) + '&rdquo;</p>' : '') + (c.lockUntil ? '<p class="lockline">Locked for you. The sender cannot take this back before ' + esc(fmtDateTime(c.lockUntil * 1000)) + '.</p>' : '') + (c.awaitingRelease ? '<div class="warn" role="status">' + (c.autoReleaseRule === 'time' && c.autoReleaseAt ? 'This payment opens automatically on ' + esc(fmtDateTime(c.autoReleaseAt * 1000)) + '. It stays safe in escrow for you until then.' : c.autoReleaseRule === 'post' ? 'This payment opens automatically once your post has been up long enough. It stays safe in escrow for you.' : 'The sender approves this payment before you can claim it. Check back soon. It stays safe in escrow for you.') + '</div>' : '') + '<div id="act"><button class="btn block mint lg" id="cl" type="button"' + (c.awaitingRelease ? ' disabled' : '') + '>' + (c.awaitingRelease ? 'Waiting for approval' : 'Claim ' + esc(amt)) + '</button><p class="hint">' + (forX ? 'Sign in as ' + esc(c.to) + ' on X to claim.' : 'Sign in with ' + esc(c.to) + ' to claim.') + '</p></div><div id="m" class="err" role="alert" hidden></div>');
+  card(who + '<div class="sent">sent you</div><div class="amt" id="amt">' + esc(amt) + '</div>' + recipientCard({ profile: c.toProfile, label: c.to, hasAccount: false }, { compact: true }) + '<p class="exp">' + esc(inTime(c.expiry)) + '</p>' + (c.note ? '<div class="giftnote" role="note"><span class="giftnote-star" aria-hidden="true">✦</span><div class="giftnote-body"><span class="giftnote-label">A note from ' + esc(c.from) + '</span><p class="giftnote-text">&ldquo;' + esc(c.note) + '&rdquo;</p></div></div>' : '') + (c.lockUntil ? '<p class="lockline">Locked for you. The sender cannot take this back before ' + esc(fmtDateTime(c.lockUntil * 1000)) + '.</p>' : '') + (c.awaitingRelease ? '<div class="warn" role="status">' + (c.autoReleaseRule === 'time' && c.autoReleaseAt ? 'This payment opens automatically on ' + esc(fmtDateTime(c.autoReleaseAt * 1000)) + '. It stays safe in escrow for you until then.' : c.autoReleaseRule === 'post' ? 'This payment opens automatically once your post has been up long enough. It stays safe in escrow for you.' : 'The sender approves this payment before you can claim it. Check back soon. It stays safe in escrow for you.') + '</div>' : '') + '<div id="act"><button class="btn block mint lg" id="cl" type="button"' + (c.awaitingRelease ? ' disabled' : '') + '>' + (c.awaitingRelease ? 'Waiting for approval' : 'Claim ' + esc(amt)) + '</button><p class="hint">' + (forX ? 'Sign in as ' + esc(c.to) + ' on X to claim.' : 'Sign in with ' + esc(c.to) + ' to claim.') + '</p></div><div id="m" class="err" role="alert" hidden></div>');
   const msg = $('#m');
   $('#cl').addEventListener('click', async (ev) => {
     const btn = ev.currentTarget;
@@ -62,10 +67,25 @@ async function main() {
       setStep('wallet', 'done');
       at = 'claim'; setStep('claim', 'active', 'Approve in your account. Network fees are covered.');
       const p = await api('/api/claims/' + fullId + '/prepare-claim', { method: 'POST', body: { address } });
-      await wallet.sendCalls([{ to: p.tx.to, data: p.tx.data }]);
-      let n = 0;
-      setStep('claim', 'active', 'Waiting for the network');
-      await until(() => { n++; if (n > 1) setStep('claim', 'active', 'Still confirming, check ' + n); return api('/api/claims/' + fullId + '/claimed', { method: 'POST', body: {} }); }, { tries: 40, delay: 2000 });
+      let relayed = false;
+      let sent = null;
+      try {
+        sent = await wallet.sendCalls([{ to: p.tx.to, data: p.tx.data }]);
+      } catch (sendErr) {
+        const msgStr = String(sendErr && sendErr.message || sendErr || '');
+        if (/insufficient balance|useroperation|precheck failed|paymaster|sponsor|failed to send user operation/i.test(msgStr)) {
+          setStep('claim', 'active', 'Covering network fee for you...');
+          await api('/api/claims/' + fullId + '/relay-claim', { method: 'POST', body: { address } });
+          relayed = true;
+        } else {
+          throw sendErr;
+        }
+      }
+      if (!relayed) {
+        let n = 0;
+        setStep('claim', 'active', 'Waiting for the network');
+        await until(() => { n++; if (n > 1) setStep('claim', 'active', 'Still confirming, check ' + n); return api('/api/claims/' + fullId + '/claimed', { method: 'POST', body: { txHash: (sent && sent.hash) || undefined } }); }, { tries: 40, delay: 2000 });
+      }
       setStep('claim', 'done'); setStep('done', 'done');
       await new Promise((r) => setTimeout(r, 650));
       card('<div class="okmark" aria-hidden="true"><svg viewBox="0 0 52 52" width="64" height="64"><circle cx="26" cy="26" r="24" fill="none" stroke="currentColor" stroke-width="3" class="oc"/><path d="M15 27l8 8 14-16" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" class="op"/></svg></div><h2>You got</h2><div class="amt" id="amt">' + esc(amt) + '</div><p>It is in your new DOVI account. No wallet to install and no seed phrase.</p><a class="btn mint lg" href="/app">Open DOVI</a><button class="btn block ghost" id="rcp" type="button" style="margin-top:10px">Download receipt</button>', 'claimed', 34);

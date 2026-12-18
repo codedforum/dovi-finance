@@ -1,7 +1,7 @@
-import { api } from './api.js?v=22c82d45fc';
-import { esc, usd, validAmount } from './format.js?v=22c82d45fc';
-import { sheet, busy, copy, errorText, toast } from './ui.js?v=22c82d45fc';
-import { linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=22c82d45fc';
+import { api } from './api.js?v=dbf246e27a';
+import { esc, usd, validAmount } from './format.js?v=dbf246e27a';
+import { sheet, busy, copy, errorText, toast } from './ui.js?v=dbf246e27a';
+import { linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=dbf246e27a';
 
 const short = (a) => a.slice(0, 6) + '…' + a.slice(-4);
 
@@ -50,10 +50,15 @@ export async function openChainWithdraw(session, { onDone = null } = {}) {
       s.set('<div class="rv"><h2>Withdrawing</h2>' + stepsHtml(steps, 'NEAR Intents') + '<div class="rv-foot" id="rf">Keep this window open.</div></div>');
       const step = stepper(s.el); s.lock(true);
       let last = 'send';
+      let submitted = false;
       try {
         await sendAndConfirm({
           txs: [p.tx],
-          confirm: async () => {
+          confirm: async (txHash) => {
+            if (txHash && !submitted) {
+              submitted = true;
+              await api('/api/intents/' + p.id + '/submit', { method: 'POST', body: { txHash } }).catch(() => {});
+            }
             const cur = await api('/api/intents/' + p.id);
             if (cur.status === 'success') return cur;
             if (['refunded', 'failed', 'incomplete'].includes(cur.status)) throw new Error('The rail could not finish. The USDC returns to your DOVI account.');

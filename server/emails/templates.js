@@ -71,12 +71,12 @@ const T = {
       text: fromName + ' sent you ' + amt + ' on DOVI.\n\nClaim it by signing in with this email address. There is no wallet to install and no seed phrase.\nIt expires ' + exp + '. After that the sender can take it back.\n\n' + link + '\n\n' + SAFETY + '\n',
     };
   },
-  tokenInvite({ fromName, amountText, link, expiry, now = Date.now() }) {
+  tokenInvite({ fromName, amountText, link, expiry, now = Date.now(), gift = false }) {
     const exp = when(expiry, now);
     return {
-      subject: 'Someone sent you ' + amountText + ' on DOVI',
-      html: layout({ preheader: 'Open it and claim it with one login.', title: esc(fromName) + ' sent you ' + esc(amountText), bodyHtml: p('Claim it by signing in with this email address. There is no wallet to install and no seed phrase.') + p('This payment expires ' + esc(exp) + '. After that the sender can take it back.'), cta: 'Claim ' + esc(amountText), ctaHref: link, small: 'If the button does not work, copy this link into your browser:<br>' + esc(link) }),
-      text: fromName + ' sent you ' + amountText + ' on DOVI.\n\nClaim it by signing in with this email address. There is no wallet to install and no seed phrase.\nIt expires ' + exp + '. After that the sender can take it back.\n\n' + link + '\n\n' + SAFETY + '\n',
+      subject: gift ? fromName + ' sent you a gift: ' + amountText : 'Someone sent you ' + amountText + ' on DOVI',
+      html: layout({ preheader: 'Open it and claim it with one login.', title: esc(fromName) + (gift ? ' gifted you ' : ' sent you ') + esc(amountText), bodyHtml: p('Claim it by signing in with this email address. There is no wallet to install and no seed phrase.') + p('This ' + (gift ? 'gift' : 'payment') + ' expires ' + esc(exp) + '. After that the sender can take it back.'), cta: 'Claim ' + esc(amountText), ctaHref: link, small: 'If the button does not work, copy this link into your browser:<br>' + esc(link) }),
+      text: fromName + (gift ? ' gifted you ' : ' sent you ') + amountText + ' on DOVI.\n\nClaim it by signing in with this email address. There is no wallet to install and no seed phrase.\nIt expires ' + exp + '. After that the sender can take it back.\n\n' + link + '\n\n' + SAFETY + '\n',
     };
   },
   recoveryNotice({ title, body, cancelLink }) {

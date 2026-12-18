@@ -1,9 +1,9 @@
-import { api } from './api.js?v=22c82d45fc';
-import { esc, usd, timeAgo } from './format.js?v=22c82d45fc';
-import { approve as approveSend, review, previewHtml, successHtml, microToDecimal } from './send.js?v=22c82d45fc';
-import { busy, copy, errorText, toast } from './ui.js?v=22c82d45fc';
-import { openAddMoney } from './addmoney.js?v=22c82d45fc';
-import { nairaOptions, openNairaSell } from './naira.js?v=22c82d45fc';
+import { api } from './api.js?v=dbf246e27a';
+import { esc, usd, timeAgo } from './format.js?v=dbf246e27a';
+import { approve as approveSend, review, previewHtml, successHtml, microToDecimal } from './send.js?v=dbf246e27a';
+import { busy, copy, errorText, toast } from './ui.js?v=dbf246e27a';
+import { openAddMoney } from './addmoney.js?v=dbf246e27a';
+import { nairaOptions, openNairaSell } from './naira.js?v=dbf246e27a';
 
 const I = {
   wallet: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3"/><path d="M4 7.5V17a2 2 0 0 0 2 2h12.5a1.5 1.5 0 0 0 1.5-1.5v-8A1.5 1.5 0 0 0 18.5 8H6.5A2.5 2.5 0 0 1 4 5.5"/><circle cx="16" cy="13.5" r="1.1"/></svg>',
@@ -74,6 +74,7 @@ export function renderAgent(root, session) {
       if (r.intent === 'help') { thinking.classList.add('wide'); thinking.innerHTML = welcomeHtml(); return; }
       if (r.intent === 'balance') {
         const { address } = session;
+        if (!address) { thinking.innerHTML = noteHtml('Your wallet is still connecting. Try again in a moment.', 'soft'); return; }
         const [b, cfg] = await Promise.all([api('/api/wallet/balance?address=' + encodeURIComponent(address)), api('/api/public/cdp-config').catch(() => ({}))]);
         thinking.innerHTML = balanceHtml(b.micro, cfg && cfg.testnet ? 'Base Sepolia' : 'Base'); return;
       }
@@ -101,6 +102,7 @@ export function renderAgent(root, session) {
           const a = await api('/api/agent/' + r.intentId + '/approve', { method: 'POST', body: {} });
           if (!a.ok) { thinking.classList.remove('wide'); thinking.innerHTML = noteHtml(a.message, 'soft'); return; }
           if (a.action.type === 'create_request') { await api('/api/requests', { method: 'POST', body: { to: a.action.label, amount: microToDecimal(a.action.amountMicro), note: a.action.note } }); thinking.classList.remove('wide'); thinking.innerHTML = '<div class="ask-done"><span>' + I.send + '</span><b>Request sent</b><p>We asked ' + esc(a.action.label) + ' for ' + esc(usd(a.action.amountMicro)) + '.</p></div>'; return; }
+          if (!session.address) { thinking.classList.remove('wide'); thinking.innerHTML = noteHtml('Your wallet is still connecting. Try again in a moment.', 'soft'); return; }
           const rv = await review({ to: a.action.label, amount: microToDecimal(a.action.amountMicro), note: a.action.note }, session);
           const res = await busy(apBtn, () => approveSend(rv, session));
           thinking.innerHTML = successHtml(res);

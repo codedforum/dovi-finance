@@ -1,7 +1,7 @@
-import { api } from './api.js?v=22c82d45fc';
-import { esc, usd, timeAgo, validAmount } from './format.js?v=22c82d45fc';
-import { busy, copy, errorText, toast, sheet } from './ui.js?v=22c82d45fc';
-import { confetti } from './fx.js?v=22c82d45fc';
+import { api } from './api.js?v=dbf246e27a';
+import { esc, usd, timeAgo, validAmount } from './format.js?v=dbf246e27a';
+import { busy, copy, errorText, toast, sheet, loadQr } from './ui.js?v=dbf246e27a';
+import { confetti } from './fx.js?v=dbf246e27a';
 
 const IC = {
   link: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>',
@@ -19,16 +19,6 @@ const ART_SVG = '<svg class="lk-art" viewBox="0 0 120 120" fill="none" aria-hidd
   + '<circle cx="26" cy="84" r="3.5" fill="#d8ffe9" opacity=".7" class="lk-dot"/>'
   + '</svg>';
 
-function loadQr() {
-  if (window.qrcode) return Promise.resolve(window.qrcode);
-  return new Promise((res, rej) => {
-    const el = document.createElement('script');
-    el.src = '/js/qrcode.min.js';
-    el.onload = () => res(window.qrcode);
-    el.onerror = rej;
-    document.head.appendChild(el);
-  });
-}
 
 function qrSvg(qrcode, text) {
   const q = qrcode(0, 'M');
@@ -233,7 +223,7 @@ export async function renderLinks(root, session) {
         addItemBtn.addEventListener('click', () => {
           const div = document.createElement('div');
           div.className = 'item-row lk-grid3';
-          div.innerHTML = '<input class="input item-desc" placeholder="Item description" required><input class="input item-qty" type="number" min="1" value="1" placeholder="Qty"><input class="input item-price" placeholder="Unit Price"><button class="btn sm ghost rm-item-btn" type="button" style="color:#b91c1c">×</button>';
+          div.innerHTML = '<input class="input item-desc" aria-label="Item description" placeholder="Item description" required><input class="input item-qty" aria-label="Quantity" type="number" min="1" value="1" placeholder="Qty"><input class="input item-price" aria-label="Unit price" placeholder="Unit Price"><button class="btn sm ghost rm-item-btn" type="button" aria-label="Remove item" style="color:#b91c1c">×</button>';
           div.querySelector('.rm-item-btn').addEventListener('click', () => div.remove());
           itemsContainer.appendChild(div);
         });

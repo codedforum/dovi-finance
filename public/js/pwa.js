@@ -1,6 +1,7 @@
 // DOVI app layer: service worker, install sheet, update toast, standalone polish and phone notifications.
 // Loaded on every page. Never runs over sign-in, payment or claim flows.
-import { api } from './api.js?v=22c82d45fc';
+import { esc } from './format.js?v=dbf246e27a';
+import { api } from './api.js?v=dbf246e27a';
 
 const LS = (() => { try { const k = '__dovi_t'; localStorage.setItem(k, '1'); localStorage.removeItem(k); return localStorage; } catch { return null; } })();
 const get = (k) => (LS ? LS.getItem(k) : null);
@@ -15,7 +16,6 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const standalone = () => matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches || navigator.standalone === true;
 const BLOCKED_PATH = /^\/(?:claim|c|pay|p|r|g|i|invoice|judges|data-request|unsubscribe)(?:\/|$)/;
 const BLOCKED_HASH = /^#(?:announce|send|withdraw|batch|addmoney|payroll|invoices|autopay|swap)\b/;
-const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let deferred = null;
 let sheetOpen = false;
@@ -24,7 +24,7 @@ const html = document.documentElement;
 /* ---------- styles ---------- */
 function ensureCss() {
   if (document.querySelector('link[data-pwa-css]')) return;
-  const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = '/pwa.css?v=22c82d45fc'; l.dataset.pwaCss = '1'; document.head.appendChild(l);
+  const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = '/pwa.css?v=dbf246e27a'; l.dataset.pwaCss = '1'; document.head.appendChild(l);
 }
 
 /* ---------- standalone polish ---------- */
@@ -55,11 +55,16 @@ function busy() {
   return false;
 }
 
-const TABS = ['home', 'send', 'money', 'business', 'you', ''];
+/* Read the tabs from the bar itself instead of keeping a second list here. The old copy had drifted:
+   it showed a back button on Stocks, which is a tab, and none on More, which is one too. */
+const tabKeys = () => { const t = [...document.querySelectorAll('.tabbar .tab')].map((x) => x.dataset.t).filter(Boolean); return t.length ? t : ['home', 'send', 'stocks', 'money', 'more']; };
 function mountStandaloneChrome() {
-  if (!standalone()) return;
   const onApp = location.pathname === '/app' || location.pathname === '/app/';
+  /* The back button is not a standalone-only thing: on a phone, every screen behind More needs a
+     way back, and the tab bar sends you to the parent tab rather than where you came from. It is
+     mounted in the browser too, and hidden by CSS on a wide screen where the sidebar is always there. */
   if (onApp) {
+    ensureCss();
     const tb = document.querySelector('.topbar .in');
     if (tb && !document.getElementById('pwa-back')) {
       const b = document.createElement('button');
@@ -67,11 +72,12 @@ function mountStandaloneChrome() {
       b.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
       b.addEventListener('click', () => { if (history.length > 1) history.back(); else location.hash = 'home'; });
       tb.prepend(b);
-      const sync = () => { const h = location.hash.replace(/^#/, '').split(/[?&]/)[0]; b.hidden = TABS.includes(h); html.classList.toggle('pwa-subscreen', !b.hidden); };
+      const sync = () => { const h = location.hash.replace(/^#/, '').split(/[?&]/)[0] || 'home'; b.hidden = tabKeys().includes(h); html.classList.toggle('pwa-subscreen', !b.hidden); };
       addEventListener('hashchange', sync); sync();
     }
     return;
   }
+  if (!standalone()) return;
   if (document.querySelector('.pwa-dock')) return;
   const dock = document.createElement('nav');
   dock.className = 'pwa-dock'; dock.setAttribute('aria-label', 'App');
@@ -181,7 +187,7 @@ async function nativeInstall(s) {
 function iosSteps() {
   if (inApp) {
     return '<h2 id="pwa-t">Open DOVI in Safari first</h2><p class="pwa-sub">This in-app browser cannot add apps. Tap the menu, choose <b>Open in Safari</b>, then add DOVI from there.</p>' +
-      '<ol class="pwa-steps"><li><span class="pwa-n">1</span><span>Tap <b>&middot;&middot;&middot;</b> or the compass icon</span></li><li><span class="pwa-n">2</span><span>Choose <b>Open in Safari</b> or <b>Open in browser</b></span></li><li><span class="pwa-n">3</span><span>Tap Share, then <b>Add to Home Screen</b></span></li></ol>' +
+      '<ol class="pwa-steps"><li><span class="pwa-n">1</span><span>Tap <b>&#8230;</b> or the compass icon</span></li><li><span class="pwa-n">2</span><span>Choose <b>Open in Safari</b> or <b>Open in browser</b></span></li><li><span class="pwa-n">3</span><span>Tap Share, then <b>Add to Home Screen</b></span></li></ol>' +
       '<div class="pwa-acts"><button class="pwa-btn pwa-primary" type="button" data-copy>Copy link</button><button class="pwa-btn ghost" type="button" data-later>Not now</button></div>';
   }
   return '<h2 id="pwa-t">Add DOVI to your Home Screen</h2><p class="pwa-sub">Two taps and DOVI opens full screen, like a real app.</p>' +
@@ -362,7 +368,7 @@ const STATE_COPY = {
 
 const CATS = [['money', 'Money', 'Received, sent, deposits, withdrawals, cash outs.'], ['links', 'Links and invoices', 'Paid invoices and payment requests.'], ['claims', 'Claims and giveaways', 'Opened, claimed, expiring, winners.'], ['news', 'News and live Naira rates', 'Live USD to Naira updates every 4 hours and product news.'], ['security', 'Security', 'New sign-ins, PIN changes, new addresses. Always on.']];
 async function openPushSettings() {
-  const s = openSheet('<h2 id="pwa-t">Phone notifications</h2>' + art('bell', '') + '<p class="pwa-sub" id="pwa-ps">Checking this device...</p><div class="pwa-rows" id="pwa-pr" hidden><label class="pwa-row"><span><b>Notifications on this device</b><small>Pop-ups on this phone when the app is closed.</small></span><input type="checkbox" role="switch" id="pwa-on"></label><label class="pwa-row"><span><b>Show amounts</b><small>Off keeps your lock screen private: "You received money in DOVI".</small></span><input type="checkbox" role="switch" id="pwa-amt"></label></div><div class="pwa-rows" id="pwa-cats" hidden><p class="pwa-cap">What to hear about, here and in the app</p>' + CATS.map(([k, t, d]) => '<label class="pwa-row"><span><b>' + t + '</b><small>' + d + '</small></span><input type="checkbox" role="switch" data-cat="' + k + '"' + (k === 'security' ? ' checked disabled' : '') + '></label>').join('') + '</div><div class="pwa-acts"><button class="pwa-btn ghost" type="button" id="pwa-test" hidden>Send a test</button><button class="pwa-btn pwa-primary" type="button" id="pwa-done">Done</button></div>', { label: 'Phone notifications' });
+  const s = openSheet('<h2 id="pwa-t">Phone notifications</h2>' + art('bell', '') + '<p class="pwa-sub" id="pwa-ps">Checking this device...</p><div class="pwa-rows" id="pwa-pr" hidden><label class="pwa-row"><span><b>Notifications on this device</b><small>Pop-ups on this phone when the app is closed.</small></span><input type="checkbox" role="switch" id="pwa-on"></label><label class="pwa-row"><span><b>Show sender names</b><small>Amounts always show. Turn this on to also show who sent it.</small></span><input type="checkbox" role="switch" id="pwa-amt"></label></div><div class="pwa-rows" id="pwa-cats" hidden><p class="pwa-cap">What to hear about, here and in the app</p>' + CATS.map(([k, t, d]) => '<label class="pwa-row"><span><b>' + t + '</b><small>' + d + '</small></span><input type="checkbox" role="switch" data-cat="' + k + '"' + (k === 'security' ? ' checked disabled' : '') + '></label>').join('') + '</div><div class="pwa-acts"><button class="pwa-btn ghost" type="button" id="pwa-test" hidden>Send a test</button><button class="pwa-btn pwa-primary" type="button" id="pwa-done">Done</button></div>', { label: 'Phone notifications' });
   const $ = (id) => s.el.querySelector('#' + id);
   const paint = (st) => {
     $('pwa-ps').textContent = STATE_COPY[st.state] || '';

@@ -1,9 +1,9 @@
-import { api } from './api.js?v=22c82d45fc';
-import { usd, esc } from './format.js?v=22c82d45fc';
-import { icon, iconTile } from './icons.js?v=22c82d45fc';
-import { openAddMoney } from './addmoney.js?v=22c82d45fc';
-import { nairaOptions, openNairaSell } from './naira.js?v=22c82d45fc';
-import { toast } from './ui.js?v=22c82d45fc';
+import { api } from './api.js?v=dbf246e27a';
+import { usd, esc } from './format.js?v=dbf246e27a';
+import { icon, iconTile } from './icons.js?v=dbf246e27a';
+import { openAddMoney } from './addmoney.js?v=dbf246e27a';
+import { nairaOptions, openNairaSell } from './naira.js?v=dbf246e27a';
+import { toast } from './ui.js?v=dbf246e27a';
 
 function statUsd(v) {
   try {
@@ -125,8 +125,4 @@ export async function renderMoney(root, session, { go }) {
   }).catch(() => {});
   load();
   return Promise.resolve();
-}
-
-export function moneyTeaser() {
-  return '<span class="chip live"><span class="pulse-dot"></span>' + esc('Naira ready') + '</span>';
 }

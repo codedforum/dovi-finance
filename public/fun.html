@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f7f3e5">
+<title>Your dollar's big trip | DOVI</title>
+<meta name="description" content="A tiny animated adventure: send a dollar, watch it snooze in escrow on Base, then wake up in someone else's wallet.">
+<link rel="canonical" href="https://dovi.finance/fun">
+<meta name="twitter:site" content="@DoviFinance">
+<link rel="icon" href="/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/dovi.css?v=dbf246e27a">
+<style>
+:root{
+  --fun-ink:#10251b;--fun-ink-soft:#345244;--fun-paper:#f7f3e5;--fun-card:#fffaf0;--fun-mint:#24e47d;--fun-mint-soft:#c8f7d3;
+  --fun-blue:#245cff;--fun-gold:#ffd75c;--fun-coral:#ff765e;--fun-lilac:#cab8ff;--fun-line:rgba(16,37,27,.16);
+  --fun-display:"Fraunces",Georgia,serif;--fun-sans:"Inter",system-ui,sans-serif;--fun-mono:"JetBrains Mono",ui-monospace,monospace;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;scroll-behavior:smooth}
+body{margin:0;background:var(--fun-paper);color:var(--fun-ink);font:16px/1.65 var(--fun-sans);overflow-x:clip;
+  background-image:radial-gradient(rgba(16,37,27,.085) 1px,transparent 1.25px);background-size:22px 22px}
+a{color:inherit}
+button,summary{font:inherit;color:inherit}
+button{cursor:pointer}
+a:focus-visible,button:focus-visible,summary:focus-visible{outline:4px solid var(--fun-blue);outline-offset:4px;border-radius:10px}
+::selection{background:var(--fun-ink);color:var(--fun-paper)}
+.skip{position:absolute;left:16px;top:-80px;z-index:100;background:var(--fun-ink);color:var(--fun-paper);padding:10px 16px;border-radius:0 0 12px 12px;font-weight:700}
+.skip:focus{top:0}
+.wrap{width:min(1120px,calc(100% - 40px));margin-inline:auto}
+.topwrap{position:sticky;top:0;z-index:30;background:var(--fun-paper);border-bottom:2px solid var(--fun-ink)}
+.top{min-height:64px;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;font:900 24px/1 var(--fun-display);letter-spacing:-.035em}
+.brand em{display:inline-block;font:800 11px/1.2 var(--fun-sans);letter-spacing:.13em;text-transform:uppercase;background:var(--fun-mint);border:2px solid var(--fun-ink);border-radius:990px;padding:5px 8px;transform:rotate(-4deg)}
+.toplink{display:inline-flex;align-items:center;gap:8px;text-decoration:none;font-weight:800;padding-bottom:2px;border-bottom:2px solid var(--fun-ink)}
+.toplink svg{width:16px;height:16px;transition:transform .18s ease}
+.toplink:hover svg{transform:translate(3px,-3px)}
+
+/* the opening scene */
+.hero{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr);align-items:center;gap:clamp(24px,5vw,64px);padding:clamp(48px,7vw,92px) 0 clamp(48px,7vw,96px)}
+.hero h1{font:900 clamp(3.1rem,7.8vw,6rem)/.93 var(--fun-display);letter-spacing:-.035em;margin:0;text-wrap:balance}
+.hero h1 .trip-word{white-space:nowrap;text-decoration:underline;text-decoration-color:var(--fun-gold);text-decoration-thickness:.105em;text-underline-offset:.08em;text-decoration-skip-ink:none}
+.lede{margin:26px 0 0;max-width:43ch;font-size:clamp(17px,1.7vw,20px);line-height:1.58;color:var(--fun-ink-soft)}
+.hero-btns{margin-top:28px;display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:54px;padding:0 24px;border:2.5px solid var(--fun-ink);border-radius:999px;text-decoration:none;font-weight:800;font-size:16px;line-height:1.1;background:var(--fun-card);color:var(--fun-ink);box-shadow:4px 4px 0 var(--fun-ink);transition:transform .15s ease,box-shadow .15s ease}
+.btn:hover{transform:translate(-2px,-2px);box-shadow:6px 6px 0 var(--fun-ink)}
+.btn:active{transform:translate(2px,2px);box-shadow:2px 2px 0 var(--fun-ink)}
+.btn-main{background:var(--fun-mint)}
+.btn-small{min-height:44px;padding:0 18px;font-size:14px;box-shadow:3px 3px 0 var(--fun-ink)}
+.btn svg{width:18px;height:18px;flex:none}
+.hero-art{position:relative;min-height:500px;overflow:clip;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.sun{position:absolute;top:50%;left:50%;width:min(100%,440px);aspect-ratio:1;transform:translate(-50%,-53%);border-radius:50%;background:var(--fun-gold);border:2.5px solid var(--fun-ink);box-shadow:8px 8px 0 rgba(16,37,27,.16)}
+.rays{position:absolute;top:50%;left:50%;width:112%;height:112%;transform:translate(-50%,-53%);animation:spin 46s linear infinite;pointer-events:none}
+@keyframes spin{to{transform:translate(-50%,-53%) rotate(360deg)}}
+.hero-art .sticker{position:absolute;z-index:2;pointer-events:none;filter:drop-shadow(2px 3px 0 rgba(16,37,27,.18))}
+.sticker--a{left:4%;top:17%;width:66px;transform:rotate(-16deg)}
+.sticker--b{right:0;top:22%;width:70px;transform:rotate(12deg)}
+.sticker--c{right:13%;bottom:13%;width:48px;transform:rotate(8deg)}
+.coin{position:relative;z-index:3;width:min(72vw,328px);aspect-ratio:1;border:0;border-radius:50%;background:none;padding:0;font:inherit}
+.coin-svg{display:block;width:100%;height:100%;overflow:visible;filter:drop-shadow(0 18px 0 rgba(16,37,27,.11))}
+.coin:hover .coin-svg{transform:translateY(-5px) rotate(-1.5deg)}
+.coin-svg{transition:transform .2s cubic-bezier(.2,.8,.2,1)}
+.coin:active .coin-svg{transform:scale(.96)}
+.coin.is-flipping .coin-svg{animation:flip .72s cubic-bezier(.2,.8,.25,1) both}
+@keyframes flip{0%{transform:translateY(0) rotateX(0) scale(1)}42%{transform:translateY(-32px) rotateX(180deg) scale(1.04)}100%{transform:translateY(0) rotateX(360deg) scale(1)}}
+.coin .coin-rise{animation:breathe 4.1s ease-in-out infinite alternate}
+@keyframes breathe{from{transform:translateY(0)}to{transform:translateY(-4px)}}
+.coin .arm-wave{transform-origin:270px 194px;animation:wave 2.7s ease-in-out infinite alternate}
+@keyframes wave{from{transform:rotate(-4deg)}to{transform:rotate(10deg)}}
+.coin .eyes{transform-origin:180px 145px;animation:blink 5.3s infinite}
+@keyframes blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.08)}}
+.coin-cta{position:absolute;left:50%;top:100%;transform:translate(-50%,-14px) rotate(-3deg);background:var(--fun-ink);color:var(--fun-paper);border-radius:999px;padding:7px 14px;font:800 12px/1 var(--fun-sans);letter-spacing:.09em;text-transform:uppercase;white-space:nowrap;z-index:4}
+.speech{position:relative;z-index:4;margin:34px 0 0;min-height:2.7em;max-width:30ch;text-align:center;font:600 clamp(18px,2vw,24px)/1.2 var(--fun-display);letter-spacing:-.02em;background:var(--fun-card);border:2.5px solid var(--fun-ink);border-radius:20px;padding:12px 18px;box-shadow:4px 4px 0 rgba(16,37,27,.16);transition:transform .18s ease}
+.speech.in{animation:speech-pop .24s cubic-bezier(.2,.8,.2,1) both}
+@keyframes speech-pop{from{transform:translateY(5px) rotate(-.8deg) scale(.98)}to{transform:none}}
+.speech::before{content:"";position:absolute;left:50%;top:-12px;width:20px;height:20px;background:var(--fun-card);border-left:2.5px solid var(--fun-ink);border-top:2.5px solid var(--fun-ink);transform:translateX(-50%) rotate(45deg)}
+.flip-count{margin:12px 0 0;min-height:1.4em;font:600 12px/1.2 var(--fun-mono);letter-spacing:.02em;color:var(--fun-ink-soft)}
+.spark{position:fixed;width:11px;height:11px;border:2px solid var(--fun-ink);border-radius:50%;pointer-events:none;z-index:60;animation:spark .72s cubic-bezier(.15,.8,.3,1) forwards}
+.spark.square{border-radius:3px;transform:rotate(20deg)}
+@keyframes spark{to{transform:translate(var(--dx),var(--dy)) rotate(var(--rot)) scale(.25);opacity:0}}
+
+/* moving strip */
+.ribbon{border-block:2.5px solid var(--fun-ink);background:var(--fun-ink);color:var(--fun-paper);overflow:hidden}
+.ribbon-track{display:flex;width:max-content;animation:ribbon 38s linear infinite}
+.ribbon-group{display:flex;align-items:center;gap:24px;padding:14px 24px 14px 0;flex:none;font:600 clamp(17px,2vw,23px)/1.1 var(--fun-display);letter-spacing:-.01em}
+.ribbon-group b{font:800 12px/1 var(--fun-sans);letter-spacing:.14em;text-transform:uppercase;color:var(--fun-mint)}
+.ribbon-group svg{width:18px;height:18px;flex:none;color:var(--fun-gold)}
+@keyframes ribbon{to{transform:translateX(-50%)}}
+
+/* the trip */
+.trip-sec{padding:96px 0 24px}
+.sec-head{max-width:700px}
+.sec-head h2,.curious h2,.end h2{margin:0;font:900 clamp(2.6rem,5.8vw,4.75rem)/.98 var(--fun-display);letter-spacing:-.035em;text-wrap:balance}
+.sec-head p{margin:18px 0 0;max-width:46ch;color:var(--fun-ink-soft);font-size:clamp(17px,1.7vw,19px)}
+.trip{list-style:none;padding:0;margin:42px 0 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px}
+.stop{position:relative;display:flex;flex-direction:column;min-width:0;background:var(--fun-card);border:2.5px solid var(--fun-ink);border-radius:28px;padding:18px 18px 22px;box-shadow:8px 8px 0 rgba(16,37,27,.15);transition:transform .25s ease,box-shadow .25s ease,background .25s ease}
+.stop:hover{transform:translateY(-5px) rotate(-.35deg);box-shadow:9px 12px 0 rgba(16,37,27,.15)}
+.stop.is-live{background:var(--fun-mint-soft);box-shadow:8px 8px 0 var(--fun-blue)}
+.stop:nth-child(2).is-live{background:var(--fun-lilac)}
+.stop:nth-child(3).is-live{background:#dbe7ff}
+.stop-num{display:inline-flex;align-items:center;justify-content:center;align-self:flex-start;justify-self:start;min-width:34px;height:34px;padding:0 8px;border:2px solid var(--fun-ink);border-radius:999px;background:var(--fun-paper);font:700 13px/1 var(--fun-mono)}
+.stop-art{display:block;margin:18px 0 16px;border:2px solid var(--fun-ink);border-radius:20px;overflow:hidden;background:#e3efff}
+.stop:nth-child(1) .stop-art{background:var(--fun-gold)}
+.stop:nth-child(2) .stop-art{background:var(--fun-lilac)}
+.stop:nth-child(3) .stop-art{background:#cbe5ff}
+.stop-art svg{display:block;width:100%;height:auto}
+.stop h3{margin:0;font:700 clamp(1.55rem,2.7vw,2rem)/1.02 var(--fun-display);letter-spacing:-.02em}
+.stop p{margin:12px 0 0;color:var(--fun-ink-soft);font-size:15px;line-height:1.55}
+.stop .floaty{animation:floaty 3.2s ease-in-out infinite alternate}
+.stop:nth-child(2) .floaty{animation-delay:.6s}
+.stop:nth-child(3) .floaty{animation-delay:1.1s}
+@keyframes floaty{from{transform:translateY(0)}to{transform:translateY(-5px)}}
+.trip-controls{margin-top:26px;display:flex;flex-wrap:wrap;align-items:center;gap:14px}
+.trip-status{margin:0;font:600 12px/1.4 var(--fun-mono);color:var(--fun-ink-soft)}
+
+/* what-if machine */
+.curious{padding:94px 0 72px;border-top:2.5px solid var(--fun-ink);margin-top:74px}
+.curious-top{display:flex;flex-direction:column;align-items:flex-start;gap:18px}
+.curious .arc{display:inline-block;font:700 15px/1.2 var(--fun-mono);color:var(--fun-ink-soft)}
+.no-break{white-space:nowrap}
+.whatif-list{margin:30px 0 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+.whatif{min-width:0;border:2.5px solid var(--fun-ink);border-radius:19px;background:var(--fun-card);box-shadow:5px 5px 0 rgba(16,37,27,.15);overflow:hidden}
+.whatif summary{display:flex;align-items:center;gap:12px;padding:18px 20px;list-style:none;font:700 clamp(1.12rem,1.8vw,1.35rem)/1.15 var(--fun-display);letter-spacing:-.015em}
+.whatif summary::-webkit-details-marker{display:none}
+.whatif summary:hover{background:#fff}
+.whatif .star{width:20px;height:20px;flex:none;color:var(--fun-blue)}
+.whatif .plus{margin-left:auto;flex:none;width:24px;height:24px;position:relative}
+.whatif .plus::before,.whatif .plus::after{content:"";position:absolute;left:50%;top:50%;width:14px;height:2.5px;background:var(--fun-ink);border-radius:2px;transform:translate(-50%,-50%);transition:transform .2s ease}
+.whatif .plus::after{transform:translate(-50%,-50%) rotate(90deg)}
+.whatif[open] .plus::after{transform:translate(-50%,-50%) rotate(0deg)}
+.whatif[open]{background:#fffdf4;box-shadow:7px 7px 0 var(--fun-blue)}
+.whatif-a{padding:0 20px 20px 52px;color:var(--fun-ink-soft);font-size:15px;line-height:1.65}
+.whatif-a p{margin:0}
+.whatif-a p + p{margin-top:8px}
+
+/* ending */
+.end{padding:16px 0 70px}
+.end-card{position:relative;overflow:hidden;border:3px solid var(--fun-ink);border-radius:34px;padding:clamp(34px,6vw,72px);background:var(--fun-blue);color:var(--fun-paper);box-shadow:10px 10px 0 var(--fun-ink);text-align:center;background-image:radial-gradient(rgba(255,255,255,.18) 1.5px,transparent 1.6px);background-size:22px 22px}
+.end-card h2{max-width:900px;margin:0 auto;color:var(--fun-paper)}
+.end-card p{max-width:40ch;margin:18px auto 0;color:#f2f7ff;font-size:18px}
+.end-actions{margin-top:28px;display:flex;justify-content:center;flex-wrap:wrap;gap:14px}
+.end-card .btn{box-shadow:4px 4px 0 var(--fun-ink)}
+.end-card .btn.ghost{background:transparent;color:var(--fun-paper);border-color:var(--fun-paper);box-shadow:4px 4px 0 var(--fun-ink)}
+.end-card .btn.ghost:hover{background:var(--fun-paper);color:var(--fun-ink)}
+.squiggle{position:absolute;pointer-events:none;opacity:.55}
+.squiggle--one{width:190px;left:-28px;top:26px;color:var(--fun-gold)}
+.squiggle--two{width:170px;right:-20px;bottom:-8px;color:var(--fun-mint)}
+
+.foot{border-top:2px solid var(--fun-ink);padding:24px 0 34px}
+.foot-in{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px 24px;color:var(--fun-ink-soft);font-size:13px}
+.foot a{text-underline-offset:3px;font-weight:600}
+.foot .foot-links{display:flex;gap:16px;flex-wrap:wrap}
+
+@media(max-width:820px){
+  .hero{grid-template-columns:1fr;padding:32px 0 58px;gap:24px}
+  .hero-art{min-height:420px}
+  .hero-art .sun{width:min(88vw,400px)}
+  .coin{width:min(60vw,300px)}
+  .trip{grid-template-columns:1fr}
+  .stop{max-width:none;display:grid;grid-template-columns:32% 1fr;grid-template-areas:"num num" "art h3" "art p";column-gap:18px;align-items:start}
+  .stop-num{grid-area:num;margin-bottom:12px}
+  .stop-art{grid-area:art;margin:0;align-self:center}
+  .stop h3{grid-area:h3;align-self:end}
+  .stop p{grid-area:p;margin-top:8px;font-size:15px}
+  .whatif-list{grid-template-columns:1fr}
+  .trip-sec{padding-top:56px}
+  .curious{padding-top:56px}
+}
+@media(max-width:520px){
+  .wrap{width:min(100% - 28px,1120px)}
+  .hero{padding:22px 0 42px;gap:18px}
+  .hero h1{font-size:clamp(2.6rem,13.5vw,4.5rem)}
+  .lede{margin-top:16px;font-size:16px;line-height:1.5}
+  .hero-btns{margin-top:18px;gap:10px}
+  .hero-btns .btn{flex:1 1 auto;min-height:46px;padding:0 14px;font-size:15px}
+  .hero-art{min-height:322px}
+  .hero-art .sun{width:min(80vw,300px)}
+  .coin{width:min(49vw,210px)}
+  .speech{max-width:23ch;margin-top:21px;font-size:17px;padding:10px 14px;border-radius:16px}
+  .flip-count{margin-top:8px}
+  .coin-cta{transform:translate(-50%,-12px) rotate(-3deg)}
+  .trip-sec{padding:46px 0 10px}
+  .sec-head p{margin-top:12px;font-size:16px}
+  .sec-head h2,.curious h2,.end h2{font-size:2.2rem}
+  .trip{margin-top:24px;gap:12px}
+  .stop{display:grid;grid-template-columns:36% 1fr;grid-template-areas:"num num" "art h3" "art p";column-gap:14px;align-items:start;padding:14px 14px 17px;border-radius:22px;box-shadow:5px 5px 0 rgba(16,37,27,.15)}
+  .stop-num{grid-area:num;margin-bottom:10px}
+  .stop-art{grid-area:art;margin:0;align-self:center;border-radius:14px}
+  .stop h3{grid-area:h3;align-self:end;font-size:1.4rem}
+  .stop p{grid-area:p;margin-top:8px;font-size:14px;line-height:1.45}
+  .trip-controls{margin-top:16px;gap:10px}
+  .curious{padding:44px 0 38px;margin-top:34px}
+  .curious-top{gap:10px}
+  .curious .arc{font-size:14px}
+  .whatif-list{margin-top:18px;gap:10px}
+  .whatif summary{padding:14px 16px;font-size:1.06rem}
+  .whatif .star{width:18px;height:18px}
+  .whatif-a{padding:0 16px 15px 16px;font-size:14px;line-height:1.55}
+  .end{padding:4px 0 42px}
+  .end-card{border-radius:24px;padding:26px 18px}
+  .end-card p{margin-top:12px;font-size:15px}
+  .end-actions{margin-top:18px;gap:10px}
+  .foot{padding:16px 0 22px}
+  .foot-in{font-size:12px}
+  .ribbon-group{font-size:17px;gap:18px;padding:11px 18px 11px 0}
+}
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+  .rays{animation:none}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#trip">Skip to the trip</a>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="s-star" viewBox="0 0 24 24"><path d="M12 0l2.7 8.4L23 11l-8.3 2.6L12 22l-2.7-8.4L1 11l8.3-2.6z" fill="currentColor"/></symbol>
+  <symbol id="s-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
+<header class="topwrap">
+  <div class="wrap top">
+    <a class="brand" href="/" aria-label="DOVI home">DOVI <em>fun</em></a>
+    <a class="toplink" href="/app">Open DOVI <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#s-arrow"/></svg></a>
+  </div>
+</header>
+
+<main>
+<section class="wrap hero" aria-labelledby="hero-title">
+  <div class="hero-copy">
+    <h1 id="hero-title">Your dollar<br>is going on <span class="trip-word">a trip.</span></h1>
+    <p class="lede">Send it to a handle or an email. It snoozes in escrow on Base, then wakes up in their wallet. One login and a wallet is ready. Just a link.</p>
+    <div class="hero-btns">
+      <a class="btn btn-main" href="/app">Send a dollar <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#s-arrow"/></svg></a>
+      <a class="btn" href="#trip">Follow the trip</a>
+    </div>
+  </div>
+  <div class="hero-art">
+    <div class="sun" aria-hidden="true"></div>
+    <svg class="rays" viewBox="0 0 600 600" aria-hidden="true" focusable="false">
+      <g fill="none" stroke="#10251b" stroke-width="3" stroke-linecap="round">
+        <path d="M300 12 v54"/><path d="M300 12 v54" transform="rotate(22.5 300 300)"/><path d="M300 12 v54" transform="rotate(45 300 300)"/><path d="M300 12 v54" transform="rotate(67.5 300 300)"/><path d="M300 12 v54" transform="rotate(90 300 300)"/><path d="M300 12 v54" transform="rotate(112.5 300 300)"/><path d="M300 12 v54" transform="rotate(135 300 300)"/><path d="M300 12 v54" transform="rotate(157.5 300 300)"/><path d="M300 12 v54" transform="rotate(180 300 300)"/><path d="M300 12 v54" transform="rotate(202.5 300 300)"/><path d="M300 12 v54" transform="rotate(225 300 300)"/><path d="M300 12 v54" transform="rotate(247.5 300 300)"/><path d="M300 12 v54" transform="rotate(270 300 300)"/><path d="M300 12 v54" transform="rotate(292.5 300 300)"/><path d="M300 12 v54" transform="rotate(315 300 300)"/><path d="M300 12 v54" transform="rotate(337.5 300 300)"/>
+      </g>
+    </svg>
+    <svg class="sticker sticker--a" viewBox="0 0 70 70" aria-hidden="true"><path d="M35 2l8 22 23 1-18 15 7 23-20-14-20 14 7-23L4 25l23-1z" fill="#ff765e" stroke="#10251b" stroke-width="3" stroke-linejoin="round"/></svg>
+    <svg class="sticker sticker--b" viewBox="0 0 70 70" aria-hidden="true"><path d="M35 4l9 23 25 2-20 15 6 24-20-13-20 13 6-24L1 29l25-2z" fill="#c8b5ff" stroke="#10251b" stroke-width="3" stroke-linejoin="round"/></svg>
+    <svg class="sticker sticker--c" viewBox="0 0 70 70" aria-hidden="true"><path d="M35 6v34M18 24c8-7 26-7 34 0" fill="none" stroke="#245cff" stroke-width="6" stroke-linecap="round"/><path d="M20 48c4-10 26-16 32-2" fill="none" stroke="#245cff" stroke-width="5" stroke-linecap="round"/></svg>
+    <button class="coin" id="coin" type="button" aria-label="Flip the dollar and see what it says">
+      <svg class="coin-svg" viewBox="0 0 360 360" aria-hidden="true" focusable="false">
+        <defs>
+          <radialGradient id="coin-grad" cx="32%" cy="25%" r="86%"><stop offset="0" stop-color="#d9ffe6"/><stop offset=".38" stop-color="#58f3ab"/><stop offset="1" stop-color="#0d965b"/></radialGradient>
+        </defs>
+        <ellipse cx="180" cy="342" rx="116" ry="15" fill="#10251b" opacity=".17"/>
+        <g class="coin-rise">
+          <path d="M134 279 Q136 307 112 324" fill="none" stroke="#10251b" stroke-width="14" stroke-linecap="round"/>
+          <path d="M226 279 Q224 307 248 324" fill="none" stroke="#10251b" stroke-width="14" stroke-linecap="round"/>
+          <ellipse cx="106" cy="330" rx="27" ry="12" fill="#10251b" transform="rotate(11 106 330)"/>
+          <ellipse cx="254" cy="330" rx="27" ry="12" fill="#10251b" transform="rotate(-11 254 330)"/>
+          <path d="M91 184 Q48 202 35 244" fill="none" stroke="#10251b" stroke-width="15" stroke-linecap="round"/>
+          <circle cx="33" cy="250" r="16" fill="#24e47d" stroke="#10251b" stroke-width="4"/>
+          <g class="arm-wave"><path d="M273 187 Q311 170 329 130" fill="none" stroke="#10251b" stroke-width="15" stroke-linecap="round"/><circle cx="334" cy="119" r="17" fill="#24e47d" stroke="#10251b" stroke-width="4"/></g>
+          <circle cx="180" cy="162" r="121" fill="url(#coin-grad)" stroke="#10251b" stroke-width="5"/>
+          <circle cx="180" cy="162" r="105" fill="none" stroke="#0c5e3c" stroke-width="3" stroke-dasharray="5 8" opacity=".55"/>
+          <path d="M84 132 Q105 77 167 59" fill="none" stroke="#f1fff5" stroke-width="13" stroke-linecap="round" opacity=".7"/>
+          <text x="180" y="274" text-anchor="middle" font-family="Fraunces,Georgia,serif" font-weight="900" font-size="43" fill="#0a5c3a" opacity=".55">$</text>
+          <g class="eyes">
+            <ellipse cx="137" cy="146" rx="18" ry="22" fill="#fffdf0" stroke="#10251b" stroke-width="4"/>
+            <ellipse cx="225" cy="146" rx="18" ry="22" fill="#fffdf0" stroke="#10251b" stroke-width="4"/>
+            <circle cx="142" cy="149" r="8" fill="#10251b"/><circle cx="230" cy="149" r="8" fill="#10251b"/>
+            <circle cx="145" cy="146" r="2.7" fill="#fff"/><circle cx="233" cy="146" r="2.7" fill="#fff"/>
+          </g>
+          <path d="M118 116 Q137 105 156 115 M207 115 Q226 105 245 116" fill="none" stroke="#10251b" stroke-width="5" stroke-linecap="round"/>
+          <path d="M137 193 Q180 236 223 193" fill="#10251b" stroke="#10251b" stroke-width="5" stroke-linejoin="round"/>
+          <circle cx="109" cy="190" r="10" fill="#ffd75c" opacity=".55"/><circle cx="251" cy="190" r="10" fill="#ffd75c" opacity=".55"/>
+        </g>
+      </svg>
+      <span class="coin-cta">tap me</span>
+    </button>
+    <p class="speech" id="line" aria-live="polite">Tap the coin. It has a whole personality.</p>
+    <p class="flip-count" id="flips" aria-live="polite">0 flips. 0 dollars moved.</p>
+  </div>
+</section>
+
+<div class="ribbon" aria-hidden="true">
+  <div class="ribbon-track">
+    <div class="ribbon-group"><b>wallet made for you</b><svg viewBox="0 0 24 24"><use href="#s-star"/></svg><span>press the coin</span><svg viewBox="0 0 24 24"><use href="#s-star"/></svg><b>one login to claim</b><svg viewBox="0 0 24 24"><use href="#s-star"/></svg><span>seven days to claim</span><svg viewBox="0 0 24 24"><use href="#s-star"/></svg><b>settled on Base</b><svg viewBox="0 0 24 24"><use href="#s-star"/></svg></div>
+    <div class="ribbon-group"><b>wallet made for you</b><svg viewBox="0 0 24 24"><use href="#s-star"/></svg><span>press the coin</span><svg viewBox="0 0 24 24"><use href="#s-star"/></svg><b>one login to claim</b><svg viewBox="0 0 24 24"><use href="#s-star"/></svg><span>seven days to claim</span><svg viewBox="0 0 24 24"><use href="#s-star"/></svg><b>settled on Base</b><svg viewBox="0 0 24 24"><use href="#s-star"/></svg></div>
+  </div>
+</div>
+
+<section class="wrap trip-sec" id="trip" aria-labelledby="trip-title">
+  <div class="sec-head">
+    <h2 id="trip-title">Dollar's big day out</h2>
+    <p>Three stops, one small coin, no funny business. Replay the trip any time.</p>
+  </div>
+  <ol class="trip" id="trip-list">
+    <li class="stop">
+      <span class="stop-num">01</span>
+      <div class="stop-art" aria-hidden="true">
+        <svg viewBox="0 0 360 250" role="img">
+          <path d="M128 160 C 192 74 266 236 336 118" fill="none" stroke="#10251b" stroke-width="3" stroke-dasharray="7 10" stroke-linecap="round"/>
+          <ellipse cx="180" cy="227" rx="150" ry="11" fill="#10251b" opacity=".12"/>
+          <g class="floaty">
+            <rect x="20" y="129" width="128" height="84" rx="22" fill="#245cff" stroke="#10251b" stroke-width="4"/>
+            <rect x="32" y="142" width="101" height="34" rx="12" fill="#e8f0ff" stroke="#10251b" stroke-width="3"/>
+            <circle cx="119" cy="161" r="6" fill="#ffd75c" stroke="#10251b" stroke-width="2.5"/>
+            <text x="50" y="198" font-family="Inter,sans-serif" font-weight="800" font-size="16" fill="#fffaf0">YOU</text>
+            <path d="M145 152 q-20 0 -29 -12" fill="none" stroke="#10251b" stroke-width="2.5" stroke-linecap="round"/>
+          </g>
+          <g class="floaty" transform="translate(256 94)">
+            <circle cx="0" cy="0" r="50" fill="#24e47d" stroke="#10251b" stroke-width="4"/>
+            <circle cx="0" cy="0" r="43" fill="none" stroke="#0c5e3c" stroke-width="2.5" stroke-dasharray="4 7"/>
+            <circle cx="-17" cy="-4" r="6" fill="#fffdf0" stroke="#10251b" stroke-width="2.5"/><circle cx="17" cy="-4" r="6" fill="#fffdf0" stroke="#10251b" stroke-width="2.5"/>
+            <circle cx="-15" cy="-2" r="2.4" fill="#10251b"/><circle cx="19" cy="-2" r="2.4" fill="#10251b"/>
+            <path d="M-19 15 Q0 34 19 15" fill="none" stroke="#10251b" stroke-width="4" stroke-linecap="round"/>
+            <path d="M-58 18 h18 M-50 4 h13 M-54 33 h12" stroke="#10251b" stroke-width="3" stroke-linecap="round"/>
+          </g>
+          <text x="294" y="56" font-family="Fraunces,Georgia,serif" font-weight="700" font-size="21" fill="#10251b" transform="rotate(8 294 56)">byeee!</text>
+        </svg>
+      </div>
+      <h3>The send-off</h3>
+      <p>You pick a handle and an amount. The fee is on screen before you approve. The coin leaves your wallet.</p>
+    </li>
+    <li class="stop">
+      <span class="stop-num">02</span>
+      <div class="stop-art" aria-hidden="true">
+        <svg viewBox="0 0 360 250" role="img">
+          <ellipse cx="180" cy="228" rx="150" ry="11" fill="#10251b" opacity=".12"/>
+          <path d="M56 50 V218 M304 50 V218" fill="none" stroke="#10251b" stroke-width="8" stroke-linecap="round"/>
+          <path d="M65 118 Q180 282 295 118" fill="#ffe59b" stroke="#10251b" stroke-width="4" stroke-linejoin="round"/>
+          <path d="M72 108 Q180 242 288 108" fill="none" stroke="#10251b" stroke-width="3" stroke-dasharray="5 7"/>
+          <g class="floaty">
+            <circle cx="180" cy="142" r="52" fill="#24e47d" stroke="#10251b" stroke-width="4"/>
+            <circle cx="180" cy="142" r="44" fill="none" stroke="#0c5e3c" stroke-width="2.5" stroke-dasharray="4 7"/>
+            <path d="M150 141 q10 10 20 0 M190 141 q10 10 20 0" fill="none" stroke="#10251b" stroke-width="4" stroke-linecap="round"/>
+            <path d="M166 162 q14 12 28 0" fill="none" stroke="#10251b" stroke-width="4" stroke-linecap="round"/>
+          </g>
+          <text x="245" y="76" font-family="Fraunces,Georgia,serif" font-weight="700" font-size="26" fill="#245cff">z</text>
+          <text x="263" y="55" font-family="Fraunces,Georgia,serif" font-weight="700" font-size="20" fill="#245cff">z</text>
+          <text x="279" y="39" font-family="Fraunces,Georgia,serif" font-weight="700" font-size="15" fill="#245cff">z</text>
+          <g transform="translate(36 124) rotate(-9)">
+            <rect x="0" y="0" width="83" height="42" rx="10" fill="#fffaf0" stroke="#10251b" stroke-width="3"/>
+            <text x="41.5" y="27" text-anchor="middle" font-family="Inter,sans-serif" font-weight="800" font-size="16" fill="#10251b">7 days</text>
+          </g>
+          <g transform="translate(297 178)">
+            <rect x="-22" y="-16" width="44" height="40" rx="8" fill="#ffd75c" stroke="#10251b" stroke-width="3"/>
+            <path d="M-10 -16 v-8 a10 10 0 0 1 20 0 v8" fill="none" stroke="#10251b" stroke-width="5"/>
+            <circle cx="0" cy="2" r="5" fill="#10251b"/><path d="M0 7v9" stroke="#10251b" stroke-width="3" stroke-linecap="round"/>
+          </g>
+        </svg>
+      </div>
+      <h3>The escrow nap</h3>
+      <p>It waits in a claim contract on Base, tied to whoever you sent it to. Not in our pocket. Not going anywhere.</p>
+    </li>
+    <li class="stop">
+      <span class="stop-num">03</span>
+      <div class="stop-art" aria-hidden="true">
+        <svg viewBox="0 0 360 250" role="img">
+          <ellipse cx="180" cy="232" rx="135" ry="11" fill="#10251b" opacity=".12"/>
+          <g class="floaty">
+            <rect x="119" y="20" width="122" height="211" rx="27" fill="#10251b"/>
+            <rect x="127" y="33" width="106" height="185" rx="21" fill="#fffaf0"/>
+            <rect x="162" y="27" width="36" height="8" rx="4" fill="#10251b"/>
+            <circle cx="180" cy="82" r="29" fill="#cab8ff" stroke="#10251b" stroke-width="3"/>
+            <text x="180" y="92" text-anchor="middle" font-family="Inter,sans-serif" font-weight="800" font-size="26" fill="#10251b">@</text>
+            <text x="180" y="132" text-anchor="middle" font-family="Inter,sans-serif" font-weight="800" font-size="12" fill="#345244">YOU'VE GOT</text>
+            <text x="180" y="158" text-anchor="middle" font-family="Fraunces,Georgia,serif" font-weight="900" font-size="25" fill="#10251b">a dollar</text>
+            <rect x="151" y="176" width="58" height="27" rx="14" fill="#24e47d" stroke="#10251b" stroke-width="2.5"/>
+            <text x="180" y="195" text-anchor="middle" font-family="Inter,sans-serif" font-weight="800" font-size="12" fill="#10251b">Claim</text>
+          </g>
+          <g class="floaty" transform="translate(280 78) rotate(12)">
+            <path d="M-19 -22 l8 17 19 5 -17 9 -1 20 -15 -15 -19 3 10 -18z" fill="#ffd75c" stroke="#10251b" stroke-width="3" stroke-linejoin="round"/>
+          </g>
+          <path d="M48 96 l8 17 19 5 -17 9 -1 20 -15 -15 -19 3 10 -18z" fill="#ff765e" stroke="#10251b" stroke-width="3" stroke-linejoin="round"/>
+          <path d="M64 26 q20 -12 36 2" fill="none" stroke="#245cff" stroke-width="4" stroke-linecap="round"/>
+          <text x="268" y="186" font-family="Fraunces,Georgia,serif" font-weight="700" font-size="24" fill="#10251b" transform="rotate(-7 268 186)">mine!</text>
+        </svg>
+      </div>
+      <h3>The wake-up</h3>
+      <p>They sign in with X or email. DOVI makes a wallet on the spot. They tap claim and the dollar lands.</p>
+    </li>
+  </ol>
+  <div class="trip-controls">
+    <button class="btn btn-small" id="replay" type="button">Run the trip again</button>
+    <p class="trip-status" id="trip-status" aria-live="polite">buckle up</p>
+  </div>
+</section>
+
+<section class="wrap curious" aria-labelledby="curious-title">
+  <div class="curious-top">
+    <h2 id="curious-title">The <span class="no-break">what if</span> machine</h2>
+    <p class="arc">Pick a question. It has an answer.</p>
+  </div>
+  <div class="whatif-list" id="whatifs">
+    <details class="whatif" name="whatif" open>
+      <summary><svg class="star" viewBox="0 0 24 24" aria-hidden="true"><use href="#s-star"/></svg>What if they never claim it?<span class="plus" aria-hidden="true"></span></summary>
+      <div class="whatif-a"><p>After 7 days the claim expires. You can take the dollar back from Activity. It never just disappears.</p></div>
+    </details>
+    <details class="whatif" name="whatif">
+      <summary><svg class="star" viewBox="0 0 24 24" aria-hidden="true"><use href="#s-star"/></svg>What if they have no wallet?<span class="plus" aria-hidden="true"></span></summary>
+      <div class="whatif-a"><p>They sign in with X or email and DOVI makes a wallet on the spot. It takes one login.</p></div>
+    </details>
+    <details class="whatif" name="whatif">
+      <summary><svg class="star" viewBox="0 0 24 24" aria-hidden="true"><use href="#s-star"/></svg>Where is the dollar while it waits?<span class="plus" aria-hidden="true"></span></summary>
+      <div class="whatif-a"><p>In a claim contract on Base. Not in DOVI's balance. The contract pays whoever proves they are the handle or email you named.</p></div>
+    </details>
+    <details class="whatif" name="whatif">
+      <summary><svg class="star" viewBox="0 0 24 24" aria-hidden="true"><use href="#s-star"/></svg>What if the fee surprises me?<span class="plus" aria-hidden="true"></span></summary>
+      <div class="whatif-a"><p>It will not. The exact fee is on the review screen before you approve. It is charged when they claim; if nobody claims, you get it all back.</p></div>
+    </details>
+    <details class="whatif" name="whatif">
+      <summary><svg class="star" viewBox="0 0 24 24" aria-hidden="true"><use href="#s-star"/></svg>What if I want to send a stock?<span class="plus" aria-hidden="true"></span></summary>
+      <div class="whatif-a"><p>DOVI does that too. The journey is the same, but the envelope carries a tokenized stock instead of a dollar. <a href="/app">Open DOVI</a> to see what is live.</p></div>
+    </details>
+  </div>
+</section>
+
+<section class="wrap end">
+  <div class="end-card">
+    <svg class="squiggle squiggle--one" viewBox="0 0 200 75" aria-hidden="true" focusable="false"><path d="M8 50 C 40 5, 70 90, 102 47 S 165 10, 192 40" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>
+    <svg class="squiggle squiggle--two" viewBox="0 0 190 72" aria-hidden="true" focusable="false"><path d="M8 58 Q 40 12 70 45 T 132 36 Q 163 11 182 47" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>
+    <h2>Your dollar has places to be.</h2>
+    <p>Give it a destination. Someone will be glad you did.</p>
+    <div class="end-actions">
+      <a class="btn btn-main" href="/app">Send a dollar <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#s-arrow"/></svg></a>
+      <a class="btn ghost" href="/help">How DOVI works</a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <span>DOVI sends USDC on Base. They claim it with one login.</span>
+    <span class="foot-links"><a href="/help">Help</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></span>
+  </div>
+</footer>
+
+<script src="/js/fun.js?v=dbf246e27a" defer></script>
+</body>
+</html>

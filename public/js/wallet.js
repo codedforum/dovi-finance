@@ -1,4 +1,4 @@
-import { api } from './api.js?v=22c82d45fc';
+import { api } from './api.js?v=dbf246e27a';
 
 let sdk = null; let cfg = null; let ready = null; let mock = false;
 
@@ -16,7 +16,7 @@ async function init() {
     const c = await config();
     if (c.mock) { mock = true; return; }
     if (!c.enabled) throw new Error('The wallet is not switched on yet.');
-    await import('./cdp-shim.js?v=22c82d45fc');
+    await import('./cdp-shim.js?v=dbf246e27a');
     sdk = await import(/* @vite-ignore */ c.sdkUrl);
     await sdk.initialize({
       projectId: c.projectId,
@@ -124,6 +124,25 @@ export async function signTypedData(typedData) {
   return wrapSmartSignature(signature, 0);
 }
 
+/* A binding proof for an action the server must not trust from an unproven address: the wallet
+   signs the server-built message, so a stolen address string is not enough. A smart account is
+   validated through ERC-1271 over the replay-safe wrapper, an EOA signs the message itself. */
+export async function signBinding(typedData) {
+  const a = await account();
+  if (a.mock) return null;
+  if (a.smart) {
+    const owner = typeof a.eoa === 'string' ? a.eoa : (a.eoa && a.eoa.address);
+    if (!owner) throw new Error('Your wallet has no owner to sign with.');
+    const prep = await api('/api/wallet/typed-data', { method: 'POST', body: { typedData } });
+    const r = await sdk.signEvmTypedData({ evmAccount: String(owner), typedData: prep.replaySafe });
+    return { mode: 'smart', signature: wrapSmartSignature(r && (r.signature || r), 0) };
+  }
+  const eoa = typeof a.eoa === 'string' ? a.eoa : (a.eoa && a.eoa.address);
+  if (!eoa) throw new Error('Your wallet cannot sign this yet.');
+  const r = await sdk.signEvmTypedData({ evmAccount: String(eoa), typedData });
+  return { mode: 'eoa', signature: r && (r.signature || r) };
+}
+
 async function waitUserOperation(smart, userOperationHash, network) {
   // A poll that hangs must not hang the trade: each ask gives up after eight seconds.
   const ask = () => Promise.race([
@@ -134,8 +153,17 @@ async function waitUserOperation(smart, userOperationHash, network) {
     const op = await ask();
     if (op) {
       const st = String(op.status || '').toLowerCase();
-      const why = (op.receipts || []).map((r) => r && (r.revertReason || r.reason)).filter(Boolean).join(' ');
-      if (/fail|revert/.test(st) || why) throw new Error((why || 'The wallet operation failed on Base. Nothing moved.') + (op.transactionHash ? ' (' + op.transactionHash + ')' : ''));
+      /* Say as much as the wallet tells us. A rejected user operation (a paymaster refusal, a bad
+         nonce) carries no revert reason, only a status, so the old message was all a person ever saw.
+         Include every reason field CDP can fill in, plus the receipt hashes, so a failure can be
+         looked up instead of guessed at. */
+      const receipts = op.receipts || [];
+      const hash = op.transactionHash || '';
+      const why = receipts.map((r) => r && (r.revertReason || r.reason)).filter(Boolean).join(' ');
+      const raw = why || op.failureReason || op.reason || receipts.map((r) => r && r.transactionHash).filter(Boolean).join(' ');
+      /* Some failures report the transaction hash as the reason, which then printed twice. */
+      const detail = raw && raw !== hash ? raw : '';
+      if (/fail|revert|reject/.test(st) || why) throw new Error((detail ? 'The wallet could not finish that on Base: ' + detail : 'The wallet operation failed on Base. Nothing moved, so it is safe to try again.') + (hash ? ' (' + hash + ')' : ''));
       if (op.transactionHash || st === 'complete') return op.transactionHash || userOperationHash;
     }
     await new Promise((r) => setTimeout(r, 2500));

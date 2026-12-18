@@ -25,7 +25,7 @@
 <link rel="icon" href="/mark.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/dovi.css?v=22c82d45fc">
+<link rel="stylesheet" href="/dovi.css?v=dbf246e27a">
 <!--pwa-->
 <link rel="manifest" href="/manifest.json">
 <meta name="mobile-web-app-capable" content="yes">
@@ -47,7 +47,6 @@
 <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/brand/pwa/splash-828x1792.png">
 <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/brand/pwa/splash-750x1334.png">
 <link rel="apple-touch-startup-image" media="(device-width: 320px) and (device-height: 568px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/brand/pwa/splash-640x1136.png">
-<link rel="stylesheet" href="/compact.css?v=22c82d45fc">
 <!--/pwa-->
 </head>
 <body>
@@ -68,6 +67,11 @@
 <p>Link your X account, then turn on Pay from X and set the most you allow per payment and per day. After that, tweeting <b>@DoviFinance send 5 usdc to @name</b> makes DOVI send it from your account and reply without a link. The recipient gets a direct message with the claim steps and link, and if their messages are closed they can still see the payment on Home after signing in with that X account. DOVI can only create payments you tweet, inside your limits, and it can never send money to itself. You can cancel any payment in Activity until it is claimed, and turn Pay from X off at any time, which also removes the allowance.</p>
 <h2 id="withdraw">Withdrawing USDC and cashing out in naira</h2>
 <p>Open Withdraw from Money, paste a Base wallet address you control, choose an amount, and approve. The money goes straight to that wallet and DOVI covers the network fee. A private route, which hides the link between your DOVI account and the wallet, is not open yet. Cash out to naira runs in test mode across 253 Nigerian banks: choose Cash out to naira in Money or Withdraw, enter your bank details, and send to preview the simulated payout. No real naira moves until a live banking partner switch is enabled.</p>
+<h2 id="borrow">Borrowing USDC against your stocks</h2>
+<p>Open Borrow from Money. Supply a stock token you hold as collateral, then borrow USDC against it. Each market sets its own loan to value, and DOVI only uses markets at 77% or less. A borrow must leave your position at a health factor of 1.50 or more, and you can borrow $50 at a time and owe $200 in total.</p>
+<p>Health is the collateral value times the loan to value, divided by what you owe. At 1.00 the position can be liquidated, which means someone repays your debt and takes your collateral at a discount, so keep it well above 1. Interest grows what you owe every second, so health drifts down even when the price is flat.</p>
+<p>The price that counts is the market's own oracle, set per market, and it can differ from the DOVI stock chart. The borrow screen shows the oracle price and the price where your position would be liquidated. Repay some or all of your debt, or withdraw collateral while the position stays healthy. Every approval is exact, and the USDC approval for a full repay is reset in the same batch. Your own wallet signs after your PIN, like a send, and DOVI never signs for you.</p>
+<p>When a position drops under the 1.50 floor, its market sheet puts a Protect block first: it works out the USDC to repay or the shares to supply to get back to 1.50, capped by what your wallet holds, and says what health each one lands on. You can also supply USDC to a market instead, which earns the lend rate shown beside the borrow rate, and take it back while the market has it free.</p>
 <h2>What Base payments cost</h2>
 <p>Sending to someone who already uses DOVI has no DOVI fee. Sending to someone new costs 1 percent with a minimum of $0.10, and the fee is only charged if they claim it. You always see the exact fee before you approve.</p>
 <h2>Beta limits</h2>
@@ -94,7 +98,7 @@
 <p class="sf-note">Live on Base with USDC. Balances are not insured deposits. Naira cash out runs in test mode.</p>
 </footer>
 
-<script type="module" src="/js/consent.js?v=22c82d45fc"></script>
-<script type="module" src="/js/pwa.js?v=22c82d45fc"></script>
+<script type="module" src="/js/consent.js?v=dbf246e27a"></script>
+<script type="module" src="/js/pwa.js?v=dbf246e27a"></script>
 </body>
 </html>

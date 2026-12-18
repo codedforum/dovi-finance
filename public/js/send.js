@@ -1,14 +1,14 @@
-import { api, idem, until } from './api.js?v=22c82d45fc';
-import * as wallet from './wallet.js?v=22c82d45fc';
-import { esc, usd, validAmount } from './format.js?v=22c82d45fc';
-import { busy, copy, errorText, toast, sheet } from './ui.js?v=22c82d45fc';
-import { recipientCard, wireAvatars } from './people.js?v=22c82d45fc';
-import { particles, confetti } from './fx.js?v=22c82d45fc';
-import { downloadReceipt } from './receipt.js?v=22c82d45fc';
-import { openAddMoney, roundUpCents } from './addmoney.js?v=22c82d45fc';
-import { nairaOptions, openNairaSell } from './naira.js?v=22c82d45fc';
-import { openChainWithdraw } from './chainwithdraw.js?v=22c82d45fc';
-import { mountSendPicker } from './tokens.js?v=22c82d45fc';
+import { api, idem, until } from './api.js?v=dbf246e27a';
+import * as wallet from './wallet.js?v=dbf246e27a';
+import { esc, usd, validAmount } from './format.js?v=dbf246e27a';
+import { busy, copy, errorText, toast, sheet } from './ui.js?v=dbf246e27a';
+import { recipientCard, wireAvatars } from './people.js?v=dbf246e27a';
+import { particles, confetti } from './fx.js?v=dbf246e27a';
+import { downloadReceipt } from './receipt.js?v=dbf246e27a';
+import { openAddMoney, roundUpCents } from './addmoney.js?v=dbf246e27a';
+import { nairaOptions, openNairaSell } from './naira.js?v=dbf246e27a';
+import { openChainWithdraw } from './chainwithdraw.js?v=dbf246e27a';
+import { mountSendPicker } from './tokens.js?v=dbf246e27a';
 
 const SEND_ART = '<svg class="lk-art" viewBox="0 0 120 120" fill="none" aria-hidden="true">'
   + '<circle cx="60" cy="60" r="46" stroke="rgba(36,228,125,.24)" stroke-width="1.5" stroke-dasharray="4 6" class="lk-orbit"/>'
@@ -296,11 +296,45 @@ export function renderSend(root, session, { onDone, go } = {}) {
     openReview({ to, amount, note, paylink, lockHours: lk && lk.value ? Number(lk.value) : undefined, payOnDelivery: mode === 'approve' ? true : undefined, autoRelease }, session, root, () => { refreshBalance(); if (onDone) onDone(); }, () => { form.reset(); rp.innerHTML = ''; paylink = null; paintFx(); });
   });
 
-  api('/api/recipients/recent').then((r) => {
-    const box = root.querySelector('#rc'); if (!box || !r.recent.length) return;
-    box.hidden = false; box.innerHTML = '<small>Recent</small>' + r.recent.map((x) => '<button type="button" class="chip pr" data-l="' + esc(x.label) + '">' + esc(x.label) + '</button>').join('');
-    box.querySelectorAll('.pr').forEach((b) => b.addEventListener('click', () => { toEl.value = b.dataset.l; toEl.dispatchEvent(new Event('input')); amEl.focus(); }));
-  }).catch(() => {});
+  /* Contacts and recents in one row. A contact is only a shortcut for typing, so picking one just
+     fills the field and the normal resolve runs. Saving is offered only once there is something in
+     the field, and the server resolves it before storing, so a contact can never point at nothing. */
+  const peopleBox = root.querySelector('#rc');
+  async function paintPeople() {
+    if (!peopleBox) return;
+    const [rec, con] = await Promise.all([
+      api('/api/recipients/recent').catch(() => ({ recent: [] })),
+      api('/api/contacts').catch(() => ({ contacts: [] })),
+    ]);
+    const typed = toEl.value.trim();
+    const conHtml = (con.contacts || []).length
+      ? '<small>Contacts</small>' + con.contacts.map((x) => {
+        const fill = x.kind === 'email' ? x.providerId : (String(x.label)[0] === '@' ? x.label : '@' + x.label);
+        return '<span class="cwrap"><button type="button" class="chip pr" data-l="' + esc(fill) + '">' + esc(x.label) + '</button><button type="button" class="cx" data-rm="' + esc(x.id) + '" aria-label="Remove ' + esc(x.label) + '">×</button></span>';
+      }).join('')
+      : '';
+    const recHtml = (rec.recent || []).length
+      ? '<small>Recent</small>' + rec.recent.map((x) => '<button type="button" class="chip pr" data-l="' + esc(x.label) + '">' + esc(x.label) + '</button>').join('')
+      : '';
+    const saveHtml = /^@?[A-Za-z0-9_]{1,15}$/.test(typed) || /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(typed) ? '<button type="button" class="chip add" id="csave">Save recipient</button>' : '';
+    peopleBox.innerHTML = conHtml + recHtml + saveHtml;
+    peopleBox.hidden = !peopleBox.innerHTML;
+    peopleBox.querySelectorAll('.pr').forEach((b) => b.addEventListener('click', () => { toEl.value = b.dataset.l; toEl.dispatchEvent(new Event('input')); amEl.focus(); }));
+    peopleBox.querySelectorAll('.cx').forEach((b) => b.addEventListener('click', async () => {
+      b.disabled = true;
+      await api('/api/contacts/' + encodeURIComponent(b.dataset.rm), { method: 'DELETE' }).catch(() => {});
+      paintPeople();
+    }));
+    const saveBtn = peopleBox.querySelector('#csave');
+    if (saveBtn) saveBtn.addEventListener('click', async () => {
+      saveBtn.disabled = true;
+      try { await api('/api/contacts', { method: 'POST', body: { to: typed } }); toast({ title: 'Saved', body: typed + ' is in your contacts.', ms: 2200 }); }
+      catch (e) { toast({ title: 'Not saved', body: errorText(e), tone: 'warn', ms: 3200 }); }
+      paintPeople();
+    });
+  }
+  paintPeople();
+  toEl.addEventListener('change', paintPeople);
 
   let pre = null;
   try { pre = JSON.parse(sessionStorage.getItem('dovi.pay') || 'null'); sessionStorage.removeItem('dovi.pay'); } catch { pre = null; }

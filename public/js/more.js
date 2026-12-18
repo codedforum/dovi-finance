@@ -1,9 +1,9 @@
-import { api } from './api.js?v=22c82d45fc';
-import * as wallet from './wallet.js?v=22c82d45fc';
-import { esc } from './format.js?v=22c82d45fc';
-import { icon, iconTile } from './icons.js?v=22c82d45fc';
-import { sheet, busy, errorText, toast } from './ui.js?v=22c82d45fc';
-import { avatarHtml, wireAvatars } from './people.js?v=22c82d45fc';
+import { api } from './api.js?v=dbf246e27a';
+import * as wallet from './wallet.js?v=dbf246e27a';
+import { esc } from './format.js?v=dbf246e27a';
+import { icon, iconTile } from './icons.js?v=dbf246e27a';
+import { sheet, busy, errorText, toast } from './ui.js?v=dbf246e27a';
+import { avatarHtml, wireAvatars } from './people.js?v=dbf246e27a';
 
 /* The bar holds five things, so everything else lives here.
 
@@ -18,6 +18,7 @@ export const GROUPS = [
     rows: [
       ['activity', 'clock', 'Activity', 'Every payment in and out, with receipts.'],
       ['pots', 'wallet', 'Pots', 'Set money aside without moving it out.'],
+      ['borrow', 'bank', 'Borrow', 'Where the stocks you hold can be collateral.'],
       ['cards', 'money', 'Card', 'Spend from your balance.'],
       ['withdraw', 'bank', 'Withdraw', 'Out to a wallet address.'],
     ],

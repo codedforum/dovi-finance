@@ -1,6 +1,6 @@
-import { api } from './api.js?v=22c82d45fc';
-import { esc, usd, fmtDateTime } from './format.js?v=22c82d45fc';
-import { $ } from './ui.js?v=22c82d45fc';
+import { api } from './api.js?v=dbf246e27a';
+import { esc, usd, fmtDateTime } from './format.js?v=dbf246e27a';
+import { $ } from './ui.js?v=dbf246e27a';
 
 const view = $('#view');
 function dur(sec) { if (sec == null) return 'Not enough data yet'; if (sec < 90) return sec + ' seconds'; if (sec < 5400) return Math.round(sec / 60) + ' minutes'; return Math.round(sec / 360) / 10 + ' hours'; }
@@ -20,7 +20,7 @@ async function main() {
   const handles = syncing ? 0 : num(d.handlesPaid);
   const accounts = syncing ? 0 : num(d.accounts);
   const contractLink = d.contract && d.explorerAddress
-    ? ' <a href="' + esc(String(d.explorerAddress) + String(d.contract)) + '" target="_blank" rel="noopener">Check the escrow contract on Basescan</a>.'
+    ? ' <a href="' + esc(String(d.explorerAddress) + String(d.contract)) + '" target="_blank" rel="noopener">Check the escrow contract on Basescan.</a>'
     : '';
   view.innerHTML = '<div class="card paycard"><div class="proof-top"><span class="chip ' + (d.testnet ? 'test' : 'live') + '">' + esc(d.network) + (d.testnet ? ', test network' : '') + '</span><span class="proof-st done">Live</span></div><small class="proof-k">DOVI so far</small><h1 class="live-h">Real counts, with the source under each one</h1>'
     + '<div style="margin:14px 0 18px;border-radius:18px;overflow:hidden;border:1px solid var(--line);background:var(--white)"><picture><source srcset="/brand/proof-onchain.avif" type="image/avif"><img src="/brand/proof-onchain.webp" alt="On chain escrow verification illustration in dark green 3d glass" width="1600" height="905" loading="lazy" decoding="async" style="display:block;width:100%;max-width:100%;height:auto;border-radius:18px"></picture></div>'

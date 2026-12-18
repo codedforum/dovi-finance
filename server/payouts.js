@@ -262,8 +262,11 @@ async function payItem(ctx, run, item) {
   try {
     const quick = await require('./rails').payoutStatus(ctx, provider, ref);
     if (quick.status === 'success') {
-      setItem(ctx, item.id, 'paid', { paidAt: nowMs(ctx) });
-      ledger.tryBook(ctx, 'payout item', () => ledger.bookPayout(ctx, { userId: run.user_id, ref, amountMicro: item.usdc_micro }));
+      const won = ctx.db.prepare("UPDATE payout_run_items SET status = 'paid', detail = NULL, paid_at = ?, updated_at = ? WHERE id = ? AND status = 'disbursing'")
+        .run(nowMs(ctx), nowMs(ctx), item.id);
+      if (Number(won.changes)) {
+        ledger.tryBook(ctx, 'payout item', () => ledger.bookPayout(ctx, { userId: run.user_id, ref, amountMicro: item.usdc_micro }));
+      }
       return { status: 'paid' };
     }
     if (quick.status === 'failed') { await refundItem(ctx, run, item); return { status: 'refunded' }; }
@@ -334,13 +337,13 @@ async function confirmRun(ctx, { userId, runId, txHash }) {
 
 async function settleRun(ctx, run) {
   const items = itemRows(ctx, run.id);
-  const live = items.filter((i) => !['paid', 'refunded'].includes(i.status));
+  const live = items.filter((i) => ['pending', 'disbursing', 'refunding'].includes(i.status));
   const paid = items.filter((i) => i.status === 'paid').length;
   const refunded = items.filter((i) => i.status === 'refunded').length;
   if (live.length) return;
   if (paid === items.length) setRun(ctx, run.id, 'paid');
-  else if (refunded > 0) setRun(ctx, run.id, 'partial', refunded + ' of ' + items.length + ' bank transfers were returned.');
-  else setRun(ctx, run.id, 'needs_attention', 'No bank transfer completed.');
+  else if (refunded > 0 && !items.some((i) => i.status === 'needs_attention')) setRun(ctx, run.id, 'partial', refunded + ' of ' + items.length + ' bank transfers were returned.');
+  else setRun(ctx, run.id, 'needs_attention', refunded > 0 ? refunded + ' returned, others need attention.' : 'No bank transfer completed.');
 }
 
 async function refreshRun(ctx, run) {
@@ -367,7 +370,11 @@ async function refreshRun(ctx, run) {
 }
 
 async function tick(ctx) {
-  const runs = ctx.db.prepare("SELECT * FROM payout_runs WHERE status = 'processing' AND created_at > ? ORDER BY updated_at LIMIT 10").all(nowMs(ctx) - 2 * 86400000);
+  /* Any run still marked processing needs a look, however old it is. The old two day window meant a
+     payout that got stuck on day three was never polled again and sat there holding real money.
+     refreshRun sends a run to needs_attention once it has been unknown for ten minutes, so this
+     cannot spin forever. Oldest first, so a backlog drains in the order it formed. */
+  const runs = ctx.db.prepare("SELECT * FROM payout_runs WHERE status = 'processing' ORDER BY updated_at LIMIT 10").all();
   for (const run of runs) await refreshRun(ctx, run);
 }
 

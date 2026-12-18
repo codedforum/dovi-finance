@@ -1,14 +1,14 @@
-import { mountRecovery } from './recovery.js?v=22c82d45fc';
-import { api } from './api.js?v=22c82d45fc';
-import * as wallet from './wallet.js?v=22c82d45fc';
-import { esc, usd, fmtDateTime, timeAgo } from './format.js?v=22c82d45fc';
-import { sheet, copy, toast, errorText, logo, busy } from './ui.js?v=22c82d45fc';
-import { avatarHtml, wireAvatars, fmtCount } from './people.js?v=22c82d45fc';
-import { reportSheet } from './more.js?v=22c82d45fc';
-import { mountMyData } from './mydata.js?v=22c82d45fc';
-import { isBusiness, setWorkspace } from './workspace.js?v=22c82d45fc';
-import { setPinFromAccount, changePin } from './lock.js?v=22c82d45fc';
-import { addPasskey, passkeySupported } from './passkey.js?v=22c82d45fc';
+import { mountRecovery } from './recovery.js?v=dbf246e27a';
+import { api } from './api.js?v=dbf246e27a';
+import * as wallet from './wallet.js?v=dbf246e27a';
+import { esc, usd, fmtDateTime, timeAgo } from './format.js?v=dbf246e27a';
+import { sheet, copy, toast, errorText, logo, busy } from './ui.js?v=dbf246e27a';
+import { avatarHtml, wireAvatars, fmtCount } from './people.js?v=dbf246e27a';
+import { reportSheet } from './more.js?v=dbf246e27a';
+import { mountMyData } from './mydata.js?v=dbf246e27a';
+import { isBusiness, setWorkspace } from './workspace.js?v=dbf246e27a';
+import { setPinFromAccount, changePin } from './lock.js?v=dbf246e27a';
+import { addPasskey, passkeySupported } from './passkey.js?v=dbf246e27a';
 
 const NAMES = { x: 'X', email: 'Email', google: 'Google', telegram: 'Telegram' };
 const KL = { topup: 'Added via', claim_funded: 'Sent to', claim_sent: 'Claimed by', claim_returned: 'Taken back from', claim_expired: 'Expired, sent to', claim_received: 'Received', send: 'Sent to', receive: 'Received', withdraw: 'Withdrew to' };
@@ -123,9 +123,9 @@ async function mountSettings(el) {
     const canBio = passkeySupported();
     const pinCard = '<h3 class="mini">Transaction PIN</h3><div class="card"><b>' + (lock.set ? 'PIN is on' : 'No transaction PIN yet') + '</b><p class="note" style="margin:6px 0 10px">Money asks for this PIN before it leaves. On a phone or laptop, Face ID or your fingerprint can approve the same step.</p>' + (!canBio ? '<p class="note">This browser cannot use Face ID or a fingerprint. The PIN still works.</p>' : (bioReady ? '<p class="note">Face ID or fingerprint is ready. This phone or laptop will ask when you approve a payment.</p>' : '')) + '<button class="btn block mint" id="pinset" type="button" style="margin-top:10px">' + (lock.set ? 'Change transaction PIN' : 'Set transaction PIN') + '</button>' + (canBio && !bioReady ? '<button class="btn block ghost" id="bioadd" type="button" style="margin-top:8px">Add Face ID or fingerprint</button>' : '') + '</div>';
     slot.innerHTML = '<h3 class="mini">Notifications</h3><div class="card nset">' + sw('nm', 'Money (received, sent, deposits, withdrawals, cash outs, swaps)', prefs.money) + sw('nl', 'Payment links and invoices (paid, requests)', prefs.links !== false) + sw('nc', 'Claims and giveaways (opened, claimed, expiring, returned, winners)', prefs.claims) + sw('nn', 'News from DOVI (product announcements)', prefs.news !== false) + sw('ns', 'Security (new sign-ins, PIN changes, new withdrawal addresses, recovery, holds). Always on', true, true) + sw('nq', 'Quiet hours (no live pop-ups)', prefs.quietOn) + '<div class="qrow"' + (prefs.quietOn ? '' : ' hidden') + '><label>From <select class="input" id="qs">' + HOURS.map((h) => '<option value="' + h * 60 + '"' + (h * 60 === prefs.quietStart ? ' selected' : '') + '>' + hh(h * 60) + '</option>').join('') + '</select></label><label>To <select class="input" id="qe">' + HOURS.map((h) => '<option value="' + h * 60 + '"' + (h * 60 === prefs.quietEnd ? ' selected' : '') + '>' + hh(h * 60) + '</option>').join('') + '</select></label></div><p class="note">Turned off groups create no notifications. Quiet hours still keep them in your list, they just do not pop up. Security stays on.</p></div>'
-      + '<h3 class="mini">Treasury Auto-Sweep</h3><div class="card tset">' + sw('tsw', 'Auto-sweep local fiat into Base USDC', swpData.enabled) + '<div class="trow" id="tsw-wrap"' + (swpData.enabled ? '' : ' style="display:none"') + '><label style="display:flex;align-items:center;justify-content:space-between;margin-top:8px"><span>Threshold (₦)</span><input type="number" class="input" id="tsw-amt" value="' + (swpData.thresholdAmountNgn || 50000) + '" style="width:130px;text-align:right" step="1000" min="1000"></label><p class="note" style="margin-top:6px">Inflows meeting this threshold automatically convert and land as USDC in your Base wallet.</p>' + (swpData.totalSweptKobo > 0 ? '<p class="note mono" style="color:#16c7b7">Total swept: ₦' + Math.floor(swpData.totalSweptKobo / 100).toLocaleString() + '</p>' : '') + '</div></div>'
+      + '<h3 class="mini">Treasury Auto-Sweep</h3><div class="card tset">' + sw('tsw', 'Auto-sweep local fiat into Base USDC', swpData.enabled) + '<div class="trow" id="tsw-wrap"' + (swpData.enabled ? '' : ' style="display:none"') + '><label style="display:flex;align-items:center;justify-content:space-between;margin-top:8px"><span>Threshold (₦)</span><input type="number" class="input" id="tsw-amt" value="' + (swpData.thresholdAmountNgn || 50000) + '" style="width:min(130px,45vw);text-align:right" step="1000" min="1000"></label><p class="note" style="margin-top:6px">Inflows meeting this threshold automatically convert and land as USDC in your Base wallet.</p>' + (swpData.totalSweptKobo > 0 ? '<p class="note mono" style="color:#16c7b7">Total swept: ₦' + Math.floor(swpData.totalSweptKobo / 100).toLocaleString() + '</p>' : '') + '</div></div>'
       + '<h3 class="mini">Devices</h3><div class="card dev">' + (sess.sessions.length ? sess.sessions.map((x) => '<div class="devrow"><div><b>' + esc(x.label) + (x.current ? ' <span class="chip sm">This device</span>' : '') + '</b><small>Signed in ' + esc(timeAgo(x.createdAt)) + ', last active ' + esc(timeAgo(x.lastSeenAt)) + '</small></div><button class="btn sm ghost" data-rv="' + esc(x.id) + '" type="button">' + (x.current ? 'Sign out' : 'Remove') + '</button></div>').join('') : '<p class="note">Devices appear here the next time you sign in.</p>') + '<button class="btn block danger" id="lo" type="button" style="margin-top:10px">Log out everywhere</button></div>'
-      + pinCard + '<h3 class="mini">Safety</h3><div class="card"><b>' + (frozen ? 'Your account is frozen' : 'Freeze account') + '</b><p class="note" style="margin:6px 0 10px">' + (frozen ? 'Sending, batch payouts, withdrawals and Pay from X are paused. You can still receive money and take payments back.' : 'Pause sending, batch payouts, withdrawals and Pay from X at once if you think something is wrong. You can still receive money and take payments back, and unfreeze any time.') + '</p><button class="btn block ' + (frozen ? 'mint' : 'danger') + '" id="fz" type="button">' + (frozen ? 'Unfreeze my account' : 'Freeze my account') + '</button></div>';
+      + pinCard + '<h3 class="mini">Safety</h3><div class="card"><b>' + (frozen ? 'Your account is frozen' : 'Freeze account') + '</b><p class="note" style="margin:6px 0 10px">' + (frozen ? 'Sending and signing are paused, and your other devices were signed out. You can still receive money. Unfreezing asks for your transaction PIN so someone holding a copied sign-in cannot undo it.' : 'Pause sending and signing at once if you think something is wrong, and sign out every other device. You can still receive money. ' + (lock.set ? 'Unfreezing asks for your transaction PIN.' : 'Set a transaction PIN first and only you can unfreeze it.')) + '</p><button class="btn block ' + (frozen ? 'mint' : 'danger') + '" id="fz" type="button">' + (frozen ? 'Unfreeze my account' : 'Freeze my account') + '</button></div>';
     mountRecovery(slot);
     const save = async (patch) => { Object.assign(prefs, patch); try { prefs = await api('/api/notification-settings', { method: 'POST', body: { ...prefs, tzOffset: -new Date().getTimezoneOffset() } }); } catch (e) { toast({ title: 'Could not save', body: errorText(e), tone: 'bad', icon: '!' }); } };
     slot.querySelector('#nm').addEventListener('change', (e) => save({ money: e.target.checked }));
@@ -189,7 +189,7 @@ async function mountSettings(el) {
         draw();
       } catch (er) { toast({ title: 'Could not add it', body: errorText(er), tone: 'bad', icon: '!' }); }
     });
-    slot.querySelector('#fz').addEventListener('click', async (e) => { try { await busy(e.currentTarget, () => api(frozen ? '/api/account/unfreeze' : '/api/account/freeze', { method: 'POST', body: {} })); frozen = !frozen; document.dispatchEvent(new CustomEvent('dovi:freeze', { detail: frozen })); toast({ title: frozen ? 'Account frozen' : 'Account unfrozen', ms: 3000 }); draw(); } catch (er) { toast({ title: 'Could not change that', body: errorText(er), tone: 'bad', icon: '!' }); } });
+    slot.querySelector('#fz').addEventListener('click', async (e) => { try { await busy(e.currentTarget, () => api(frozen ? '/api/account/unfreeze' : '/api/account/freeze', { method: 'POST', body: {} })); frozen = !frozen; document.dispatchEvent(new CustomEvent('dovi:freeze', { detail: frozen })); toast({ title: frozen ? 'Account frozen' : 'Account unfrozen', body: frozen ? 'Other devices were signed out.' : 'Sending and signing work again.', ms: 3200 }); draw(); } catch (er) { toast({ title: 'Could not change that', body: errorText(er), tone: 'bad', icon: '!' }); } });
     slot.querySelector('#lo').addEventListener('click', async (e) => { try { await busy(e.currentTarget, () => api('/api/sessions/logout-all', { method: 'POST', body: {} })); try { await wallet.signOut(); } catch { /* wallet sign out is best effort */ } location.href = '/'; } catch (er) { toast({ title: 'Could not log out', body: errorText(er), tone: 'bad', icon: '!' }); } });
   };
   draw();
@@ -200,7 +200,7 @@ async function signOutNow() { await wallet.signOut(); location.href = '/'; }
 export async function openAccountSheet(session, { go }) {
   const s = sheet('<div class="rv"><div class="skeleton" style="height:300px"></div></div>', { label: 'Your account', cls: 'rvback acct' });
   let a;
-  try { a = await loadAccount(); } catch (e) { s.set('<div class="rv"><h2>Account</h2><p class="err">' + esc(errorText(e)) + '</p></div>'); return; }
+  try { a = await loadAccount(); } catch (e) { s.set('<div class="rv"><h2>Account</h2><p class="err" role="alert">' + esc(errorText(e)) + '</p></div>'); return; }
   setTopAvatar(a);
   const lim = a.sm && a.sm.limits;
   s.set('<div class="rv">' + profileHead(a) + statTiles(a.sm) + (lim ? '<div class="card">' + meter('Sent today', lim.spentTodayMicro, lim.perDayMicro) + '<p class="note">Beta limits: ' + esc(usd(lim.perClaimMicro)) + ' per payment, ' + esc(usd(lim.perDayMicro)) + ' a day.</p></div>' : '') + '<h3 class="mini">Linked accounts</h3><div class="card llist">' + identityRows(a) + '</div>' + walletCard(a, session) + '<div class="rv-actions"><button class="btn block mint" id="dash" type="button">Open your dashboard</button><div class="two"><a class="btn ghost" href="/notifications">Notifications</a><a class="btn ghost" href="/help">Help</a></div><button class="btn block ghost" id="rep" type="button">Report a problem</button><button class="btn block danger" id="so" type="button">Sign out</button></div></div>');
@@ -216,7 +216,7 @@ export async function openAccountSheet(session, { go }) {
 export async function renderAccount(root, session, { go }) {
   root.innerHTML = '<div class="skeleton" style="height:140px"></div><div class="skeleton" style="height:200px;margin-top:14px"></div>';
   let a;
-  try { a = await loadAccount(); } catch (e) { root.innerHTML = '<p class="err">' + esc(errorText(e)) + '</p>'; return; }
+  try { a = await loadAccount(); } catch (e) { root.innerHTML = '<p class="err" role="alert">' + esc(errorText(e)) + '</p>'; return; }
   setTopAvatar(a);
   const lim = a.sm && a.sm.limits; const st = a.sm && a.sm.stats;
   const act = await api('/api/activity?limit=4').catch(() => ({ activity: [] }));

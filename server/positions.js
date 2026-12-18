@@ -222,6 +222,56 @@ function orders(ctx, { userId, limit = 50, before = null } = {}) {
   };
 }
 
+/* Execution quality: what we actually paid, against the pool mid at that moment.
+
+   Both halves are already in the database, the fill price in stock_fills and the sampled pool
+   price in stock_price_samples, so this needs no new source and no estimate. A fill is compared
+   with the nearest sample within the window, and the difference is signed so that positive is
+   always worse for the person: paying above mid on a buy, receiving below mid on a sell. */
+function executionQuality(fills, samples, { windowMs = 15 * 60000 } = {}) {
+  const bySym = new Map();
+  for (const x of samples || []) {
+    const sym = String(x.symbol || '').toUpperCase();
+    const ts = Number(x.ts); const px = Number(x.price_usd);
+    if (!sym || !Number.isFinite(ts) || !(px > 0)) continue;
+    if (!bySym.has(sym)) bySym.set(sym, []);
+    bySym.get(sym).push({ ts, px });
+  }
+  for (const list of bySym.values()) list.sort((a, b) => a.ts - b.ts);
+
+  const nearest = (list, ts) => {
+    if (!list || !list.length) return null;
+    let lo = 0; let hi = list.length - 1;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (list[mid].ts < ts) lo = mid + 1; else hi = mid; }
+    const after = list[lo]; const before = list[lo - 1];
+    const pick = !before ? after : !after ? before : (Math.abs(after.ts - ts) <= Math.abs(ts - before.ts) ? after : before);
+    return Math.abs(pick.ts - ts) <= windowMs ? pick : null;
+  };
+
+  const adverse = [];
+  let matched = 0;
+  for (const f of fills || []) {
+    const ts = Number(f.created_at); const fill = Number(f.price_usd);
+    if (!Number.isFinite(ts) || !(fill > 0)) continue;
+    const ref = nearest(bySym.get(String(f.symbol || '').toUpperCase()), ts);
+    if (!ref) continue;
+    matched++;
+    const raw = ((fill - ref.px) / ref.px) * 10000;
+    adverse.push(f.direction === 'sell' ? -raw : raw);
+  }
+  if (!adverse.length) return { fills: (fills || []).length, matched: 0, scored: 0, avgBps: null, medianBps: null, bestBps: null, worstBps: null, within25: 0, within25Pct: null };
+  const sorted = adverse.slice().sort((a, b) => a - b);
+  const sum = adverse.reduce((x, y) => x + y, 0);
+  const mid = sorted.length % 2 ? sorted[(sorted.length - 1) / 2] : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2;
+  const within25 = adverse.filter((x) => Math.abs(x) <= 25).length;
+  const r1 = (x) => Math.round(x * 10) / 10;
+  return {
+    fills: (fills || []).length, matched, scored: adverse.length,
+    avgBps: r1(sum / adverse.length), medianBps: r1(mid), bestBps: r1(sorted[0]), worstBps: r1(sorted[sorted.length - 1]),
+    within25, within25Pct: Math.round((within25 / adverse.length) * 100),
+  };
+}
+
 function research(ctx, userId) {
   const mkt = require('./market').state(nowMs(ctx));
   const tokenList = (require('./tokens').options(ctx).tokens || []).filter((t) => !t.test);
@@ -353,7 +403,16 @@ function research(ctx, userId) {
       regularTrades: uReg,
       extendedTrades: uExt,
     },
+    execution: executionQuality(rows, samplesForExecution(ctx)),
   };
 }
 
-module.exports = { sync, syncSell, list, orders, research };
+/* Pool mid samples, newest first per symbol, capped so the research call stays cheap as the table
+   grows. A fill older than the cap is simply not scored. */
+function samplesForExecution(ctx) {
+  try {
+    return ctx.db.prepare('SELECT symbol, ts, price_usd FROM stock_price_samples WHERE ts > ? ORDER BY ts DESC').all(nowMs(ctx) - 30 * 86400000);
+  } catch { return []; }
+}
+
+module.exports = { sync, syncSell, list, orders, research, executionQuality };

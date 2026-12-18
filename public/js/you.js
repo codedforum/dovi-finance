@@ -1,7 +1,8 @@
-import { api } from './api.js?v=22c82d45fc';
-import { icon, iconTile } from './icons.js?v=22c82d45fc';
-import { esc } from './format.js?v=22c82d45fc';
-import { avatarHtml, wireAvatars } from './people.js?v=22c82d45fc';
+import { api } from './api.js?v=dbf246e27a';
+import { icon, iconTile } from './icons.js?v=dbf246e27a';
+import { esc } from './format.js?v=dbf246e27a';
+import * as wallet from './wallet.js?v=dbf246e27a';
+import { avatarHtml, wireAvatars } from './people.js?v=dbf246e27a';
 
 function initials(name, handle) {
   const s = String(name || handle || '').replace(/^@/, '').trim();
@@ -57,19 +58,24 @@ export async function renderYou(root, session, { go }) {
     if (k === 'push') { if (window.dovi && window.dovi.pwa) window.dovi.pwa.openPushSettings(); return; }
     if (k === 'install') return;
     if (k === 'passkey') {
-      const { addPasskey } = await import('./passkey.js?v=22c82d45fc');
-      return addPasskey({ root });
+      try {
+        const m = await import('./passkey.js?v=dbf246e27a');
+        await m.addPasskey({ root });
+        const n = await m.passkeyCount().catch(() => null);
+        if (n != null) { const a = root.querySelector('#pkst'); const b = root.querySelector('#pkrow'); if (a) a.textContent = n ? 'Ready' : 'Add'; if (b) b.textContent = n ? 'Ready' : 'Add'; }
+      } catch (e) { toast({ title: 'Could not add passkey', body: errorText(e), tone: 'bad', icon: '!' }); }
+      return;
     }
     if (k === 'mydata') {
-      const { openMyData } = await import('./mydata.js?v=22c82d45fc');
+      const { openMyData } = await import('./mydata.js?v=dbf246e27a');
       if (typeof openMyData === 'function') return openMyData(session);
       return go('account');
     }
     if (k === 'report') {
-      const { reportSheet } = await import('./more.js?v=22c82d45fc');
+      const { reportSheet } = await import('./more.js?v=dbf246e27a');
       return reportSheet();
     }
-    if (k === 'signout') { try { await api('/api/auth/signout', { method: 'POST', body: {} }); } catch { /* sign out is best effort */ } location.href = '/app'; return; }
+    if (k === 'signout') { try { await wallet.signOut(); } catch { /* sign out is best effort */ } location.href = '/'; return; }
     return go(k);
   });
   wireAvatars(root);
@@ -81,7 +87,7 @@ export async function renderYou(root, session, { go }) {
     }
   }).catch(() => {});
   api('/api/me').then((m) => { const a = root.querySelector('#you-announce'); if (a && m && m.admin === true) a.hidden = false; }).catch(() => {});
-  import('./passkey.js?v=22c82d45fc').then((m) => m.passkeyCount()).then((n) => { const a = root.querySelector('#pkst'); const b = root.querySelector('#pkrow'); if (a) a.textContent = n ? 'Ready' : 'Add'; if (b) b.textContent = n ? 'Ready' : 'Add'; }).catch(() => {});
+  import('./passkey.js?v=dbf246e27a').then((m) => m.passkeyCount()).then((n) => { const a = root.querySelector('#pkst'); const b = root.querySelector('#pkrow'); if (a) a.textContent = n ? 'Ready' : 'Add'; if (b) b.textContent = n ? 'Ready' : 'Add'; }).catch(() => {});
   api('/api/public/cdp-config').then((c) => {
     const el = root.querySelector('#ylogin');
     if (!el || !root.isConnected || !c) return;

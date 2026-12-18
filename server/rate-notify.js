@@ -32,7 +32,7 @@ function intervalMsOf(ctx) {
 
 function lastSentAt(db) {
   let a = 0;
-  try { const r = db.prepare("SELECT MAX(created_at) AS t FROM audit WHERE action = 'naira.rate_push'").get(); a = Number(r && r.t) || 0; } catch { /* ignore */ }
+  try { const r = db.prepare("SELECT MAX(ts) AS t FROM audit WHERE action = 'naira.rate_push'").get(); a = Number(r && r.t) || 0; } catch { /* ignore */ }
   const n = db.prepare("SELECT MAX(created_at) AS t FROM notifications WHERE type = 'naira_rate'").get();
   return Math.max(a, Number(n && n.t) || 0);
 }
@@ -75,7 +75,7 @@ async function tick(ctx, { force = false, chunk = CHUNK } = {}) {
     }
     await new Promise((r) => setImmediate(r));
   }
-  try { audit(ctx.db, { actor: 'system:rate_notify', action: 'naira.rate_push', data: stats }); } catch { /* best effort */ }
+  try { audit(ctx.db, { actor: 'system:rate_notify', action: 'naira.rate_push', data: stats, ts: now }); } catch { /* best effort */ }
   return stats;
 }
 

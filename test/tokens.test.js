@@ -138,3 +138,83 @@ test('token payments appear in Activity as sent, received and returned without t
   assert.match(act.exportCsv(w.ctx.db, w.alice.id), /12 VIBES/);
   assert.equal(require('../server/me').summary(w.ctx, w.ctx.db.prepare('SELECT * FROM users WHERE id = ?').get(w.alice.id)).stats.sent.n, 0);
 });
+
+test('gift: off by default, capped in dollars, and recorded as a gift', () => {
+  const w = world();
+  // gifting off refuses before anything is written
+  assert.throws(() => draft(w, { gift: true, giftPriceUsd: 1 }), (e) => e.code === 'gift_off');
+  w.ctx.cfg.gift = { enabled: true, perGiftCapMicro: 5000000 };
+  // 5 VIBES at $1 is $5, under the $50 cap
+  const d = draft(w, { gift: true, giftPriceUsd: 1 });
+  const row = w.ctx.db.prepare('SELECT is_gift, note FROM token_claims WHERE id = ?').get(d.claimId);
+  assert.equal(row.is_gift, 1);
+  assert.equal(d.gift, true);
+  // 60 VIBES at $1 is $60, over it
+  assert.throws(() => draft(w, { gift: true, giftPriceUsd: 1, amount: '60' }), (e) => e.code === 'gift_cap');
+  // no price means no valuation, and an unvalued gift is refused rather than assumed cheap
+  assert.throws(() => draft(w, { gift: true, giftPriceUsd: null }), (e) => e.code === 'no_price');
+  // an ordinary claim is not a gift and is not capped by the gift cap
+  const plain = draft(w, { amount: '60' });
+  assert.equal(w.ctx.db.prepare('SELECT is_gift FROM token_claims WHERE id = ?').get(plain.claimId).is_gift, 0);
+});
+
+test('gift: its USD value counts against the shared daily cap and the claim view says gift with its note', async () => {
+  const w = world();
+  w.ctx.cfg.gift = { enabled: true, perGiftCapMicro: 50000000 };
+  w.ctx.cfg.claim.perUserDayCapMicro = 6000000;
+  const d = draft(w, { gift: true, giftPriceUsd: 1, amount: '5', note: 'Happy birthday' });
+  const pv = tokens.publicView(w.ctx, d.claimId);
+  assert.equal(pv.gift, true); assert.equal(pv.note, 'Happy birthday');
+  assert.equal(assertCode(() => draft(w, { gift: true, giftPriceUsd: 1, amount: '2' })), 'day_cap');
+  fund(w, d); await tokens.confirmFunded(w.ctx, { claimId: d.claimId, userId: w.alice.id });
+  const ru = w.ctx.db.prepare('SELECT spent_micro FROM limits_usage WHERE user_id = ?').get(w.alice.id);
+  assert.equal(BigInt(ru.spent_micro), 5000000n);
+  assert.equal(tokens.listFor(w.ctx, w.bob.id).incoming[0].gift, true);
+  assert.equal(assertCode(() => draft(w, { gift: true, giftPriceUsd: 1, amount: '2' })), 'day_cap');
+});
+
+test('gift: an X recipient gets a gift DM queued; an email recipient gets the token invite', async () => {
+  const w = world();
+  w.ctx.cfg.gift = { enabled: true, perGiftCapMicro: 50000000 };
+  const d = draft(w, { gift: true, giftPriceUsd: 1, amount: '5' });
+  fund(w, d); await tokens.confirmFunded(w.ctx, { claimId: d.claimId, userId: w.alice.id });
+  const dm = w.ctx.db.prepare('SELECT * FROM x_dms').get();
+  assert.equal(dm.to_x_id, '555'); assert.equal(dm.claim_id, d.claimId); assert.match(dm.text, /gift/i); assert.match(dm.text, /5 VIBES/);
+  const sent = []; w.ctx.mailer = { send: (m) => { sent.push(m); return true; } };
+  const e = draft(w, { gift: true, giftPriceUsd: 1, amount: '5', kind: 'email', providerId: 'sam@example.com', label: 'sam@example.com' });
+  fund(w, e); await tokens.confirmFunded(w.ctx, { claimId: e.claimId, userId: w.alice.id });
+  assert.equal(sent.length, 1); assert.match(sent[0].subject, /gift/i); assert.match(sent[0].subject, /5 VIBES/); assert.match(sent[0].text, /gifted you/); assert.equal(sent[0].to, 'sam@example.com');
+  assert.equal(w.ctx.db.prepare('SELECT COUNT(*) n FROM x_dms').get().n, 1);
+});
+
+test('gift: Activity uses distinct gift kinds and gift filters, with CSV label', async () => {
+  const w = world();
+  w.ctx.cfg.gift = { enabled: true, perGiftCapMicro: 50000000 };
+  const act = require('../server/activity');
+  const d = draft(w, { gift: true, giftPriceUsd: 1, amount: '5' });
+  fund(w, d); await tokens.confirmFunded(w.ctx, { claimId: d.claimId, userId: w.alice.id });
+  assert.equal(act.listActivity(w.ctx.db, w.alice.id, { group: 'sent' })[0].kind, 'token_gift_sent');
+  assert.match(act.exportCsv(w.ctx.db, w.alice.id), /Gift sent/);
+  w.ctx.chain.onchainTokenClaim(d.claimId);
+  await tokens.confirmClaimed(w.ctx, { claimId: d.claimId, userId: w.bob.id });
+  assert.equal(act.listActivity(w.ctx.db, w.bob.id, { group: 'received' })[0].kind, 'token_gift_received');
+  const d2 = draft(w, { gift: true, giftPriceUsd: 1, amount: '5' }); fund(w, d2);
+  await tokens.confirmFunded(w.ctx, { claimId: d2.claimId, userId: w.alice.id });
+  w.ctx.chain.onchainTokenReclaim(d2.claimId);
+  await tokens.confirmReclaimed(w.ctx, { claimId: d2.claimId, userId: w.alice.id });
+  assert.equal(act.listActivity(w.ctx.db, w.alice.id, { group: 'returned' })[0].kind, 'token_gift_returned');
+});
+
+test('gift: the shared X DM worker delivers the queued gift DM', async () => {
+  const w = world();
+  w.ctx.cfg.gift = { enabled: true, perGiftCapMicro: 50000000 };
+  const d = draft(w, { gift: true, giftPriceUsd: 1, amount: '5' });
+  fund(w, d); await tokens.confirmFunded(w.ctx, { claimId: d.claimId, userId: w.alice.id });
+  const calls = [];
+  w.ctx.xposter = { dm: async (to, text) => { calls.push({ to, text }); return { id: '1' }; } };
+  const { flushDms } = require('../server/xposter');
+  const r = await flushDms(w.ctx);
+  assert.deepEqual(r, { sent: 1, failed: 0 });
+  assert.equal(w.ctx.db.prepare('SELECT status FROM x_dms WHERE claim_id = ?').get(d.claimId).status, 'sent');
+  assert.equal(calls[0].to, '555'); assert.match(calls[0].text, /gift/i);
+});

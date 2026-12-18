@@ -138,20 +138,21 @@ const ETH = (v) => Number(formatUnits(v, 18));
  * Best route from USDC into `token` for `amountInMicro` USDC.
  * Returns the route, the expected out, the pool depth it will hit and the impact against NAV.
  */
-async function quote(cfg, { token, amountInMicro, navPrice, direction = 'buy' }) {
+async function quote(cfg, { token, amountInMicro, decimals = 8, navPrice, direction = 'buy' }) {
   const amountIn = BigInt(amountInMicro);
   if (amountIn <= 0n) throw new Error('swap_bad_amount');
+  const dec = Number(decimals) || 8;
   const to = getAddress(token);
   const candidates = [];
   for (const path of pathsFor(to, direction)) {
     const q = await quotePath(cfg, path, amountIn).catch(() => null);
     if (q) candidates.push(q);
   }
-  if (!candidates.length) return { ok: false, error: 'no_route' };
+  if (!candidates.length) return { ok: false, error: 'no_route', venue: 'aerodrome' };
   candidates.sort((a, b) => (a.amountOut > b.amountOut ? -1 : a.amountOut < b.amountOut ? 1 : 0));
   const best = candidates[0];
-  const inUnits = Number(amountIn) / (direction === 'sell' ? 1e8 : 1e6);
-  const outUnits = Number(best.amountOut) / (direction === 'sell' ? 1e6 : 1e8); // stock tokens carry 8 decimals
+  const inUnits = Number(amountIn) / (direction === 'sell' ? 10 ** dec : 1e6);
+  const outUnits = Number(best.amountOut) / (direction === 'sell' ? 1e6 : 10 ** dec);
   // Backwards on a sell: the stock is what leaves and the dollars are what arrive.
   const inUsd = direction === 'sell' ? (navPrice > 0 ? inUnits * navPrice : null) : inUnits;
   const outUsd = direction === 'sell' ? outUnits : (navPrice > 0 ? outUnits * navPrice : null);
@@ -170,11 +171,12 @@ async function quote(cfg, { token, amountInMicro, navPrice, direction = 'buy' })
   }, null);
   return {
     ok: true,
+    venue: 'aerodrome',
     path: best.path,
     hops: best.hops.map((h) => ({ pool: h.pool, from: h.from, to: h.to, stable: !!h.stable })),
     amountIn: String(amountIn),
     amountOut: String(best.amountOut),
-    amountOutText: formatUnits(best.amountOut, direction === 'sell' ? 6 : 8),
+    amountOutText: formatUnits(best.amountOut, direction === 'sell' ? 6 : dec),
     direction,
     minOut: String((best.amountOut * 99n) / 100n), // 1 percent slippage floor, signed into the tx
     inUsd,

@@ -337,49 +337,27 @@ async function series(ctx, symbol, range = '1D') {
   return data;
 }
 
-/** A day of closes per symbol for the list sparklines. */
+/** A day of closes per symbol for the list sparklines. Uses the exact same 1D series pipeline as the detail chart so list and detail % always match. */
 async function sparks(ctx, symbols) {
   const reqList = Array.from(new Set((symbols || []).map(String)));
   const hit = sparkCache.get('all');
   const data = (hit && Date.now() - hit.at < SERIES_TTL_MS) ? { ...hit.data } : {};
-  if (!hit || Date.now() - hit.at >= SERIES_TTL_MS) {
-    const chainKeys = Array.from(new Set(reqList.map((s) => s.toUpperCase().replace(/C$/, '')))).filter(feedFor);
-    const tips = await Promise.all(chainKeys.map((s) => tipOf(ctx, s)));
-    const calls = [];
-    const owner = [];
-    for (let i = 0; i < chainKeys.length; i++) {
-      const tip = tips[i];
-      if (!tip) continue;
-      const id = tip[0];
-      for (let back = 1; back <= 24; back++) { calls.push({ address: feedFor(chainKeys[i]), abi: ROUND_ABI, functionName: 'getRoundData', args: [id - BigInt(back * 40)] }); owner.push(chainKeys[i]); }
-    }
-    const res = calls.length ? await rpcClient(ctx.cfg).multicall({ contracts: calls, allowFailure: true }).catch(() => []) : [];
-    for (let i = 0; i < res.length; i++) {
-      const r = res[i];
-      if (r.status !== 'success' || !r.result) continue;
-      const price = Number(r.result[1]) / 1e8;
-      const at = Number(r.result[3]) * 1000;
-      if (!(price > 0) || !(at > 0)) continue;
-      (data[owner[i]] = data[owner[i]] || []).push({ t: at, p: price });
-    }
-    for (const k of Object.keys(data)) data[k] = data[k].sort((a, b) => a.t - b.t).map((x) => x.p);
-  }
-  const missingPool = reqList.filter((s) => !feedFor(s) && !data[s.toUpperCase()]);
-  if (missingPool.length) {
-    const built = await Promise.all(missingPool.map((s) => series(ctx, s, '1D').then((sr) => [s, sr]).catch(() => [s, null])));
+  const missing = reqList.filter((s) => !data[s.toUpperCase()] && !data[s.toUpperCase().replace(/C$/, '')]);
+  if (missing.length) {
+    const built = await Promise.all(missing.map((s) => series(ctx, s, '1D').then((sr) => [s, sr]).catch(() => [s, null])));
     for (const [s, sr] of built) {
       if (sr && Array.isArray(sr.points) && sr.points.length >= 2) {
         data[s.toUpperCase()] = sr.points.map((x) => x.p);
       }
     }
+    sparkCache.set('all', { at: Date.now(), data });
   }
-  sparkCache.set('all', { at: Date.now(), data });
   const out = {};
   for (const s of reqList) {
-    const kFeed = s.toUpperCase().replace(/C$/, '');
     const kExact = s.toUpperCase();
-    if (data[kFeed]) out[s] = data[kFeed];
-    else if (data[kExact]) out[s] = data[kExact];
+    const kFeed = kExact.replace(/C$/, '');
+    if (data[kExact]) out[s] = data[kExact];
+    else if (data[kFeed]) out[s] = data[kFeed];
   }
   return out;
 }

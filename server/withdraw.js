@@ -141,7 +141,12 @@ async function refresh(ctx, w) {
   let s; try { s = await ctx.near.status(w.deposit_address); } catch { return w; }
   const st = String(s && s.status || '').toUpperCase();
   const now = nowMs(ctx);
-  if (st === 'SUCCESS') { ctx.db.prepare("UPDATE withdrawals SET status = 'done', updated_at = ? WHERE id = ?").run(now, w.id); const nw = ctx.db.prepare('SELECT * FROM withdrawals WHERE id = ?').get(w.id); finish(ctx, nw); return nw; }
+  if (st === 'SUCCESS') {
+    const won = ctx.db.prepare("UPDATE withdrawals SET status = 'done', updated_at = ? WHERE id = ? AND status = 'submitted'").run(now, w.id);
+    const nw = ctx.db.prepare('SELECT * FROM withdrawals WHERE id = ?').get(w.id);
+    if (Number(won.changes)) finish(ctx, nw);
+    return nw;
+  }
   if (st === 'REFUNDED' || st === 'FAILED') {
     const r = ctx.db.prepare("UPDATE withdrawals SET status = ?, detail = ?, updated_at = ? WHERE id = ? AND status = 'submitted'").run(st === 'REFUNDED' ? 'refunded' : 'failed', st, now, w.id);
     if (Number(r.changes) && ctx.notify) { try { ctx.notify(w.user_id, { type: 'withdraw_failed', ref: 'wd:' + w.id, title: st === 'REFUNDED' ? 'Your withdrawal of ' + formatUsd(BigInt(w.amount_micro)) + ' was refunded' : 'Your withdrawal of ' + formatUsd(BigInt(w.amount_micro)) + ' did not complete', privateTitle: st === 'REFUNDED' ? 'A withdrawal was refunded' : 'A withdrawal did not complete', body: st === 'REFUNDED' ? 'The money is back in your DOVI account.' : 'Check Activity for the details.', amountMicro: w.amount_micro, action: { label: 'View', href: '/app#activity' } }); } catch { /* the status change stands */ } }

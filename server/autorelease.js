@@ -8,7 +8,8 @@ const nowOf = (ctx) => (ctx.now ? ctx.now() : Date.now());
 function makePostChecker(env = process.env, f = fetch) {
   return {
     async check(postId) {
-      const r = await f('https://api.fxtwitter.com/status/' + encodeURIComponent(postId), { redirect: 'manual', headers: { 'user-agent': 'dovi/1.0' } });
+      const sig = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined;
+      const r = await f('https://api.fxtwitter.com/status/' + encodeURIComponent(postId), { redirect: 'manual', headers: { 'user-agent': 'dovi/1.0' }, ...(sig ? { signal: sig } : {}) });
       if (r.status === 404) return { status: 'missing' };
       if (r.status !== 200) throw new Error('post check ' + r.status);
       const j = await r.json();

@@ -42,7 +42,7 @@ function steps(ctx) {
     }));
   }
 
-  for (const c of ctx.db.prepare("SELECT * FROM claims WHERE status IN ('funded', 'claimed', 'returned') ORDER BY created_at").all()) {
+  for (const c of ctx.db.prepare("SELECT * FROM claims WHERE status IN ('funded', 'claimed', 'returned') AND pot_id IS NULL ORDER BY created_at").all()) {
     push('claim_funded', 'claim:' + c.id + ':out', () => ledger.bookClaimFunded(ctx, { userId: c.sender_user_id, ref: 'claim:' + c.id + ':out', amountMicro: Number(c.amount_micro), feeMicro: Number(c.fee_micro) }));
     if (c.status === 'claimed') {
       push('claim_spent', 'claim:' + c.id + ':spent', () => ledger.bookClaimSpent(ctx, { userId: c.sender_user_id, ref: 'claim:' + c.id + ':spent', amountMicro: Number(c.amount_micro) }));

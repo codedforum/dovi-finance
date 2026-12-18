@@ -13,6 +13,7 @@ function world(opts = {}) {
   const ctx = makeCtx(opts.ctx || {});
   ctx.cfg.bills = { apiKey: 'k', secretKey: 's', publicKey: 'pk', treasury: TREASURY, ...(opts.bills || {}) };
   const alice = user(ctx, 'email:alice@mail.com', [['email', 'alice@mail.com', 'alice@mail.com']]);
+  require('../server/identity').setAddress(ctx.db, alice.id, 'base', ADDR.alice);
   let paid = [];
   ctx.reader = { async getTransfer() { return paid; } };
   ctx.fetch = opts.fetch || (async (url) => {
@@ -63,17 +64,17 @@ test('prepare writes a draft and hands over a transfer to the treasury, not to a
 test('confirm refuses a transaction that did not pay the treasury', async () => {
   const w = world();
   const p = await bills.prepare(w.ctx, { userId: w.alice.id, serviceId: 'mtn', billersCode: '08012345678', amountNgn: 1500 });
-  w.setPaid([{ token: w.ctx.cfg.base.usdc, to: '0x3333333333333333333333333333333333333333', value: '999999999' }]);
+  w.setPaid([{ token: w.ctx.cfg.base.usdc, from: ADDR.alice, to: '0x3333333333333333333333333333333333333333', value: '999999999' }]);
   await assert.rejects(bills.confirm(w.ctx, { userId: w.alice.id, ref: p.ref, txHash: '0xaa' }), (e) => e.code === 'not_paid');
   // Too little, even to the right address, is still not paid.
-  w.setPaid([{ token: w.ctx.cfg.base.usdc, to: TREASURY, value: '1' }]);
+  w.setPaid([{ token: w.ctx.cfg.base.usdc, from: ADDR.alice, to: TREASURY, value: '1' }]);
   await assert.rejects(bills.confirm(w.ctx, { userId: w.alice.id, ref: p.ref, txHash: '0xaa' }), (e) => e.code === 'not_paid');
 });
 
 test('confirm pays the bill once the chain shows the money, and records it', async () => {
   const w = world();
   const p = await bills.prepare(w.ctx, { userId: w.alice.id, serviceId: 'mtn', billersCode: '08012345678', amountNgn: 1500 });
-  w.setPaid([{ token: w.ctx.cfg.base.usdc, to: TREASURY, value: p.quote.totalMicro }]);
+  w.setPaid([{ token: w.ctx.cfg.base.usdc, from: ADDR.alice, to: TREASURY, value: p.quote.totalMicro }]);
   const r = await bills.confirm(w.ctx, { userId: w.alice.id, ref: p.ref, txHash: '0xbb' });
   assert.equal(r.ok, true);
   assert.equal(r.status, 'delivered');
@@ -92,7 +93,7 @@ test('a delivery that fails leaves the order paid, never lost', async () => {
     return { ok: true, json: async () => ({ content: [] }) };
   } });
   const p = await bills.prepare(w.ctx, { userId: w.alice.id, serviceId: 'mtn', billersCode: '08012345678', amountNgn: 1500 });
-  w.setPaid([{ token: w.ctx.cfg.base.usdc, to: TREASURY, value: p.quote.totalMicro }]);
+  w.setPaid([{ token: w.ctx.cfg.base.usdc, from: ADDR.alice, to: TREASURY, value: p.quote.totalMicro }]);
   await assert.rejects(bills.confirm(w.ctx, { userId: w.alice.id, ref: p.ref, txHash: '0xcc' }), (e) => e.code === 'delivery_pending');
   const row = w.ctx.db.prepare('SELECT status FROM bill_orders WHERE id = ?').get(p.ref);
   assert.equal(row.status, 'paid_pending_delivery', 'the money is recorded as paid, delivery is retryable');
@@ -111,7 +112,7 @@ test('bills: GET authenticates with the public key, POST with the secret key', a
   assert.equal(get.headers['public-key'], 'pk');
   assert.equal(get.headers['secret-key'], undefined, 'a GET must not carry the spending key');
   const p = await bills.prepare(w.ctx, { userId: w.alice.id, serviceId: 'mtn', billersCode: '08012345678', amountNgn: 1500 });
-  w.setPaid([{ token: w.ctx.cfg.base.usdc, to: TREASURY, value: p.quote.totalMicro }]);
+  w.setPaid([{ token: w.ctx.cfg.base.usdc, from: ADDR.alice, to: TREASURY, value: p.quote.totalMicro }]);
   await bills.confirm(w.ctx, { userId: w.alice.id, ref: p.ref, txHash: '0xdd' });
   const post = seen.find((x) => x.method === 'POST' && x.url.includes('/pay'));
   assert.ok(post, 'the delivery call happened');
@@ -127,7 +128,7 @@ const hook = (ref, status, extra = {}) => ({ requestId: ref, data: { content: { 
 
 async function settled(w, status = 'delivered') {
   const p = await bills.prepare(w.ctx, { userId: w.alice.id, serviceId: 'mtn', billersCode: '08012345678', amountNgn: 1500, phone: '08012345678' });
-  w.setPaid([{ token: w.ctx.cfg.base.usdc, to: TREASURY, value: p.quote.totalMicro }]);
+  w.setPaid([{ token: w.ctx.cfg.base.usdc, from: ADDR.alice, to: TREASURY, value: p.quote.totalMicro }]);
   await bills.confirm(w.ctx, { userId: w.alice.id, ref: p.ref, txHash: '0xbb' });
   if (status !== 'delivered') w.ctx.db.prepare("UPDATE bill_orders SET status = 'paid_pending_delivery' WHERE id = ?").run(p.ref);
   return p;
@@ -178,6 +179,8 @@ test('a reversal before the order was ever delivered is still honoured', async (
 test('a failed refund stays queued for the sweep instead of being lost, and gives up loudly', async () => {
   const w = world();
   const p = await settled(w);
+  // Remove wallet before reversal callback to test queued refund retry.
+  w.ctx.db.prepare('DELETE FROM addresses WHERE user_id = ?').run(w.alice.id);
   // No wallet yet: the money is still owed, so the row keeps its place in the queue.
   w.ctx.executor = { async sendUsdc() { throw new Error('node down'); } };
   await bills.webhook(w.ctx, hook(p.ref, 'reversed'));
@@ -192,6 +195,26 @@ test('a failed refund stays queued for the sweep instead of being lost, and give
   assert.equal(after.refund_state, 'failed');
   assert.equal(after.refund_attempts, 8);
   assert.match(after.refund_error, /node down/);
+});
+
+test('a delivered callback is only honoured when the requery agrees', async () => {
+  const yes = world();
+  const baseYes = yes.ctx.fetch;
+  yes.ctx.fetch = async (url, opts) => String(url).includes('/requery') ? { ok: true, json: async () => ({ code: '000', content: { transactions: { status: 'delivered' } } }) } : baseYes(url, opts);
+  const p = await settled(yes, 'pending');
+  assert.equal((await bills.webhook(yes.ctx, hook(p.ref, 'delivered'))).status, 'delivered');
+  assert.equal(yes.ctx.db.prepare('SELECT status FROM bill_orders WHERE id = ?').get(p.ref).status, 'delivered');
+
+  // The callback is unsigned, so a claim the provider does not confirm changes nothing.
+  const no = world();
+  const baseNo = no.ctx.fetch;
+  no.ctx.fetch = async (url, opts) => String(url).includes('/requery') ? { ok: true, json: async () => ({ code: '000', content: { transactions: { status: 'pending' } } }) } : baseNo(url, opts);
+  const p2 = await settled(no, 'pending');
+  const r = await bills.webhook(no.ctx, hook(p2.ref, 'delivered'));
+  assert.equal(r.handled, false);
+  assert.equal(r.reason, 'requery_unverified');
+  assert.equal(no.ctx.db.prepare('SELECT status FROM bill_orders WHERE id = ?').get(p2.ref).status, 'paid_pending_delivery');
+  assert.equal(no.ctx.db.prepare('SELECT COUNT(*) c FROM bill_orders WHERE webhook_at IS NOT NULL').get().c, 1, 'the claim is kept for the record');
 });
 
 test('a callback for a draft is kept but changes nothing, and an unknown reference is named', async () => {
@@ -225,4 +248,14 @@ test('the refund sweep only picks up the queue', async () => {
   w.ctx.db.prepare("UPDATE bill_orders SET refund_state = 'queued' WHERE id = ?").run(p.ref);
   assert.equal(await bills.refundsDue(w.ctx), 1);
   assert.equal(n, 2);
+});
+
+test('the order reference is unguessable, because a callback is matched on it', async () => {
+  const w = world();
+  const one = await bills.prepare(w.ctx, { userId: w.alice.id, serviceId: 'mtn', billersCode: '08012345678', amountNgn: 1500 });
+  const two = await bills.prepare(w.ctx, { userId: w.alice.id, serviceId: 'mtn', billersCode: '08012345678', amountNgn: 1500 });
+  assert.match(one.ref, /^bill_[0-9a-f]{32}$/);
+  assert.notEqual(one.ref, two.ref);
+  // Nothing sequential or time derived: neighbouring orders share no prefix beyond 'bill_'.
+  assert.notEqual(one.ref.slice(5, 13), two.ref.slice(5, 13));
 });

@@ -13,14 +13,26 @@ for (const f of walk(path.join(root, 'public')).filter((x) => x.endsWith('.js') 
 for (const f of [...walk(path.join(root, 'server')).filter((x) => x.endsWith('.js')), ...fs.readdirSync(path.join(root, 'lib')).filter((x) => x.endsWith('.js')).map((x) => path.join(root, 'lib', x))]) {
   try { execFileSync(process.execPath, ['--check', f], { stdio: 'pipe' }); } catch (e) { fail('syntax ' + path.relative(root, f)); }
 }
-const scan = [...walk(path.join(root, 'public')), ...walk(path.join(root, 'server')), ...fs.readdirSync(path.join(root, 'lib')).filter((x) => x.endsWith('.js')).map((x) => path.join(root, 'lib', x)), path.join(root, 'contracts/src/DoviClaim.sol')].filter((f) => /\.(js|html|css|sol|json)$/.test(f) && !f.endsWith('.min.js'));
+const solFiles = walk(path.join(root, 'contracts/src')).filter((x) => x.endsWith('.sol'));
+const scan = [...walk(path.join(root, 'public')), ...walk(path.join(root, 'server')), ...fs.readdirSync(path.join(root, 'lib')).filter((x) => x.endsWith('.js')).map((x) => path.join(root, 'lib', x)), ...solFiles].filter((f) => /\.(js|html|css|sol|json)$/.test(f) && !f.endsWith('.min.js'));
 for (const f of scan) {
   const t = fs.readFileSync(f, 'utf8');
   if (/[—–·]/.test(t)) fail('forbidden punctuation in ' + path.relative(root, f));
   if (/-----BEGIN [A-Z ]*PRIVATE KEY-----|0x[0-9a-fA-F]{64}\b.*private|sk_live_[A-Za-z0-9]{10,}/.test(t) && !f.includes('test')) fail('possible secret in ' + path.relative(root, f));
 }
-const sol = fs.readFileSync(path.join(root, 'contracts/src/DoviClaim.sol'), 'utf8').split('\n').filter((l) => /^\s*(\/\/|\/\*|\*)/.test(l) && !/SPDX/.test(l));
-if (sol.length) fail('the contract must have no comments, found ' + sol.length);
+/* Verified contracts publish their source, so a comment in one is a public statement. Functional
+   comments (what a function does, a section marker, a safety warning) are fine and often necessary.
+   What must never ship is intent: strategy, roadmap, competitor notes, or an admission that
+   something is unfinished. This checks every contract that can be deployed, not just the first one.
+   It used to read DoviClaim.sol only, which is version 1 and is not what runs. */
+const BANNED_COMMENT = /\b(TODO|FIXME|XXX|HACK|roadmap|unimplemented|competitor|strategy)\b|\bnot (yet )?implemented\b|\b(coming soon|for now|we should|we will|we plan|phase [0-9])\b/i;
+for (const f of solFiles) {
+  const lines = fs.readFileSync(f, 'utf8').split('\n');
+  lines.forEach((l, i) => {
+    if (!/^\s*(\/\/|\/\*|\*)/.test(l) || /SPDX/.test(l)) return;
+    if (BANNED_COMMENT.test(l)) fail('comment carries intent, not function: ' + path.relative(root, f) + ':' + (i + 1));
+  });
+}
 if (bad) { console.error(bad + ' problem(s)'); process.exit(1); }
 console.log('check ok');
 

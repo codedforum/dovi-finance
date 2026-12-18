@@ -11,7 +11,7 @@ function minify(css) {
   return css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s*\n\s*/g, '').replace(/\s*([{};,>])\s*/g, '$1').replace(/:\s+/g, ':').replace(/;}/g, '}').trim();
 }
 
-const parts = ['fonts.css', 'ui.css', 'app.css', 'depth.css'];
+const parts = ['fonts.css', 'ui.css', 'app.css', 'depth.css', 'compact.css'];
 const css = parts.map((f) => minify(fs.readFileSync(path.join(pub, f), 'utf8'))).join('\n') + '\n';
 
 function graph(entry) {

@@ -229,6 +229,29 @@ test('swap: the better USABLE route wins, and an unusable one never beats it', (
   assert.equal(sel.choose([{ ok: false, error: 'no_route' }]), null);
 });
 
+test('swap: a Slipstream route is given up when another is within a few bps, and kept when it is not', () => {
+  const sel = require('../server/swap-select');
+  const q = (venue, out) => ({ ok: true, venue, amountOut: String(out), usable: true, impactPct: -1 });
+  // Slipstream best by 10 bps (1000000 vs 999000): the other route can execute, so take it.
+  const near = sel.choose([q('aero-cl', 1000000n), q('uniswap', 999000n)]);
+  assert.equal(near.venue, 'uniswap');
+  assert.equal(near.gasPreference, true);
+  assert.equal(near.bestVenue, 'aero-cl');
+  // Slipstream better by 5 percent: the price is worth more than the risk, keep it.
+  const far = sel.choose([q('aero-cl', 1000000n), q('uniswap', 950000n)]);
+  assert.equal(far.venue, 'aero-cl');
+  assert.equal(far.gasPreference, false);
+  // Nothing to switch to.
+  assert.equal(sel.choose([q('aero-cl', 1000000n)]).venue, 'aero-cl');
+  // A cheap venue that is best already is untouched.
+  assert.equal(sel.choose([q('uniswap', 1000000n), q('aerodrome', 999000n)]).venue, 'uniswap');
+  // An unusable alternative never wins on gas grounds.
+  const thin = { ok: true, venue: 'uniswap', amountOut: '999000', usable: false, reason: 'thin_liquidity' };
+  assert.equal(sel.choose([q('aero-cl', 1000000n), thin]).venue, 'aero-cl');
+  assert.equal(sel.withinTolerance(1000000n, 997500n), true);
+  assert.equal(sel.withinTolerance(1000000n, 997400n), false);
+});
+
 test('swap: uniswap quotes one pool per fee tier and builds approve plus one call', () => {
   const u = require('../server/uniswapv3');
   assert.deepEqual(u.TIERS, [100, 500, 3000, 10000]);
@@ -262,4 +285,27 @@ test('swap routes: selling walks the same routes from the stock, not into it', (
   assert.ok(out.every((p) => p[p.length - 1].toLowerCase() === a.USDC.toLowerCase()), 'every route ends in USDC');
   const into = a.pathsFor(NVDA, 'buy');
   assert.equal(into[0][0].toLowerCase(), a.USDC.toLowerCase());
+});
+
+test('research: execution quality is signed so that positive is always worse for the person', () => {
+  const { executionQuality } = require('../server/positions');
+  const now = 1000000;
+  const samples = [{ symbol: 'AAPLc', ts: now, price_usd: 100 }];
+  // bought at 101 (above mid) is adverse, sold at 99 (below mid) is adverse too
+  const r = executionQuality([
+    { symbol: 'AAPLc', direction: 'buy', price_usd: 101, created_at: now },
+    { symbol: 'AAPLc', direction: 'sell', price_usd: 99, created_at: now + 1000 },
+  ], samples);
+  assert.equal(r.scored, 2);
+  assert.ok(r.avgBps > 0, 'both fills paid up, so the average must be adverse');
+  assert.equal(r.worstBps, 100);
+  // a good buy below mid is negative (favourable)
+  const good = executionQuality([{ symbol: 'AAPLc', direction: 'buy', price_usd: 99, created_at: now }], samples);
+  assert.equal(good.avgBps, -100);
+  // a sample outside the window does not score a fill
+  const stale = executionQuality([{ symbol: 'AAPLc', direction: 'buy', price_usd: 101, created_at: now + 60 * 60000 }], samples);
+  assert.equal(stale.scored, 0);
+  assert.equal(stale.avgBps, null);
+  // no samples at all is an honest empty answer, not a zero
+  assert.equal(executionQuality([{ symbol: 'ZZZc', direction: 'buy', price_usd: 1, created_at: now }], []).matched, 0);
 });

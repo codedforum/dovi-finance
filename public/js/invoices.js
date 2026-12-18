@@ -1,7 +1,7 @@
-import { api } from './api.js?v=22c82d45fc';
-import { esc, usd, fmtDateTime } from './format.js?v=22c82d45fc';
-import { busy, copy, errorText, toast, sheet } from './ui.js?v=22c82d45fc';
-import { backBar } from './flow.js?v=22c82d45fc';
+import { api } from './api.js?v=dbf246e27a';
+import { esc, usd, fmtDateTime } from './format.js?v=dbf246e27a';
+import { busy, copy, errorText, toast, sheet } from './ui.js?v=dbf246e27a';
+import { backBar } from './flow.js?v=dbf246e27a';
 
 const STATUS = { issued: 'Issued', paid: 'Paid', cancelled: 'Cancelled' };
 const money = (inv) => (inv.currency === 'NGN' && inv.amountFormattedNgn ? inv.amountFormattedNgn : usd(inv.amountMicro));
@@ -48,7 +48,7 @@ export async function renderInvoices(root, session) {
 
   /* The preview reads the form, it never writes to it, and it says what it cannot know yet
      instead of showing a confident zero. */
-  const money = (v, cur) => (cur === 'NGN' ? '₦' : '$') + Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fmtPreview = (v, cur) => (cur === 'NGN' ? '₦' : '$') + Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   function paint() {
     if (!pv || !pv.isConnected) return;
     const cur = f.querySelector('#icur').value;
@@ -68,8 +68,8 @@ export async function renderInvoices(root, session) {
       + '<h3 class="ipv-title">' + esc(title || 'Your invoice') + '</h3>'
       + '<div class="ipv-parties"><div><small>From</small><b>You</b></div><div><small>Billed to</small><b>' + esc(client || 'Client name') + '</b>' + (email ? '<span>' + esc(email) + '</span>' : '') + '</div></div>'
       + '<div class="ipv-when"><span>Due ' + esc(when.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })) + '</span><span>' + (cur === 'NGN' ? 'Naira' : 'US dollars') + '</span></div>'
-      + (rows.length ? '<table class="ipv-t"><tbody>' + rows.map((x) => '<tr><td>' + esc(x.d || 'Item') + '<small>' + x.q + ' x ' + money(x.p, cur) + '</small></td><td class="num">' + money(x.q * x.p, cur) + '</td></tr>').join('') + '</tbody></table>' : '<p class="ipv-empty">Add an item and it appears here.</p>')
-      + '<div class="ipv-total"><span>Total due</span><b>' + money(total, cur) + '</b></div>'
+      + (rows.length ? '<table class="ipv-t"><tbody>' + rows.map((x) => '<tr><td>' + esc(x.d || 'Item') + '<small>' + x.q + ' x ' + fmtPreview(x.p, cur) + '</small></td><td class="num">' + fmtPreview(x.q * x.p, cur) + '</td></tr>').join('') + '</tbody></table>' : '<p class="ipv-empty">Add an item and it appears here.</p>')
+      + '<div class="ipv-total"><span>Total due</span><b>' + fmtPreview(total, cur) + '</b></div>'
       + '</div>';
   }
   f.addEventListener('input', paint);

@@ -142,6 +142,7 @@ async function drawDue(ctx) {
   for (const row of due) {
     try {
       const d = await draw(ctx, row);
+      if (!d) continue;
       const g = get(ctx, row.id);
       const { queueReply } = require('./xpay');
       queueReply(ctx, row.command_tweet_id || row.tweet_id, announcement(ctx, g), 'giveaway_draw');
@@ -150,7 +151,7 @@ async function drawDue(ctx) {
     } catch (e) {
       const attempts = row.attempts + 1;
       const failed = attempts >= MAX_ATTEMPTS;
-      ctx.db.prepare('UPDATE giveaways SET attempts = ?, status = ?, ends_at = ? WHERE id = ?').run(attempts, failed ? 'failed' : 'open', nowOf(ctx) + attempts * 5 * 60 * 1000, row.id);
+      ctx.db.prepare("UPDATE giveaways SET attempts = ?, status = ?, ends_at = ? WHERE id = ? AND status = 'open'").run(attempts, failed ? 'failed' : 'open', nowOf(ctx) + attempts * 5 * 60 * 1000, row.id);
       out.push({ id: row.id, status: failed ? 'failed' : 'retry', error: String(e.message || e).slice(0, 80) });
     }
   }
@@ -203,7 +204,8 @@ function makeEngagementReader(env = process.env, f = fetch) {
   const key = env.TWITTERAPI_IO_KEY;
   if (!key) return null;
   const get = async (path, params) => {
-    const r = await f('https://api.twitterapi.io' + path + '?' + new URLSearchParams(params).toString(), { headers: { 'X-API-Key': key, 'user-agent': 'dovi/1.0' } });
+    const sig = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined;
+    const r = await f('https://api.twitterapi.io' + path + '?' + new URLSearchParams(params).toString(), { headers: { 'X-API-Key': key, 'user-agent': 'dovi/1.0' }, ...(sig ? { signal: sig } : {}) });
     if (!r.ok) throw new Error(path + ' ' + r.status);
     return r.json();
   };

@@ -1,11 +1,18 @@
 'use strict';
 
-const TYPES = ['payment_received', 'claim_created', 'claim_opened', 'claim_completed', 'claim_expiring', 'claim_returned', 'request_received', 'send_confirmed', 'send_failed', 'swap_completed', 'cap_reached', 'security_login', 'system', 'dm_failed', 'dm_skipped', 'recovery', 'intent_updated', 'invoice_paid', 'withdraw_failed', 'giveaway_drawn', 'new_address', 'announcement', 'naira_rate', 'stock_bought', 'stock_sold', 'stock_note'];
+/* Delivered to the phone's pull-down shade through Web Push, but never kept in the in-app bell.
+   The naira rate is already on the Home and Money cards, so a drawer row for it is noise. The row
+   is still written, because it carries the dedupe key and the push history, it is just never
+   listed and never counted as unread. */
+const SHADE_ONLY = ['naira_rate'];
+const notShadeOnly = (types) => types.filter((t) => !SHADE_ONLY.includes(t));
+
+const TYPES = ['payment_received', 'claim_created', 'claim_opened', 'claim_completed', 'claim_expiring', 'claim_returned', 'pot_funded', 'request_received', 'send_confirmed', 'send_failed', 'swap_completed', 'cap_reached', 'security_login', 'system', 'dm_failed', 'dm_skipped', 'recovery', 'intent_updated', 'invoice_paid', 'withdraw_failed', 'giveaway_drawn', 'new_address', 'announcement', 'naira_rate', 'stock_bought', 'stock_sold', 'stock_note', 'borrow_health'];
 const GROUPS = {
-  money: ['payment_received', 'send_confirmed', 'send_failed', 'swap_completed', 'intent_updated', 'withdraw_failed', 'stock_bought', 'stock_sold', 'stock_note'],
+  money: ['payment_received', 'send_confirmed', 'send_failed', 'swap_completed', 'intent_updated', 'withdraw_failed', 'pot_funded', 'stock_bought', 'stock_sold', 'stock_note'],
   claims: ['claim_created', 'claim_opened', 'claim_completed', 'claim_expiring', 'claim_returned', 'dm_failed', 'dm_skipped', 'giveaway_drawn'],
   links: ['invoice_paid', 'request_received'],
-  security: ['security_login', 'cap_reached', 'system', 'recovery', 'new_address'],
+  security: ['security_login', 'cap_reached', 'system', 'recovery', 'new_address', 'borrow_health'],
   news: ['announcement', 'naira_rate'],
 };
 // Every notification opens something. A caller that forgets to say where is still given a real
@@ -18,6 +25,7 @@ const DEFAULT_ACTION = {
   claim_completed: { label: 'View', href: '/app#activity' },
   claim_expiring: { label: 'Review', href: '/app#activity' },
   claim_returned: { label: 'View', href: '/app#activity' },
+  pot_funded: { label: 'Open pot', href: '/app#pots' },
   request_received: { label: 'Open', href: '/app#activity' },
   send_confirmed: { label: 'View', href: '/app#activity' },
   send_failed: { label: 'View', href: '/app#activity' },
@@ -27,6 +35,7 @@ const DEFAULT_ACTION = {
   dm_failed: { label: 'Open', href: '/app#activity' },
   dm_skipped: { label: 'Share', href: '/app#activity' },
   cap_reached: { label: 'Open', href: '/app#account' },
+  borrow_health: { label: 'Open', href: '/app#borrow' },
   security_login: { label: 'Review', href: '/app#account' },
   new_address: { label: 'Review', href: '/app#account' },
   recovery: { label: 'Open', href: '/app#account' },
@@ -130,9 +139,9 @@ function makeNotifier(db, hub, now = Date.now, push = null) {
 
 function listNotifications(db, userId, { limit = 30, before = null, group = null } = {}) {
   const lim = Math.max(1, Math.min(100, Number(limit) || 30));
-  const types = group && GROUPS[group] ? GROUPS[group] : null;
-  let sql = 'SELECT * FROM notifications WHERE user_id = ?';
-  const args = [userId];
+  const types = group && GROUPS[group] ? notShadeOnly(GROUPS[group]) : null;
+  let sql = 'SELECT * FROM notifications WHERE user_id = ?' + (SHADE_ONLY.length ? ' AND type NOT IN (' + SHADE_ONLY.map(() => '?').join(',') + ')' : '');
+  const args = [userId, ...SHADE_ONLY];
   if (before != null) { sql += ' AND id < ?'; args.push(Number(before)); }
   if (types) { sql += ' AND type IN (' + types.map(() => '?').join(',') + ')'; args.push(...types); }
   sql += ' ORDER BY id DESC LIMIT ?';
@@ -148,7 +157,8 @@ function markRead(db, userId, ids, now = Date.now()) {
 }
 
 function unreadCount(db, userId) {
-  return db.prepare('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL').get(userId).n;
+  /* A shade-only row can never be read in the app, so it must not light the badge either. */
+  return db.prepare('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL' + (SHADE_ONLY.length ? ' AND type NOT IN (' + SHADE_ONLY.map(() => '?').join(',') + ')' : '')).get(userId, ...SHADE_ONLY).n;
 }
 
-module.exports = { TYPES, GROUPS, DEDUPE_MS, PUSH_MAX, DEFAULT_ACTION, makeHub, makeNotifier, listNotifications, markRead, unreadCount, toView, frame };
+module.exports = { TYPES, GROUPS, SHADE_ONLY, DEDUPE_MS, PUSH_MAX, DEFAULT_ACTION, makeHub, makeNotifier, listNotifications, markRead, unreadCount, toView, frame };

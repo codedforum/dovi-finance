@@ -147,9 +147,21 @@ function store(ctx, row) {
   return row.id;
 }
 
+async function resolveAsset(ctx, chain) {
+  const c = client(ctx);
+  const direct = assetFor(ctx, chain);
+  if (direct) return direct;
+  if (c && typeof c.tokens === 'function') {
+    try { await c.tokens(); } catch { /* fallback stands */ }
+    return assetFor(ctx, chain);
+  }
+  return null;
+}
+
 function view(row) {
   let q = {};
   try { q = row.quote_json ? JSON.parse(row.quote_json) : {}; } catch { q = {}; }
+  const outAmt = row.expected_out || q.amountOut || null;
   return {
     id: row.id,
     direction: row.direction,
@@ -158,14 +170,14 @@ function view(row) {
     depositAddress: row.deposit_address,
     depositMemo: row.deposit_memo || null,
     amountIn: row.amount_in,
-    expectedOut: row.expected_out || q.amountOut || null,
+    expectedOut: outAmt,
     refundTo: row.refund_to,
     recipient: row.recipient,
     deadline: row.deadline,
     txHash: row.tx_hash,
     timeEstimate: q.timeEstimate || null,
-    fee: row.direction === 'withdraw' ? String(feeFor(row.amount_in)) : '0',
-    receive: row.direction === 'withdraw' ? String(BigInt(row.expected_out || 0) - feeFor(row.amount_in)) : null,
+    fee: '0',
+    receive: row.direction === 'withdraw' ? (outAmt ? String(outAmt) : null) : null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -181,8 +193,8 @@ async function quoteDeposit(ctx, { userId, chain, amountMicro }) {
   assertWithinLimit(ctx, userId, amount);
   const account = getAddress(ctx.db, userId, 'base');
   if (!account) throw new IntentsError('no_wallet', 'Your DOVI wallet is still being created. Try again in a moment.', 409);
-  const originAsset = assetFor(ctx, chain);
-  const destinationAsset = assetFor(ctx, 'base');
+  const originAsset = await resolveAsset(ctx, chain);
+  const destinationAsset = await resolveAsset(ctx, 'base');
   if (!originAsset || !destinationAsset) throw new IntentsError('unavailable', 'That route is not priced right now.', 503);
   const deadline = new Date(nowMs(ctx) + 30 * 60 * 1000).toISOString();
   // Non-EVM origin chains (Solana, NEAR) cannot refund to a 0x EVM address on ORIGIN_CHAIN;
@@ -220,12 +232,14 @@ async function quoteWithdraw(ctx, { userId, chain, to, amountMicro }) {
   assertWithinLimit(ctx, userId, amount);
   const account = getAddress(ctx.db, userId, 'base');
   if (!account) throw new IntentsError('no_wallet', 'Your DOVI wallet is still being created. Try again in a moment.', 409);
-  const originAsset = assetFor(ctx, 'base');
-  const destinationAsset = assetFor(ctx, chain);
+  const originAsset = await resolveAsset(ctx, 'base');
+  const destinationAsset = await resolveAsset(ctx, chain);
   if (!originAsset || !destinationAsset) throw new IntentsError('unavailable', 'That route is not priced right now.', 503);
   const deadline = new Date(nowMs(ctx) + 30 * 60 * 1000).toISOString();
   const body = quoteBody(ctx, { originAsset, destinationAsset, amountMicro: amount, refundTo: account, recipient, deadline });
-  const res = await client(ctx).quote(body);
+  let res;
+  try { res = await client(ctx).quote(body); }
+  catch (e) { throw new IntentsError('quote_failed', (e && e.message) || 'Could not quote that withdrawal right now.', 502); }
   const q = (res && res.quote) || res || {};
   if (!q.depositAddress) throw new IntentsError('no_quote', 'The rail did not return a deposit address. Try again.', 502);
   const t = nowMs(ctx);
@@ -256,7 +270,12 @@ async function submit(ctx, { userId, id, txHash }) {
   assertEnabled(ctx);
   const row = own(ctx, userId, id);
   if (row.direction !== 'deposit') throw new IntentsError('bad_direction', 'Only a deposit can submit a source transaction.');
-  if (!/^0x[0-9a-fA-F]{64}$/.test(String(txHash || ''))) throw new IntentsError('bad_tx', 'Enter the transaction hash from the sending wallet.');
+  const spec = SUPPORTED[row.chain] || { kind: 'evm' };
+  const h = String(txHash || '').trim();
+  const okHash = spec.kind === 'evm'
+    ? /^0x[0-9a-fA-F]{64}$/.test(h)
+    : /^[1-9A-HJ-NP-Za-km-z]{32,128}$/.test(h);
+  if (!okHash) throw new IntentsError('bad_tx', 'Enter the transaction hash from the sending wallet.');
   if (row.tx_hash) return view(row);
   try { await client(ctx).submit(txHash, row.deposit_address); } catch { /* detection still happens by polling */ }
   ctx.db.prepare('UPDATE intents_quotes SET tx_hash = ?, updated_at = ? WHERE id = ?').run(String(txHash), nowMs(ctx), id);

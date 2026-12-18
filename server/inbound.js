@@ -55,8 +55,9 @@ function setCursor(db, userId, block, now) {
 function recorded(ctx, userId, hash) {
   if (ctx.db.prepare('SELECT 1 FROM activity WHERE user_id = ? AND ref = ? LIMIT 1').get(userId, hash)) return true;
   if (ctx.db.prepare('SELECT 1 FROM consumed_transfers WHERE tx_hash = ? LIMIT 1').get(String(hash).toLowerCase())) return true;
-  if (ctx.db.prepare('SELECT 1 FROM claims WHERE lower(claim_tx) = lower(?) LIMIT 1').get(hash)) return true;
-  if (ctx.db.prepare('SELECT 1 FROM token_claims WHERE lower(claim_tx) = lower(?) LIMIT 1').get(hash)) return true;
+  if (ctx.db.prepare('SELECT 1 FROM claims WHERE lower(claim_tx) = lower(?) OR lower(reclaim_tx) = lower(?) LIMIT 1').get(hash, hash)) return true;
+  if (ctx.db.prepare('SELECT 1 FROM token_claims WHERE lower(claim_tx) = lower(?) OR lower(reclaim_tx) = lower(?) LIMIT 1').get(hash, hash)) return true;
+  if (ctx.db.prepare('SELECT 1 FROM bill_orders WHERE lower(refund_tx) = lower(?) LIMIT 1').get(hash)) return true;
   // A sale fills as USDC into the wallet and is already its own row.
   if (ctx.db.prepare('SELECT 1 FROM stock_fills WHERE lower(buy_tx) = lower(?) LIMIT 1').get(hash)) return true;
   return false;

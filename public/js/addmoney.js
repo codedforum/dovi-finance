@@ -1,8 +1,8 @@
-import { api } from './api.js?v=22c82d45fc';
-import { esc, usd, validAmount } from './format.js?v=22c82d45fc';
-import { sheet, busy, copy, errorText, toast } from './ui.js?v=22c82d45fc';
-import { nairaOptions, openNairaBuy } from './naira.js?v=22c82d45fc';
-import { confetti } from './fx.js?v=22c82d45fc';
+import { api } from './api.js?v=dbf246e27a';
+import { esc, usd, validAmount } from './format.js?v=dbf246e27a';
+import { sheet, busy, copy, errorText, toast, loadQr } from './ui.js?v=dbf246e27a';
+import { nairaOptions, openNairaBuy } from './naira.js?v=dbf246e27a';
+import { confetti } from './fx.js?v=dbf246e27a';
 
 const PRESETS = ['10', '25', '50'];
 const SUPPORT = { coinbase: 'https://help.coinbase.com/', transak: 'https://support.transak.com/', faucet: 'https://faucet.circle.com/' };
@@ -14,16 +14,6 @@ function region() { try { return /-NG$/i.test(navigator.language || '') || /Lago
 
 async function balanceOf(session) { return BigInt((await api('/api/wallet/balance?address=' + encodeURIComponent(session.address))).micro); }
 
-function loadQr() {
-  if (window.qrcode) return Promise.resolve(window.qrcode);
-  return new Promise((res, rej) => {
-    const el = document.createElement('script');
-    el.src = '/js/qrcode.min.js';
-    el.onload = () => res(window.qrcode);
-    el.onerror = rej;
-    document.head.appendChild(el);
-  });
-}
 
 export async function openAddMoney(session, { needMicro = null, onDone = null } = {}) {
   const [nopt, iopt] = await Promise.all([
@@ -165,8 +155,8 @@ export async function openIntentsDeposit(session, { onDone = null } = {}) {
   function form() {
     s.set('<div class="rv am"><h2>Receive from another chain</h2><p class="hint">Send USDC from Solana, Arbitrum, Ethereum, Polygon, Optimism or NEAR. It settles as USDC on Base in your DOVI wallet.</p>'
       + '<div class="hero-card hero-card--pro am-base"><div class="hc-aurora" aria-hidden="true"></div><div class="lbl"><span class="hc-title"><span class="pulse-dot" aria-hidden="true"></span>NEAR 1-Click bridge</span><span class="chip live sm">Live</span></div><p class="sub" style="margin:6px 0 0;position:relative;z-index:1">One-time address, live QR code, usually settles on Base in under 60 seconds.</p></div>'
-      + '<label class="field" style="margin-top:4px">Source network</label>'
-      + '<div class="am-chips" id="ic">' + chips() + '</div>'
+      + '<label class="field" id="ic-lbl" style="margin-top:4px">Source network</label>'
+      + '<div class="am-chips" id="ic" role="group" aria-labelledby="ic-lbl">' + chips() + '</div>'
       + '<label class="field" for="ia">Amount in USD</label>'
       + '<div class="am-chips" id="iamts">' + amtChips() + '</div>'
       + '<div class="amount-wrap"><span class="cur" aria-hidden="true">$</span><input class="input" id="ia" inputmode="decimal" autocomplete="off" value="' + esc(amount) + '" aria-label="Amount in USD"></div>'

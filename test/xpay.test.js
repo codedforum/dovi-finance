@@ -154,6 +154,15 @@ test('settings: enable needs X linked, validates limits, builds approve then set
   assert.equal((await xpay.confirmDisable(w.ctx, { userId: w.alice.id })).enabled, false);
 });
 
+test('settings: a saved enabled row with zero on-chain limits reads as off', async () => {
+  const w = world();
+  const on = await xpay.getSettings(w.ctx, w.alice.id);
+  assert.equal(on.enabled, true); assert.equal(on.chainEnabled, true);
+  w.ctx.chain.onchainSetAutoPay(ADDR.alice, 0n, 0n);
+  const off = await xpay.getSettings(w.ctx, w.alice.id);
+  assert.equal(off.enabled, false); assert.equal(off.chainEnabled, false);
+});
+
 test('ordinary comments under the DOVI post are ignored: no payment phrase means no parse and no reply', async () => {
   const comments = [
     '@smartcoded @DoviFinance @vibestarterxyz @base Turning social handles into payment address',

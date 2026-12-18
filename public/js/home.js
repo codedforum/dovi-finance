@@ -1,15 +1,15 @@
-import { openAddMoney } from './addmoney.js?v=22c82d45fc';
-import { openNairaOnramp } from './onramp.js?v=22c82d45fc';
-import { nairaOptions, openNairaSell } from './naira.js?v=22c82d45fc';
-import { openBills } from './bills.js?v=22c82d45fc';
-import { openTxDetail, openDetail } from './activity.js?v=22c82d45fc';
-import { api } from './api.js?v=22c82d45fc';
-import { microToDecimal } from './send.js?v=22c82d45fc';
-import { esc, usd, timeAgo, safeHref } from './format.js?v=22c82d45fc';
-import { sheet, copy, toast, errorText } from './ui.js?v=22c82d45fc';
-import { chipsHtml } from './chains.js?v=22c82d45fc';
-import { particles, countUp } from './fx.js?v=22c82d45fc';
-import { icon, iconTile } from './icons.js?v=22c82d45fc';
+import { openAddMoney } from './addmoney.js?v=dbf246e27a';
+import { openNairaOnramp } from './onramp.js?v=dbf246e27a';
+import { nairaOptions, openNairaSell } from './naira.js?v=dbf246e27a';
+import { openBills } from './bills.js?v=dbf246e27a';
+import { openTxDetail, openDetail } from './activity.js?v=dbf246e27a';
+import { api } from './api.js?v=dbf246e27a';
+import { microToDecimal } from './send.js?v=dbf246e27a';
+import { esc, usd, timeAgo, safeHref } from './format.js?v=dbf246e27a';
+import { sheet, copy, toast, errorText } from './ui.js?v=dbf246e27a';
+import { chipsHtml } from './chains.js?v=dbf246e27a';
+import { particles, countUp } from './fx.js?v=dbf246e27a';
+import { icon, iconTile } from './icons.js?v=dbf246e27a';
 
 let notifHandler = null;
 let liveTimer = null;
@@ -26,7 +26,7 @@ export async function renderHome(root, session, { go }) {
     '<div class="hc-aurora" aria-hidden="true"></div>',
     '<div class="lbl"><span class="hc-title"><span class="pulse-dot" aria-hidden="true"></span>Total balance</span><span class="hc-r"><button class="hc-eye" id="bal-eye" type="button" aria-label="Hide balance" aria-pressed="false">Hide</button><span class="chip live sm">' + icon('globe', 12) + 'Base</span></span></div>',
     '<div class="bal" id="bal"><span class="skeleton" style="display:inline-block;width:190px;height:52px;background:rgba(255,255,255,.12)"></span></div>',
-    '<div class="sub" id="ngn">USDC + stocks on Base</div>',
+    '<div class="sub" id="ngn">USDC and stocks on Base</div>',
     '<div class="hc-split">',
     '<button class="hc-pill" data-a="money" type="button"><span class="hc-pk">Cash (USDC)</span><b class="hc-pv" id="hc-cash">--</b></button>',
     '<button class="hc-pill hc-pill--stk" data-a="stocks" type="button"><span class="hc-pk" id="hc-stk-lbl">Stocks</span><b class="hc-pv" id="hc-stk">--</b></button>',
@@ -155,7 +155,7 @@ export async function renderHome(root, session, { go }) {
         const nf = new Intl.NumberFormat('en-NG', { maximumFractionDigits: 0 });
         ngnEl.textContent = 'About ₦' + nf.format(total * fx.rate) + ' at ₦' + nf.format(fx.rate) + ' per $1';
       } else {
-        ngnEl.textContent = 'USDC + stocks on Base';
+        ngnEl.textContent = 'USDC and stocks on Base';
       }
     }
   };
@@ -196,15 +196,15 @@ export async function renderHome(root, session, { go }) {
   const RC_LABEL = {
     claim_funded: 'Sent to', claim_received: 'Received from', claim_returned: 'Returned to you',
     send: 'Sent to', receive: 'Received from', topup: 'Added via', withdraw: 'Withdrew to',
-    swap: 'Swapped', token_sent: 'Sent to', token_received: 'Received from', token_returned: 'Returned from',
+    swap: 'Swapped', token_sent: 'Sent to', token_received: 'Received from', token_returned: 'Returned from', token_gift_sent: 'Gift sent to', token_gift_received: 'Gift received from', token_gift_returned: 'Gift returned from',
   };
   function loadRecent() {
     api('/api/activity?limit=8').then((a0) => {
       recentItems = (a0.activity || []).filter((x) => !['claim_sent', 'claim_expired'].includes(x.kind)).slice(0, 5);
       const rc = root.querySelector('#rc'); if (!rc) return; rc.dataset.ok = '1';
       rc.innerHTML = recentItems.length ? recentItems.map((x, idx) => {
-        const inb = ['claim_received', 'receive', 'claim_returned', 'topup', 'token_received', 'token_returned'].includes(x.kind);
-        const ret = x.kind === 'claim_returned' || x.kind === 'token_returned';
+        const inb = ['claim_received', 'receive', 'claim_returned', 'topup', 'token_received', 'token_returned', 'token_gift_received', 'token_gift_returned'].includes(x.kind);
+        const ret = x.kind === 'claim_returned' || x.kind === 'token_returned' || x.kind === 'token_gift_returned';
         const isSwap = x.kind === 'swap';
         const ico = ret ? '↩' : isSwap ? '⇄' : inb ? '↙' : '↗';
         const lbl = RC_LABEL[x.kind] || (inb ? 'Received' : 'Sent');

@@ -138,8 +138,10 @@ async function reconcile(ctx, list) {
       if (e.kind === 'created' && row.status === 'draft') await claims.confirmFunded(ctx, { claimId: row.id, userId: row.sender_user_id, txHash: e.txHash });
       else if (e.kind === 'reclaimed' && (row.status === 'funded' || row.status === 'expired')) await claims.confirmReclaimed(ctx, { claimId: row.id, userId: row.sender_user_id, txHash: e.txHash });
       else if (e.kind === 'claimed' && (row.status === 'funded' || row.status === 'expired')) {
-        const u = findUserByIdentity(ctx.db, row.recipient_kind, row.recipient_provider_id);
-        if (u) await claims.confirmClaimed(ctx, { claimId: row.id, userId: u.id, txHash: e.txHash });
+        const uId = row.recipient_kind === 'self'
+          ? row.sender_user_id
+          : (findUserByIdentity(ctx.db, row.recipient_kind, row.recipient_provider_id) || {}).id;
+        if (uId) await claims.confirmClaimed(ctx, { claimId: row.id, userId: uId, txHash: e.txHash });
       }
     } catch (err) { console.error('[dovi] reconcile', e.kind, e.claimId, err && err.code || err && err.message); }
   }

@@ -293,16 +293,20 @@ function createPot(ctx, { userId, name, purpose = null, targetAmount = null, cur
 
 function potRows(ctx, userId) {
   const pots = ctx.db.prepare(`
-    SELECT id, user_id, name, purpose, currency, CAST(target_amount AS TEXT) AS target_amount, created_at, closed_at
-    FROM ledger_pots
-    WHERE user_id = ?
-    ORDER BY created_at DESC
+    SELECT p.id, p.user_id, p.name, p.purpose, p.currency, CAST(p.target_amount AS TEXT) AS target_amount,
+           p.claim_id, p.created_at, p.closed_at,
+           c.status AS claim_status, c.expiry AS claim_expiry, c.fund_tx AS claim_tx
+    FROM ledger_pots p
+    LEFT JOIN claims c ON c.id = p.claim_id
+    WHERE p.user_id = ?
+    ORDER BY p.created_at DESC
   `).all(userId);
   const postings = ctx.db.prepare(`
     SELECT a.pot_id, p.side, CAST(p.amount AS TEXT) AS amount
     FROM ledger_postings p
     JOIN ledger_accounts a ON a.id = p.account_id
-    WHERE a.user_id = ? AND a.pot_id IS NOT NULL
+    JOIN ledger_pots lp ON lp.id = a.pot_id
+    WHERE a.user_id = ? AND a.pot_id IS NOT NULL AND a.currency = lp.currency
   `).all(userId);
   const sums = new Map();
   for (const p of postings) {
@@ -331,6 +335,10 @@ function potShape(row) {
     targetAmount: targetBig != null ? toOut(targetBig) : null,
     balance: toOut(balanceBig),
     closed: !!row.closed_at,
+    claimId: row.claim_id || null,
+    claimStatus: row.claim_status || null,
+    claimExpiry: row.claim_expiry || null,
+    claimTx: row.claim_tx || null,
     progress,
     createdAt: row.created_at,
   };
@@ -350,48 +358,276 @@ function listPots(ctx, userId) {
   return { pots, total: toOut(totalBig), currency };
 }
 
-function renamePot(ctx, { userId, potId, name, purpose }) {
+function renamePot(ctx, { userId, potId, name, purpose, targetAmount }) {
   const pot = potView(ctx, userId, potId);
   const clean = name == null ? pot.name : String(name).replace(/\s+/g, ' ').trim().slice(0, 40);
   if (clean.length < 2) throw new LedgerError('bad_name', 'Give the pot a name of at least two characters.');
-  ctx.db.prepare('UPDATE ledger_pots SET name = ?, purpose = ? WHERE id = ? AND user_id = ?')
-    .run(clean, purpose == null ? pot.purpose : String(purpose).slice(0, 120), potId, userId);
+  const why = purpose == null ? pot.purpose : String(purpose).slice(0, 120);
+  /* targetAmount undefined keeps the target, null or an empty string clears it, anything else sets it */
+  if (targetAmount === undefined) ctx.db.prepare('UPDATE ledger_pots SET name = ?, purpose = ? WHERE id = ? AND user_id = ?').run(clean, why, potId, userId);
+  else {
+    const tgt = targetAmount == null || String(targetAmount).trim() === '' ? null : toUnits(targetAmount).toString();
+    ctx.db.prepare('UPDATE ledger_pots SET name = ?, purpose = ?, target_amount = ? WHERE id = ? AND user_id = ?').run(clean, why, tgt, potId, userId);
+  }
   const acc = ctx.db.prepare('SELECT id FROM ledger_accounts WHERE user_id = ? AND code = ? AND currency = ?').get(userId, 'pot:' + potId, pot.currency);
   if (acc) ctx.db.prepare('UPDATE ledger_accounts SET name = ? WHERE id = ?').run(clean.slice(0, 60), acc.id);
   return potView(ctx, userId, potId);
 }
 
+function clearStaleDraftClaim(ctx, userId, potId, claimId, staleMs = 15 * 60 * 1000) {
+  if (!claimId) return false;
+  const c = ctx.db.prepare('SELECT status, created_at FROM claims WHERE id = ? AND sender_user_id = ?').get(claimId, userId);
+  if (c && c.status === 'draft' && (nowMs(ctx) - Number(c.created_at || 0)) >= staleMs) {
+    ctx.db.prepare('UPDATE ledger_pots SET claim_id = NULL WHERE id = ? AND user_id = ? AND claim_id = ?').run(potId, userId, claimId);
+    return true;
+  }
+  return false;
+}
+
 function closePot(ctx, { userId, potId }) {
   const row = potRows(ctx, userId).find((r) => r.id === potId);
   if (!row) throw new LedgerError('not_found', 'That pot was not found.', 404);
+  if (row.claim_id && !clearStaleDraftClaim(ctx, userId, potId, row.claim_id)) throw new LedgerError('pot_onchain', 'Withdraw or refund the claim behind this pot before closing it.', 409);
   if (row.debits - row.credits !== 0n) throw new LedgerError('pot_not_empty', 'Move the money out of the pot before closing it.', 409);
   ctx.db.prepare('UPDATE ledger_pots SET closed_at = ? WHERE id = ? AND user_id = ?').run(nowMs(ctx), potId, userId);
   return { id: potId, closed: true };
 }
 
+/* Deleting a pot removes it completely, which is only safe while nothing depends on it. A pot with
+   a claim on Base, money in it, or any entry in the books keeps its record: close it instead, so a
+   deleted pot can never orphan a posting, a claim id or a history the person may need to audit. */
+function deletePot(ctx, { userId, potId, confirm = null }) {
+  if (!userId) throw new LedgerError('unauthorized', 'User authentication required.', 401);
+  if (String(confirm == null ? '' : confirm).trim().toLowerCase() !== 'delete') {
+    throw new LedgerError('confirm_required', 'Confirm the delete before a pot is removed for good.', 409);
+  }
+  const row = ctx.db.prepare('SELECT id, user_id, name, currency, claim_id FROM ledger_pots WHERE id = ? AND user_id = ?').get(potId, userId);
+  if (!row) throw new LedgerError('not_found', 'That pot was not found.', 404);
+  if (row.claim_id && !clearStaleDraftClaim(ctx, userId, potId, row.claim_id)) throw new LedgerError('pot_onchain', 'Withdraw or refund the claim behind this pot before deleting it.', 409);
+  const pot = potRows(ctx, userId).find((r) => r.id === potId);
+  if (!pot) throw new LedgerError('not_found', 'That pot was not found.', 404);
+  if (pot.debits - pot.credits !== 0n) throw new LedgerError('pot_not_empty', 'Move the money out of the pot before deleting it.', 409);
+  const acc = ctx.db.prepare('SELECT id FROM ledger_accounts WHERE user_id = ? AND code = ? AND currency = ?').get(userId, 'pot:' + potId, row.currency);
+  const used = acc ? ctx.db.prepare('SELECT COUNT(*) AS n FROM ledger_postings WHERE account_id = ?').get(acc.id).n : 0;
+  if (used) throw new LedgerError('pot_has_history', 'This pot has entries in the books. Close it instead, so the record stays intact.', 409);
+  tx(ctx.db, () => {
+    ctx.db.prepare('DELETE FROM pot_events WHERE pot_id = ?').run(potId);
+    if (acc) ctx.db.prepare('DELETE FROM ledger_accounts WHERE id = ?').run(acc.id);
+    ctx.db.prepare('DELETE FROM ledger_pots WHERE id = ? AND user_id = ?').run(potId, userId);
+  });
+  return { id: potId, deleted: true, name: row.name };
+}
+
 function move(ctx, { userId, fromCode, toCode, amount, currency = 'USD', ref = null, description = null, kind = 'pot_move' }) {
   if (fromCode === toCode) throw new LedgerError('same_account', 'Choose two different accounts.');
   const units = toUnits(amount);
+  const cur = String(currency || 'USD').toUpperCase();
   if (fromCode.startsWith('pot:') || toCode.startsWith('pot:')) {
     const potId = (fromCode.startsWith('pot:') ? fromCode : toCode).slice(4);
-    potView(ctx, userId, potId);
+    const pv = potView(ctx, userId, potId);
+    if (pv.closed) throw new LedgerError('pot_closed', 'That pot is closed.', 409);
+    if (String(pv.currency || 'USD').toUpperCase() !== cur) throw new LedgerError('pot_currency', 'Move ' + pv.currency + ' into a ' + pv.currency + ' pot.', 409);
+    const backed = ctx.db.prepare('SELECT claim_id FROM ledger_pots WHERE id = ? AND user_id = ?').get(potId, userId);
+    if (backed && backed.claim_id && !clearStaleDraftClaim(ctx, userId, potId, backed.claim_id)) throw new LedgerError('pot_onchain', 'This pot is held on chain. Withdraw or refund the claim instead of moving it in the books.', 409);
   }
-  if (String(fromCode).startsWith('pot:') && balanceOfBig(ctx, userId, fromCode, currency) < units) {
-    throw new LedgerError('insufficient_pot', 'That pot does not hold enough.', 409);
+  /* Every move has to be covered by the source account. Booking the source as external funding
+     when it cannot pay would mint a balance out of nothing: a pot round trip would leave spendable
+     naira on the books, and the treasury sweep pays that out in real USDC. Money that arrived
+     outside DOVI is booked by the deposit or on chain pot funding path, not by this one. */
+  if (balanceOfBig(ctx, userId, fromCode, currency) < units) {
+    if (String(fromCode).startsWith('pot:')) throw new LedgerError('insufficient_pot', 'That pot does not hold enough.', 409);
+    throw new LedgerError('insufficient_funds', 'That account does not hold enough.', 409);
   }
-  /* a pot is a label on money the person holds, and some of that money arrived outside DOVI.
-     When the wallet account cannot cover the move, the source is booked as external funding so the
-     label still works and the books still balance. */
-  const isPot = String(fromCode).startsWith('pot:') || String(toCode).startsWith('pot:');
-  let source = fromCode;
-  if (isPot && !String(fromCode).startsWith('pot:') && balanceOfBig(ctx, userId, fromCode, currency) < units) source = 'external';
   return post(ctx, {
     userId, kind, description, ref,
     postings: [
       { code: toCode, currency, side: 'debit', amount: units },
-      { code: source, currency, side: 'credit', amount: units },
+      { code: fromCode, currency, side: 'credit', amount: units },
     ],
   });
+}
+
+/* On chain pot backing. A pot balance now sits in a claim addressed to the pot owner, so the
+   wallet really pays and the ledger records only what left it. A pot with a claim id set is on
+   chain: the books refuse to move it, because two records of the same money would drift. */
+function potRowFor(ctx, userId, potId) {
+  const row = ctx.db.prepare('SELECT id, user_id, name, currency, claim_id, closed_at FROM ledger_pots WHERE id = ? AND user_id = ?').get(potId, userId);
+  if (!row) throw new LedgerError('not_found', 'That pot was not found.', 404);
+  if (row.closed_at) throw new LedgerError('pot_closed', 'That pot is closed.', 409);
+  if (String(row.currency).toUpperCase() !== 'USD') throw new LedgerError('pot_currency', 'A pot backed on chain holds USDC only.', 409);
+  return row;
+}
+
+function potEvent(ctx, { potId, userId, kind, claimId = null, txHash = null, amountMicro }) {
+  ctx.db.prepare('INSERT INTO pot_events (id, pot_id, user_id, kind, claim_id, tx_hash, amount_micro, token, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run('pe_' + randomBytes(8).toString('hex'), potId, userId, kind, claimId, txHash || null, toUnits(amountMicro).toString(), 'USDC', nowMs(ctx));
+}
+
+function potEventSeen(ctx, potId, kind, claimId) {
+  return !!ctx.db.prepare('SELECT 1 FROM pot_events WHERE pot_id = ? AND kind = ? AND claim_id = ?').get(potId, kind, claimId);
+}
+
+function fundPot(ctx, { userId, potId, amountMicro, senderAddress }) {
+  const pot = potRowFor(ctx, userId, potId);
+  if (pot.claim_id && !clearStaleDraftClaim(ctx, userId, potId, pot.claim_id)) throw new LedgerError('pot_backed', 'This pot already holds a claim on Base. Withdraw or refund it before funding again.', 409);
+  const units = toUnits(amountMicro);
+  const draft = require('./claims').createDraft(ctx, {
+    userId, senderAddress, kind: 'self', providerId: senderAddress, label: pot.name, amountMicro: units, potId,
+  });
+  ctx.db.prepare('UPDATE ledger_pots SET claim_id = ? WHERE id = ? AND user_id = ?').run(draft.claimId, potId, userId);
+  return { pot: potView(ctx, userId, potId), claim: draft };
+}
+
+function cancelPotFund(ctx, { userId, potId }) {
+  const pot = potRowFor(ctx, userId, potId);
+  if (!pot.claim_id) return { pot: potView(ctx, userId, potId), cleared: false };
+  const c = ctx.db.prepare('SELECT status FROM claims WHERE id = ? AND sender_user_id = ?').get(pot.claim_id, userId);
+  if (!c || c.status !== 'draft') throw new LedgerError('pot_backed', 'This pot claim is already funded on Base.', 409);
+  ctx.db.prepare('UPDATE ledger_pots SET claim_id = NULL WHERE id = ? AND user_id = ? AND claim_id = ?').run(potId, userId, pot.claim_id);
+  return { pot: potView(ctx, userId, potId), cleared: true };
+}
+
+async function confirmPotFund(ctx, { userId, potId, txHash }) {
+  const pot = potRowFor(ctx, userId, potId);
+  if (!pot.claim_id) throw new LedgerError('not_funded', 'Fund this pot before confirming it.', 409);
+  const claims = require('./claims');
+  const claim = await claims.confirmFunded(ctx, { claimId: pot.claim_id, userId, txHash });
+  const row = ctx.db.prepare('SELECT amount_micro, fee_micro, status FROM claims WHERE id = ?').get(pot.claim_id);
+  if (row && row.status === 'funded' && !potEventSeen(ctx, potId, 'fund', pot.claim_id)) {
+    bookPotFunded(ctx, { userId, potId, ref: pot.claim_id, amountMicro: row.amount_micro, feeMicro: row.fee_micro });
+    potEvent(ctx, { potId, userId, kind: 'fund', claimId: pot.claim_id, txHash, amountMicro: row.amount_micro });
+  }
+  return { pot: potView(ctx, userId, potId), claim };
+}
+
+async function withdrawPot(ctx, { userId, potId }) {
+  const pot = potRowFor(ctx, userId, potId);
+  if (!pot.claim_id) throw new LedgerError('not_funded', 'This pot has no claim on Base to withdraw.', 409);
+  const row = ctx.db.prepare('SELECT sender_address FROM claims WHERE id = ?').get(pot.claim_id);
+  if (!row) throw new LedgerError('not_found', 'The claim behind this pot was not found.', 404);
+  const out = await require('./claims').prepareClaim(ctx, { claimId: pot.claim_id, userId, recipientAddress: row.sender_address });
+  return { pot: potView(ctx, userId, potId), claimId: pot.claim_id, recipient: out.recipient, deadline: out.deadline, tx: out.tx };
+}
+
+async function confirmPotWithdraw(ctx, { userId, potId, txHash }) {
+  const pot = potRowFor(ctx, userId, potId);
+  if (!pot.claim_id) throw new LedgerError('not_funded', 'This pot has no claim to withdraw.', 409);
+  const claimId = pot.claim_id;
+  const claim = await require('./claims').confirmClaimed(ctx, { claimId, userId, txHash });
+  const row = ctx.db.prepare('SELECT amount_micro, status FROM claims WHERE id = ?').get(claimId);
+  if (row && row.status === 'claimed' && !potEventSeen(ctx, potId, 'withdraw', claimId)) {
+    bookPotWithdrawn(ctx, { userId, potId, ref: claimId, amountMicro: row.amount_micro });
+    potEvent(ctx, { potId, userId, kind: 'withdraw', claimId, txHash, amountMicro: row.amount_micro });
+    ctx.db.prepare('UPDATE ledger_pots SET claim_id = NULL WHERE id = ? AND user_id = ?').run(potId, userId);
+  }
+  return { pot: potView(ctx, userId, potId), claim };
+}
+
+async function refundPot(ctx, { userId, potId }) {
+  const pot = potRowFor(ctx, userId, potId);
+  if (!pot.claim_id) throw new LedgerError('not_funded', 'This pot has no claim on Base to refund.', 409);
+  const out = await require('./claims').prepareReclaimChecked(ctx, { claimId: pot.claim_id, userId });
+  return { pot: potView(ctx, userId, potId), claimId: pot.claim_id, tx: out.tx };
+}
+
+async function confirmPotRefund(ctx, { userId, potId, txHash }) {
+  const pot = potRowFor(ctx, userId, potId);
+  if (!pot.claim_id) throw new LedgerError('not_funded', 'This pot has no claim to refund.', 409);
+  const claimId = pot.claim_id;
+  const claim = await require('./claims').confirmReclaimed(ctx, { claimId, userId, txHash });
+  const row = ctx.db.prepare('SELECT amount_micro, fee_micro, status FROM claims WHERE id = ?').get(claimId);
+  if (row && row.status === 'returned' && !potEventSeen(ctx, potId, 'refund', claimId)) {
+    bookPotRefunded(ctx, { userId, potId, ref: claimId, amountMicro: row.amount_micro, feeMicro: row.fee_micro });
+    potEvent(ctx, { potId, userId, kind: 'refund', claimId, txHash, amountMicro: row.amount_micro });
+    ctx.db.prepare('UPDATE ledger_pots SET claim_id = NULL WHERE id = ? AND user_id = ?').run(potId, userId);
+  }
+  return { pot: potView(ctx, userId, potId), claim };
+}
+
+function potActivity(ctx, { userId, potId, limit = 20, offset = 0 }) {
+  const exists = ctx.db.prepare('SELECT 1 FROM ledger_pots WHERE id = ? AND user_id = ?').get(potId, userId);
+  if (!exists) throw new LedgerError('not_found', 'That pot was not found.', 404);
+  const lim = Math.min(Math.max(Number.parseInt(limit, 10) || 20, 1), 100);
+  const off = Math.max(Number.parseInt(offset, 10) || 0, 0);
+  /* Two sources, one timeline. The on chain events live in pot_events, and plain book moves were
+     never recorded there (its kind column only allows fund, withdraw, refund), so they are read
+     from the postings on the pot account. A funded or withdrawn claim books the pot account too,
+     which is why only pot_move transactions are taken from the books and nothing is counted twice. */
+  const chain = ctx.db.prepare('SELECT id, kind, claim_id, tx_hash, CAST(amount_micro AS TEXT) AS amount_micro, token, created_at FROM pot_events WHERE pot_id = ?').all(potId)
+    .map((e) => ({ id: e.id, kind: e.kind, claimId: e.claim_id, txHash: e.tx_hash, amountMicro: String(e.amount_micro), token: e.token, createdAt: e.created_at }));
+  const moves = ctx.db.prepare(`
+    SELECT t.id AS txn_id, t.created_at, p.side, CAST(p.amount AS TEXT) AS amount, p.currency
+    FROM ledger_postings p
+    JOIN ledger_txns t ON t.id = p.txn_id
+    JOIN ledger_accounts a ON a.id = p.account_id
+    WHERE a.pot_id = ? AND a.user_id = ? AND t.kind = 'pot_move'
+  `).all(potId, userId).map((m) => ({ id: 'ltx:' + m.txn_id + ':' + m.side, kind: m.side === 'debit' ? 'move_in' : 'move_out', claimId: null, txHash: null, amountMicro: String(m.amount), token: m.currency, createdAt: m.created_at }));
+  const all = chain.concat(moves).sort((a, b) => b.createdAt - a.createdAt || String(b.id).localeCompare(String(a.id)));
+  return { events: all.slice(off, off + lim), total: all.length, limit: lim, offset: off };
+}
+
+function getPot(ctx, userId, potId) {
+  return { pot: potView(ctx, userId, potId) };
+}
+
+/* Every pot entry for one person, newest first, for the Activity screen. Same two sources as
+   potActivity: on chain events, plus the book moves that pot_events cannot hold. */
+function potActivityAll(ctx, { userId, limit = 20 }) {
+  const lim = Math.min(Math.max(Number.parseInt(limit, 10) || 20, 1), 50);
+  const chain = ctx.db.prepare(`
+    SELECT e.id, e.kind, e.claim_id, e.tx_hash, CAST(e.amount_micro AS TEXT) AS amount_micro, e.token, e.created_at, p.name AS pot_name, p.id AS pot_id
+    FROM pot_events e JOIN ledger_pots p ON p.id = e.pot_id
+    WHERE e.user_id = ?
+  `).all(userId).map((e) => ({ id: e.id, kind: e.kind, claimId: e.claim_id, txHash: e.tx_hash, amountMicro: String(e.amount_micro), token: e.token, createdAt: e.created_at, potId: e.pot_id, potName: e.pot_name }));
+  const moves = ctx.db.prepare(`
+    SELECT t.id AS txn_id, t.created_at, p.side, CAST(p.amount AS TEXT) AS amount, p.currency, lp.name AS pot_name, lp.id AS pot_id
+    FROM ledger_postings p
+    JOIN ledger_txns t ON t.id = p.txn_id
+    JOIN ledger_accounts a ON a.id = p.account_id
+    JOIN ledger_pots lp ON lp.id = a.pot_id
+    WHERE a.user_id = ? AND a.pot_id IS NOT NULL AND t.kind = 'pot_move'
+  `).all(userId).map((m) => ({ id: 'ltx:' + m.txn_id + ':' + m.side, kind: m.side === 'debit' ? 'move_in' : 'move_out', claimId: null, txHash: null, amountMicro: String(m.amount), token: m.currency, createdAt: m.created_at, potId: m.pot_id, potName: m.pot_name }));
+  const all = chain.concat(moves).sort((a, b) => b.createdAt - a.createdAt || String(b.id).localeCompare(String(a.id)));
+  return { events: all.slice(0, lim), total: all.length };
+}
+
+
+/* pot money paths. The pot account holds what the claim holds, and the fee is expensed when the
+   wallet pays it, exactly like a normal claim. */
+function bookPotFunded(ctx, { userId, potId, ref, amountMicro, feeMicro }) {
+  if (!userId) return null;
+  const amount = toUnits(amountMicro);
+  const fee = feeMicro == null ? 0n : toNonNegUnits(feeMicro);
+  const postings = [
+    { code: 'pot:' + potId, currency: 'USD', side: 'debit', amount },
+    { code: 'wallet_usdc', currency: 'USD', side: 'credit', amount: amount + fee },
+  ];
+  if (fee > 0n) postings.push({ code: 'expense_fees', currency: 'USD', side: 'debit', amount: fee });
+  return post(ctx, { userId, kind: 'pot_funded', description: 'Pot funded by an on chain claim', ref, postings });
+}
+
+function bookPotWithdrawn(ctx, { userId, potId, ref, amountMicro }) {
+  if (!userId) return null;
+  const amount = toUnits(amountMicro);
+  return post(ctx, {
+    userId, kind: 'pot_withdrawn', description: 'Pot claim withdrawn to the wallet', ref,
+    postings: [
+      { code: 'wallet_usdc', currency: 'USD', side: 'debit', amount },
+      { code: 'pot:' + potId, currency: 'USD', side: 'credit', amount },
+    ],
+  });
+}
+
+function bookPotRefunded(ctx, { userId, potId, ref, amountMicro, feeMicro }) {
+  if (!userId) return null;
+  const amount = toUnits(amountMicro);
+  const fee = feeMicro == null ? 0n : toNonNegUnits(feeMicro);
+  const postings = [
+    { code: 'wallet_usdc', currency: 'USD', side: 'debit', amount: amount + fee },
+    { code: 'pot:' + potId, currency: 'USD', side: 'credit', amount },
+  ];
+  if (fee > 0n) postings.push({ code: 'expense_fees', currency: 'USD', side: 'credit', amount: fee });
+  return post(ctx, { userId, kind: 'pot_refunded', description: 'Pot claim refunded', ref, postings });
 }
 
 /* the money paths call these. Each one is a single balanced transaction. */
@@ -536,6 +772,15 @@ function bookSweep(ctx, { userId, ref, ngnKobo, usdcMicro }) {
   return post(ctx, { userId, kind: 'sweep', description: 'Idle naira swept to USDC', ref, postings });
 }
 
+function bookSweepReversal(ctx, { userId, ref, ngnKobo, usdcMicro }) {
+  if (!userId) return null;
+  const usd = toUnits(usdcMicro);
+  const ngn = ngnKobo == null ? 0n : toNonNegUnits(ngnKobo);
+  const postings = [{ code: 'external', currency: 'USD', side: 'debit', amount: usd }, { code: 'wallet_usdc', currency: 'USD', side: 'credit', amount: usd }];
+  if (ngn > 0n) postings.push({ code: 'cash_ngn', currency: 'NGN', side: 'debit', amount: ngn }, { code: 'external', currency: 'NGN', side: 'credit', amount: ngn });
+  return post(ctx, { userId, kind: 'sweep_reversal', description: 'Sweep did not send, naira restored', ref, postings });
+}
+
 function bookFee(ctx, { userId, ref, amountMicro, currency = 'USD' }) {
   if (!userId) return null;
   const units = toUnits(amountMicro);
@@ -551,6 +796,8 @@ function bookFee(ctx, { userId, ref, amountMicro, currency = 'USD' }) {
 module.exports = {
   LedgerError, CHART, KINDS, KINDS_LABEL,
   ensureAccount, post, tryBook, balances, balanceOf, trialBalance, balanceSheet, profitAndLoss,
-  createPot, listPots, potView, renamePot, closePot, move,
-  bookNairaBuy, bookNairaSell, bookNairaCollected, bookInvoicePaid, bookInvoiceSettled, bookClaimFunded, bookClaimSpent, bookClaimReturned, bookClaimReceived, bookPayout, bookSweep, bookFee,
+  createPot, listPots, potView, getPot, potActivityAll, renamePot, closePot, deletePot, move,
+  fundPot, cancelPotFund, confirmPotFund, withdrawPot, confirmPotWithdraw, refundPot, confirmPotRefund, potActivity,
+  bookPotFunded, bookPotWithdrawn, bookPotRefunded,
+  bookNairaBuy, bookNairaSell, bookNairaCollected, bookInvoicePaid, bookInvoiceSettled, bookClaimFunded, bookClaimSpent, bookClaimReturned, bookClaimReceived, bookPayout, bookSweep, bookSweepReversal, bookFee,
 };

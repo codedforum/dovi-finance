@@ -1,8 +1,8 @@
-import { api } from './api.js?v=22c82d45fc';
-import { esc, usd, validAmount } from './format.js?v=22c82d45fc';
-import { busy, copy, errorText, toast, sheet } from './ui.js?v=22c82d45fc';
-import { confetti } from './fx.js?v=22c82d45fc';
-import { avatarHtml, wireAvatars } from './people.js?v=22c82d45fc';
+import { api } from './api.js?v=dbf246e27a';
+import { esc, usd, validAmount } from './format.js?v=dbf246e27a';
+import { busy, copy, errorText, toast, sheet } from './ui.js?v=dbf246e27a';
+import { confetti } from './fx.js?v=dbf246e27a';
+import { avatarHtml, wireAvatars } from './people.js?v=dbf246e27a';
 
 const TROPHY_ART = '<svg class="lk-art" viewBox="0 0 120 120" fill="none" aria-hidden="true">'
   + '<circle cx="60" cy="60" r="46" stroke="rgba(36,228,125,.24)" stroke-width="1.5" stroke-dasharray="4 6" class="lk-orbit"/>'

@@ -67,9 +67,11 @@ function start() {
   const server = http.createServer(handler);
   server.listen(ctx.cfg.port, ctx.cfg.host, () => console.log('DOVI listening on http://' + ctx.cfg.host + ':' + ctx.cfg.port + ' | ' + ctx.registry.statusLine()));
   const timers = [];
-  timers.push(setInterval(() => { try { claims.sweep(ctx); } catch (e) { console.error('[dovi] sweep', e.message); } }, 10 * 60 * 1000));
-  if (ctx.chain) { const drift = () => require('./drift').check(ctx).then((d) => { if (d.length) console.error('[dovi] config drift: ' + d.join('; ')); }).catch((e) => console.error('[dovi] drift check', e.message)); drift(); timers.push(setInterval(drift, 10 * 60 * 1000)); }
+  timers.push(setInterval(once(() => { try { return claims.sweep(ctx); } catch (e) { console.error('[dovi] sweep', e.message); } }), 10 * 60 * 1000));
+  if (ctx.chain) { const drift = once(() => require('./drift').check(ctx).then((d) => { if (d.length) console.error('[dovi] config drift: ' + d.join('; ')); }).catch((e) => console.error('[dovi] drift check', e.message))); drift(); timers.push(setInterval(drift, 10 * 60 * 1000)); }
   if (ctx.chain) timers.push(setInterval(once(() => syncEvents(ctx, { startBlock: Number(ctx.env.DOVI_CLAIM_DEPLOY_BLOCK || 0) }).catch((e) => console.error('[dovi] index', e.message))), 60 * 1000));
+  if (ctx.chain) { const bw = require('./borrowwatch'); const watch = once(() => bw.check(ctx).catch((e) => console.error('[dovi] borrow watch', e.message))); timers.push(setTimeout(watch, bw.FIRST_MS)); timers.push(setInterval(watch, bw.EVERY_MS)); }
+  if (ctx.chain) { const mp = require('./morpho'); const find = once(() => mp.scanNewMarkets(ctx).catch((e) => console.error('[dovi] morpho scan', e.message))); timers.push(setTimeout(find, Number(mp.SCAN_FIRST_MS) || 2 * 60 * 1000)); timers.push(setInterval(find, Number(mp.SCAN_EVERY_MS) || 30 * 60 * 1000)); }
   if (ctx.env.DOVI_AUTORELEASE !== '0') timers.push(setInterval(once(() => require('./autorelease').releaseDue(ctx).catch((e) => console.error('[dovi] auto release', e.message))), 60 * 1000));
   if (ctx.engagement && ctx.cfg.giveaway) timers.push(setInterval(once(() => require('./giveaway').drawDue(ctx).catch((e) => console.error('[dovi] giveaway draw', e.message))), 60 * 1000));
   if (ctx.executor) timers.push(require('./gaswatch').start(ctx));

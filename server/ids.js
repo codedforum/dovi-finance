@@ -8,6 +8,10 @@ class IdError extends Error {
 
 function normalizeProviderId(kind, raw) {
   const s = String(raw == null ? '' : raw).trim();
+  if (kind === 'self') {
+    if (!isAddress(s, { strict: false })) throw new IdError('bad_self', 'A pot claim needs the owner wallet address.');
+    return s.toLowerCase();
+  }
   if (kind === 'email') {
     const e = s.toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) || e.length > 254) throw new IdError('bad_email', 'That does not look like an email address.');
@@ -30,6 +34,7 @@ function normalizeProviderId(kind, raw) {
 
 function recipientHash(kind, providerId) {
   const canon = normalizeProviderId(kind, providerId);
+  if (kind === 'self') return keccak256(toBytes('self:' + canon));
   return keccak256(toBytes('dovi:v1:' + kind + ':' + canon));
 }
 

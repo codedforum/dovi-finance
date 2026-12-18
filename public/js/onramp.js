@@ -1,6 +1,6 @@
-import { api } from './api.js?v=22c82d45fc';
-import { esc } from './format.js?v=22c82d45fc';
-import { sheet, busy, copy, toast, errorText } from './ui.js?v=22c82d45fc';
+import { api } from './api.js?v=dbf246e27a';
+import { esc } from './format.js?v=dbf246e27a';
+import { sheet, busy, copy, toast, errorText } from './ui.js?v=dbf246e27a';
 
 const naira = (kobo) => '₦' + (Number(kobo) / 100).toLocaleString('en-NG');
 const usd = (minor) => '$' + (Number(minor) / 1e6).toLocaleString('en-US', { maximumFractionDigits: 2 });

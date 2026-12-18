@@ -1,11 +1,11 @@
-import { api } from './api.js?v=22c82d45fc';
-import { esc, usd, fmtDateTime, validAmount } from './format.js?v=22c82d45fc';
-import { busy, copy, errorText, toast, sheet } from './ui.js?v=22c82d45fc';
-import { nairaOptions, openNairaSell } from './naira.js?v=22c82d45fc';
-import { openChainWithdraw } from './chainwithdraw.js?v=22c82d45fc';
-import { backBar, linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=22c82d45fc';
-import { openTxDetail } from './activity.js?v=22c82d45fc';
-import { confetti } from './fx.js?v=22c82d45fc';
+import { api } from './api.js?v=dbf246e27a';
+import { esc, usd, fmtDateTime, validAmount } from './format.js?v=dbf246e27a';
+import { busy, copy, errorText, toast, sheet } from './ui.js?v=dbf246e27a';
+import { nairaOptions, openNairaSell } from './naira.js?v=dbf246e27a';
+import { openChainWithdraw } from './chainwithdraw.js?v=dbf246e27a';
+import { backBar, linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=dbf246e27a';
+import { openTxDetail } from './activity.js?v=dbf246e27a';
+import { confetti } from './fx.js?v=dbf246e27a';
 
 const WD_ART = '<svg class="lk-art" viewBox="0 0 120 120" fill="none" aria-hidden="true">'
   + '<circle cx="60" cy="60" r="46" stroke="rgba(36,228,125,.24)" stroke-width="1.5" stroke-dasharray="4 6" class="lk-orbit"/>'
@@ -34,7 +34,7 @@ export async function renderWithdraw(root, session, { go }) {
   const iopt = await api('/api/intents/options').catch(() => null);
   const ichains = (iopt && iopt.enabled ? (iopt.chains || []).filter((c) => c.id !== 'base' && c.assetId) : []);
   const nopt = await nairaOptions();
-  if (!opts) { root.innerHTML = backBar('Withdraw', '', '', nav) + '<p class="err">Withdrawals are not available right now.</p>'; return; }
+  if (!opts) { root.innerHTML = backBar('Withdraw', '', '', nav) + '<p class="err" role="alert">Withdrawals are not available right now.</p>'; return; }
   let route = 'public';
   root.innerHTML = backBar('Withdraw', 'Move your USDC to a Base wallet you control.', 'withdraw', nav) +
     '<section class="hero-card hero-card--pro wd-bal" aria-label="Available to withdraw"><div class="hc-aurora" aria-hidden="true"></div><div class="lk-pro-top"><div class="lk-pro-copy"><span class="hc-title"><span class="pulse-dot" aria-hidden="true"></span>Available to withdraw</span><div class="bal" id="wb"><span class="skeleton" style="display:inline-block;width:150px;height:44px;background:rgba(255,255,255,.12)"></span></div><p>USDC on Base. Public or private route, zero DOVI fee.</p></div>' + WD_ART + '</div></section>' +
@@ -79,7 +79,7 @@ export async function renderWithdraw(root, session, { go }) {
     histRows = r.withdrawals || [];
     const el = root.querySelector('#wh'); if (!el) return;
     el.innerHTML = histRows.length ? histRows.map((w, i) => '<button class="item tap" type="button" data-widx="' + i + '" style="width:100%;text-align:left"><div class="ico" aria-hidden="true">&#8599;</div><div class="mid"><b>To ' + esc(short(w.to)) + '</b><small>' + esc(w.route === 'private' ? 'Private' : 'Public') + ', ' + esc(w.status) + ', ' + esc(fmtDateTime(w.createdAt)) + '</small></div><div class="amt">' + esc(usd(w.amountMicro)) + '</div></button>').join('') : '<p class="hint">No withdrawals yet.</p>';
-  }).catch(() => {});
+  }).catch((e) => { const el = root.querySelector('#wh'); if (el) el.innerHTML = '<p class="err" role="alert">' + esc(errorText(e)) + '</p>'; });
   loadHist();
   root.querySelector('#wh').addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-widx]'); if (!b) return;

@@ -84,6 +84,8 @@ test('the app handles DOVI_OPEN and has a news screen to land on', () => {
   const pwa = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'pwa.js'), 'utf8');
   assert.match(pwa, /d\.type === 'DOVI_OPEN'\) go\(d\.url\)/);
   const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'app.js'), 'utf8');
-  assert.match(app, /SCREENS = \{ news: renderNews/);
+  /* Tolerant on purpose: the screen may be imported eagerly or loaded on first tap, and this test is
+     about the news screen existing, not about how it is wired. */
+  assert.match(app, /news: (renderNews|lazy\('news', 'renderNews'\))/);
   assert.ok(fs.existsSync(path.join(__dirname, '..', 'public', 'js', 'news.js')));
 });

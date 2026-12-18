@@ -118,6 +118,20 @@ test('api: a developer key reads the books without a browser session or an origi
   });
 });
 
+test('api: a frozen account cannot use its key either', async () => {
+  const ctx = sessionCtx();
+  const u = user(ctx, 'x:9413', [['x', '9413', '@frozen']]);
+  setAddress(ctx.db, u.id, 'base', ADDR.alice, ctx.now());
+  const made = devkeys.create(ctx, { userId: u.id, name: 'Read key', scopes: ['read'] });
+  ctx.db.prepare('UPDATE users SET frozen_at = ? WHERE id = ?').run(ctx.now(), u.id);
+
+  await withServer(ctx, async (base) => {
+    const res = await fetch(base + '/api/v1/ledger/balance-sheet', { headers: { authorization: 'Bearer ' + made.key } });
+    assert.equal(res.status, 423, 'a key is capability for the account, so a freeze covers it');
+    assert.equal((await res.json()).error, 'account_frozen');
+  });
+});
+
 test('api: an invoice scoped key cannot touch payouts, and a write key can run a payout', async () => {
   const ctx = sessionCtx();
   const u = user(ctx, 'x:9411', [['x', '9411', '@biz']]);

@@ -41,6 +41,15 @@ function makeCdpExecutor(cfg, env = process.env) {
       if (rc.status !== 'success') throw new Error('claim reverted: ' + r.transactionHash);
       return { txHash: r.transactionHash };
     },
+    /* submits an extra-token / stock claim that already carries the server attestation when client paymaster cannot cover gas */
+    async claimTokenFor({ id, recipient, deadline, attestation }) {
+      const a = await account();
+      const data = encodeFunctionData({ abi, functionName: 'claimToken', args: [id, recipient, BigInt(deadline), attestation] });
+      const r = await cdp.evm.sendTransaction({ address: a.address, network: cfg.base.cdpNetwork, transaction: { to: cfg.claim.contract, data, value: 0n } });
+      const rc = await pc.waitForTransactionReceipt({ hash: r.transactionHash, timeout: 90000 });
+      if (rc.status !== 'success') throw new Error('claimToken reverted: ' + r.transactionHash);
+      return { txHash: r.transactionHash };
+    },
   };
 }
 

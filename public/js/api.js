@@ -7,7 +7,7 @@ const SPEND = new Set([
   '/api/withdraw/prepare', '/api/swap/prepare', '/api/naira/sell/prepare', '/api/intents/withdraw',
   '/api/v1/payouts/batch', '/api/v1/payouts/runs', '/api/autopay/prepare',
   '/api/v1/keys', '/api/agent-keys', '/api/bills/prepare',
-  '/api/stocks/swap/build', '/api/stocks/sell/build',
+  '/api/stocks/swap/build', '/api/stocks/sell/build', '/api/v1/borrow/prepare',
   '/api/v1/cards', '/api/v1/treasury/auto-sweep/trigger',
 ]);
 
@@ -21,7 +21,6 @@ const CACHE_TTL_MS = 10000;
 const CACHEABLE_GET = /^\/api\/(?:public\/fx|tokens(?:\/info)?|stocks\/(?:positions|sparks)|paylinks|v1\/(?:ledger\/pots|cards)|withdraw\/options|intents\/options|me|referral)(?:\?|$)/;
 const getCache = new Map();
 
-export function clearApiCache() { getCache.clear(); }
 
 export async function api(path, { method = 'GET', body } = {}) {
   const m = String(method || 'GET').toUpperCase();
@@ -35,7 +34,7 @@ export async function api(path, { method = 'GET', body } = {}) {
   }
   let payload = body;
   if (m === 'POST' && spendPath(path) && !(payload && payload.stepUp)) {
-    const { ensureSpend } = await import('./lock.js?v=22c82d45fc');
+    const { ensureSpend } = await import('./lock.js?v=dbf246e27a');
     const stepUp = await ensureSpend();
     payload = { ...(payload || {}), stepUp };
   }
@@ -53,7 +52,7 @@ export async function api(path, { method = 'GET', body } = {}) {
   let { r, j } = await send(payload);
   // Universal fallback: if any POST ever asks for a transaction PIN, open the PIN / biometric modal and retry once.
   if (!r.ok && r.status === 403 && j && j.error === 'pin_required' && m === 'POST' && !(payload && payload.stepUp)) {
-    const { ensureSpend } = await import('./lock.js?v=22c82d45fc');
+    const { ensureSpend } = await import('./lock.js?v=dbf246e27a');
     const stepUp = await ensureSpend();
     payload = { ...(payload || {}), stepUp };
     ({ r, j } = await send(payload));

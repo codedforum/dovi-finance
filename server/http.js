@@ -20,7 +20,12 @@ function makeRouter() {
       for (const r of routes) {
         if (r.method !== method) continue;
         const m = r.re.exec(pathname);
-        if (m) { const params = {}; r.keys.forEach((k, i) => { params[k] = decodeURIComponent(m[i + 1]); }); return { route: r, params }; }
+        if (m) {
+          const params = {};
+          try { r.keys.forEach((k, i) => { params[k] = decodeURIComponent(m[i + 1]); }); }
+          catch { throw new HttpError(400, 'bad_url', 'That address could not be read.'); }
+          return { route: r, params };
+        }
       }
       return null;
     },

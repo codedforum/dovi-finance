@@ -1,9 +1,9 @@
-import { api, until, ApiError } from './api.js?v=22c82d45fc';
-import { esc, timeAgo } from './format.js?v=22c82d45fc';
-import * as wallet from './wallet.js?v=22c82d45fc';
-import { sheet, busy, copy, errorText, toast } from './ui.js?v=22c82d45fc';
-import { openSwap, swapOptions } from './swap.js?v=22c82d45fc';
-import { linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=22c82d45fc';
+import { api, until, ApiError } from './api.js?v=dbf246e27a';
+import { esc, timeAgo } from './format.js?v=dbf246e27a';
+import * as wallet from './wallet.js?v=dbf246e27a';
+import { sheet, busy, copy, errorText, toast } from './ui.js?v=dbf246e27a';
+import { openSwap, swapOptions } from './swap.js?v=dbf246e27a';
+import { linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=dbf246e27a';
 
 let NET = 'Base';
 let TESTNET = false;
@@ -20,6 +20,34 @@ function tradeFriendly(e, what) {
   return friendly(e);
 }
 const STATUS = { funded: 'Waiting', claimed: 'Claimed', returned: 'Returned', expired: 'Expired', pending: 'Pending' };
+
+/* People type amounts by hand, often on a phone keyboard. Tidy the harmless forms before the
+   server sees them: a leading decimal point, a trailing point, or one comma used as a decimal. */
+function cleanAmount(raw) {
+  let s = String(raw == null ? '' : raw).trim().replace(/\s+/g, '');
+  if (/^[.,]\d+$/.test(s)) s = '0' + s.replace(',', '.');
+  else if (/^\d+,\d+$/.test(s) && !s.includes('.')) {
+    const parts = s.split(',');
+    if (parts[0] === '0' || parts[1].length !== 3) s = parts[0] + '.' + parts[1];
+  }
+  if (/^\d+\.$/.test(s)) s = s.slice(0, -1);
+  return s;
+}
+function amountProblem(s, t) {
+  if (!s) return 'Enter an amount.';
+  if (/,/.test(s)) return 'Use a dot for the decimal, like 0.01.';
+  const d = Number.isInteger(t.decimals) ? t.decimals : 18;
+  const re = d > 0 ? new RegExp('^\\d+(\\.\\d{1,' + d + '})?$') : /^\d+$/;
+  if (!re.test(s)) {
+    if (/^\d+\.\d+$/.test(s) && s.split('.')[1].length > d) return 'Use up to ' + d + ' decimal places.';
+    return 'Enter a valid amount.';
+  }
+  const n = Number(s);
+  if (!(n > 0)) return 'Enter an amount greater than 0.';
+  if (t.min != null && n < Number(t.min)) return 'The minimum is ' + t.min + ' ' + t.symbol + '.';
+  if (t.max != null && n > Number(t.max)) return 'The limit per payment is ' + t.max + ' ' + t.symbol + '.';
+  return '';
+}
 let liveTimer = null;
 /* The sheet must not call a trade done because the wallet accepted it: a user operation can be
    submitted and never execute. The chain, read back through the server, is the only witness, so a
@@ -81,7 +109,10 @@ export async function mountSendPicker(root, session) {
 
 export async function mountTokens(root, session, opts = {}) {
   const slot = root.querySelector('#tok'); if (!slot) return;
-  const [info] = await Promise.all([opts.preloadedInfo ? Promise.resolve(opts.preloadedInfo) : tokenInfo(), netReady]); if (!info || !root.isConnected) { slot.innerHTML = ''; return; }
+  const [info] = await Promise.all([opts.preloadedInfo ? Promise.resolve(opts.preloadedInfo) : tokenInfo(), netReady]);
+  /* A blank tab reads as a broken page. If there is nothing to list, say why. */
+  if (!info) { slot.innerHTML = '<div class="card"><p class="note" style="margin:6px 2px">Stocks are not available here right now. Nothing of yours is hidden, there is just nothing to show.</p></div>'; return; }
+  if (!root.isConnected) return;
   // A malformed or unauthorised answer must not blank the card, so the shape is enforced here
   // rather than trusted from the wire.
   let mine = { sent: [], incoming: [] };
@@ -133,8 +164,17 @@ export async function mountTokens(root, session, opts = {}) {
   if (opts && typeof opts.onSummary === 'function') {
     try { opts.onSummary({ totalUsd: total, heldCount: held, totalCostMicro, totalPnlMicro, tokens: info.tokens, sendable, heldOrdered }); } catch { /* ignore */ }
   }
-  const pendingRow = (v, who) => '<div class="r r-pend"><span>' + esc(who) + '</span><b class="amt">' + esc(v.amountText) + '</b><span class="status ' + (v.status === 'claimed' ? 'done' : 'draft') + '">' + esc(STATUS[v.status] || v.status) + '</span>' +
-    (who.startsWith('From') || v.status === 'funded' ? '<button class="btn sm" data-tk="' + (who.startsWith('From') ? 'claim' : 'back') + '" data-id="' + esc(v.claimId) + '" type="button">' + (who.startsWith('From') ? 'Claim' : 'Take back') + '</button>' : '') + '</div>';
+  const pendingRow = (v, who) => {
+    const from = who.startsWith('From');
+    let act = '';
+    if (from && v.status === 'funded') act = '<button class="btn sm" data-tk="claim" data-id="' + esc(v.claimId) + '" type="button">Claim</button>';
+    if (!from && v.status === 'expired') act = '<button class="btn sm" data-tk="back" data-id="' + esc(v.claimId) + '" type="button">Take back</button>';
+    /* The message travels with the payment in history too: a gift's note is the whole point of it,
+       and dropping it once the row is old loses it. Kept outside the flex row so the row keeps
+       its shape. */
+    return '<div class="r r-pend"><span>' + esc(who) + '</span><b class="amt">' + esc(v.amountText) + '</b><span class="status ' + (v.status === 'claimed' ? 'done' : 'draft') + '">' + esc(STATUS[v.status] || v.status) + '</span>' + act + '</div>'
+      + (v.note ? '<p class="note" style="margin:-2px 0 10px 2px">&ldquo;' + esc(v.note) + '&rdquo;</p>' : '');
+  };
   const pending = mine.incoming.map((v) => pendingRow(v, 'From ' + (v.from || 'someone'))).concat(mine.sent.slice(0, 4).map((v) => pendingRow(v, 'To ' + v.to))).join('');
   const swSym = sw && Array.isArray(sw.symbols) ? sw.symbols.find((x) => String(x).toUpperCase() !== 'USDC') : null;
   const headline = opts.headline || (allTest ? 'Test tokens' : 'Stocks');
@@ -228,21 +268,25 @@ export function tokenSelect(list, current, id = 'tks2') {
   return '<label class="field" for="' + id + '" style="margin-top:0">Token</label><select class="input" id="' + id + '"><option value="USDC"' + (current === 'USDC' ? ' selected' : '') + '>USDC' + (TESTNET ? ' (test dollars)' : '') + '</option>' + list.map((x) => '<option value="' + esc(x.symbol) + '"' + (x.symbol === current ? ' selected' : '') + '>' + esc(x.symbol) + ' (' + esc(x.name) + (Number(x.priceUsd) > 0 ? ', $' + Number(x.priceUsd).toLocaleString('en-US', { maximumFractionDigits: 2 }) : '') + (x.test ? ', test' : '') + ')</option>').join('') + '</select>';
 }
 
-export function openTokenSend(session, tokenList, symbol, onDone) {
+export function openTokenSend(session, tokenList, symbol, onDone, opts = {}) {
+  /* A gift is the same escrow with a different intent: the recipient claims it with one login and
+     the sender can take it back once the expiry passes. Only the words and the note differ. */
+  const gift = !!opts.gift;
   const list = Array.isArray(tokenList) ? tokenList : [tokenList];
   let t = list.find((x) => x.symbol === symbol) || list[0];
-  const s = sheet('', { label: 'Send a token', name: 'token-send' });
+  const s = sheet('', { label: gift ? 'Gift a stock' : 'Send a token', name: 'token-send' });
   function form(err = '') {
     const note = t.test
       ? '<b>Test token.</b> ' + esc(t.name) + ' here is a test token on ' + NET + '. It has no real value.'
       : '<b>' + esc(t.name) + '</b> is a real tokenized stock on ' + NET + '. The recipient claims it into their own wallet.';
-    s.set('<div class="rv"><h2>Send</h2>' + tokenSelect(list, t.symbol) + '<p class="hint" role="note">' + note + '</p>' +
+    s.set('<div class="rv"><h2>' + (gift ? 'Gift' : 'Send') + '</h2>' + tokenSelect(list, t.symbol) + '<p class="hint" role="note">' + note + (gift ? ' If they do not claim it within 7 days, you can take it back.' : '') + '</p>' +
       '<label class="field" for="tkw">To</label><input class="input" id="tkw" autocomplete="off" placeholder="@handle or email">' +
       '<label class="field" for="tka">Amount in ' + esc(t.symbol) + '</label>' +
       '<div class="tk-amtrow"><input class="input" id="tka" inputmode="decimal" autocomplete="off" placeholder="' + esc(t.min) + '">' +
       (Number(String(t.balanceText || '').replace(/,/g, '')) > 0 ? '<button class="btn sm" id="tkmax" type="button">Max</button>' : '') + '</div>' +
       '<p class="hint" id="tkusd" aria-live="polite"></p>' +
-      '<p class="hint">From ' + esc(t.min) + ' to ' + esc(t.max) + ' ' + esc(t.symbol) + ' per payment. No fee.</p>' + (err ? '<p class="err" role="alert">' + esc(err) + '</p>' : '') +
+      (gift ? '<label class="field" for="tknote">Message (optional)</label><input class="input" id="tknote" maxlength="140" autocomplete="off" placeholder="Happy birthday">' : '') +
+      '<p class="hint">From ' + esc(t.min) + ' to ' + esc(t.max) + ' ' + esc(t.symbol) + ' per payment. No fee.</p>' + '<p class="err" id="tkerr" role="alert"' + (err ? '' : ' hidden') + '>' + esc(err || '') + '</p>' +
       '<button class="btn block mint" id="tkg" type="button">Review</button></div>');
     s.el.querySelector('#tkg').addEventListener('click', (e) => review(e.currentTarget));
     // A live dollar figure, so the sender sees what they are about to part with before Review.
@@ -255,25 +299,36 @@ export function openTokenSend(session, tokenList, symbol, onDone) {
       if (!(n > 0) || !(p > 0)) { usdEl.textContent = Number(p) > 0 ? '$' + Number(p).toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' per ' + t.symbol : ''; return; }
       usdEl.textContent = '≈ $' + (n * p).toLocaleString('en-US', { maximumFractionDigits: 2 });
     };
-    amtEl.addEventListener('input', paintUsd);
+    amtEl.addEventListener('input', () => { const e = s.el.querySelector('#tkerr'); if (e) e.hidden = true; paintUsd(); });
     const maxEl = s.el.querySelector('#tkmax');
     if (maxEl) maxEl.addEventListener('click', () => {
-      const bal = String(t.balanceText || '0');
+      const bal = String(t.balanceText || '0').replace(/,/g, '');
+      if (!(Number(bal) > 0)) return;
       amtEl.value = Number(bal) > Number(t.max) ? String(t.max) : bal;
+      const e = s.el.querySelector('#tkerr'); if (e) e.hidden = true;
       paintUsd();
     });
     paintUsd();
     s.el.querySelector('#tks2').addEventListener('change', (e) => { if (e.target.value === 'USDC') { s.close(); location.hash = '#send'; return; } t = list.find((x) => x.symbol === e.target.value) || t; form(); });
   }
   async function review(btn) {
-    const to = s.el.querySelector('#tkw').value.trim(); const amount = s.el.querySelector('#tka').value.trim();
+    const to = s.el.querySelector('#tkw').value.trim();
+    const amount = cleanAmount(s.el.querySelector('#tka').value);
+    s.el.querySelector('#tka').value = amount;
+    const problem = amountProblem(amount, t);
+    if (problem) {
+      const e = s.el.querySelector('#tkerr'); if (e) { e.textContent = problem; e.hidden = false; }
+      s.el.querySelector('#tka').focus(); return;
+    }
     try {
-      const d = await busy(btn, () => api('/api/tokens/draft', { method: 'POST', body: { to, amount, symbol: t.symbol, address: session.address, idempotencyKey: crypto.randomUUID() } }));
-      s.set('<div class="rv"><h2>Review</h2>' + linesHtml([{ label: 'To', value: d.to }, { label: 'Amount', value: d.amountText }, { label: 'Fee', value: 'None' }]) + '<p class="note">They have 7 days to claim it. If they do not, you can take it back.</p>' +
+      const d = await busy(btn, () => api('/api/tokens/draft', { method: 'POST', body: { to, amount, symbol: t.symbol, address: session.address, idempotencyKey: crypto.randomUUID(), gift: gift || undefined, note: gift ? (s.el.querySelector('#tknote') || {}).value || undefined : undefined } }));
+      s.set('<div class="rv"><h2>' + (gift ? 'Review gift' : 'Review') + '</h2>' + linesHtml([{ label: 'To', value: d.to }, { label: 'Amount', value: d.amountText }, { label: 'Fee', value: 'None' }].concat(gift && d.note ? [{ label: 'Message', value: d.note }] : [])) + '<p class="note">They have 7 days to claim it. If they do not, you can take it back.</p>' +
         '<div class="rv-foot" id="rf"><button class="btn block mint" id="go" type="button">Send ' + esc(d.amountText) + '</button><button class="btn block ghost" id="cx" type="button" style="margin-top:8px">Cancel</button></div></div>');
       s.el.querySelector('#cx').addEventListener('click', s.close);
       s.el.querySelector('#go').addEventListener('click', () => run(d));
-    } catch (e) { form(errorText(e)); }
+    } catch (e) {
+      const el = s.el.querySelector('#tkerr'); if (el) { el.textContent = errorText(e); el.hidden = false; }
+    }
   }
   async function run(d) {
     s.set('<div class="rv"><h2>Sending</h2>' + stepsHtml([['send', 'Approving and sending'], ['confirm', 'Confirming on', true], ['done', 'Sent']], NET) + '<div class="rv-foot" id="rf">Keep this window open.</div></div>');
@@ -281,7 +336,7 @@ export function openTokenSend(session, tokenList, symbol, onDone) {
     try {
       const v = await sendAndConfirm({ txs: d.txs, confirm: () => api('/api/tokens/' + d.claimId + '/funded', { method: 'POST', body: {} }), onStep: (i, st, x) => { last = i; step(i, st, x); } });
       s.lock(false);
-      okSheet(s, { title: 'Sent', body: esc(v.amountText) + ' is waiting for ' + esc(v.to) + '.', extra: '<button class="btn block" id="cp" type="button">Copy claim link</button>', doneLabel: 'Done' });
+      okSheet(s, { title: gift ? 'Gift sent' : 'Sent', body: esc(v.amountText) + ' is waiting for ' + esc(v.to) + '.', extra: '<button class="btn block" id="cp" type="button">Copy claim link</button>', doneLabel: 'Done' });
       const cp = s.el.querySelector('#cp'); if (cp) cp.addEventListener('click', () => copy(v.link));
       if (onDone) onDone();
     } catch (e) { s.lock(false); step(last, 'fail', ''); failFoot(s.el, friendly(e), last === 'send' ? () => run(d) : null, s.close); }
@@ -297,8 +352,9 @@ export async function openTokenClaim(id, session, onDone) {
   const val = Number(c.priceUsd) > 0 && Number(String(c.amountText).split(' ')[0]) > 0
     ? '≈ $' + (Number(String(c.amountText).split(' ')[0]) * Number(c.priceUsd)).toLocaleString('en-US', { maximumFractionDigits: 2 })
     : '';
-  s.set('<div class="rv"><p class="hint">' + esc(c.from) + ' sent you</p><h2>' + esc(c.amountText) + '</h2>'
+  s.set('<div class="rv"><p class="hint">' + esc(c.from) + (c.gift ? ' gifted you' : ' sent you') + '</p><h2>' + esc(c.amountText) + '</h2>'
     + (val ? '<p class="tk-big">' + esc(val) + (c.priceStale ? ' <small>(price may be stale)</small>' : '') + '</p>' : '')
+    + (c.note ? '<div class="giftnote" role="note"><span class="giftnote-star" aria-hidden="true">✦</span><div class="giftnote-body"><span class="giftnote-label">A note from ' + esc(c.from) + '</span><p class="giftnote-text">&ldquo;' + esc(c.note) + '&rdquo;</p></div></div>' : '')
     + '<p class="hint" role="note">' + (c.test ? '<b>Test token</b> on ' + NET + '.' : '<b>' + esc(c.symbol) + '</b> is a tokenized stock on ' + NET + '. It lands in your wallet when you claim.') + '</p>'
     + '<div class="rv-foot" id="rf"><button class="btn block mint" id="cl" type="button">Claim</button></div></div>');
   s.el.querySelector('#cl').addEventListener('click', async () => {
@@ -306,8 +362,20 @@ export async function openTokenClaim(id, session, onDone) {
     const step = stepper(s.el); s.lock(true); let last = 'send';
     try {
       const p = await api('/api/tokens/' + encodeURIComponent(id) + '/prepare-claim', { method: 'POST', body: { address: session.address } });
-      const v = await sendAndConfirm({ txs: [p.tx], confirm: () => api('/api/tokens/' + encodeURIComponent(id) + '/claimed', { method: 'POST', body: {} }), onStep: (i, st, x) => { last = i; step(i, st, x); } });
-      s.lock(false); okSheet(s, { title: 'Claimed', body: esc(v.amountText) + ' is in your account.' });
+      let v;
+      try {
+        v = await sendAndConfirm({ txs: [p.tx], confirm: (txHash) => api('/api/tokens/' + encodeURIComponent(id) + '/claimed', { method: 'POST', body: { txHash: txHash || undefined } }), onStep: (i, st, x) => { last = i; step(i, st, x); } });
+      } catch (sendErr) {
+        const msgStr = String((sendErr && sendErr.message) || sendErr || '');
+        if (/insufficient balance|useroperation|precheck failed|paymaster|sponsor|failed to send user operation/i.test(msgStr)) {
+          step('send', 'active', 'Covering network fee for you...');
+          v = await api('/api/tokens/' + encodeURIComponent(id) + '/relay-claim', { method: 'POST', body: { address: session.address } });
+          step('send', 'done'); step('confirm', 'done'); step('done', 'done');
+        } else {
+          throw sendErr;
+        }
+      }
+      s.lock(false); okSheet(s, { title: 'Claimed', body: esc(v.amountText) + ' is in your account.' + (c.note ? ' The message with it: \u201c' + esc(c.note) + '\u201d' : '') });
       if (onDone) onDone();
     } catch (e) { s.lock(false); step(last, 'fail', ''); failFoot(s.el, friendly(e), null, s.close); }
   });

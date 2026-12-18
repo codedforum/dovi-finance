@@ -1,6 +1,6 @@
-import { icon, iconTile } from './icons.js?v=22c82d45fc';
-import { esc } from './format.js?v=22c82d45fc';
-import { loadWorkspace } from './workspace.js?v=22c82d45fc';
+import { icon, iconTile } from './icons.js?v=dbf246e27a';
+import { esc } from './format.js?v=dbf246e27a';
+import { loadWorkspace } from './workspace.js?v=dbf246e27a';
 
 export async function renderBusiness(root, session, { go }) {
   let ws = null;

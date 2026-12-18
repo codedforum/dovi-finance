@@ -12,7 +12,7 @@ function evaluate(ctx, userId, intent) {
   if (!ctx.registry.isLive('base')) return { ok: false, reasons: ['chain_not_live'], message: 'DOVI is paused right now. Please try again soon.' };
   if (['balance', 'history', 'claim'].includes(intent.kind)) return { ok: true, reasons, preview: { kind: intent.kind } };
   if (intent.kind === 'request') {
-    if (userHasIdentity(ctx.db, userId, intent.to.kind, intent.to.kind === 'x' ? '0' : intent.to.handle) && intent.to.kind === 'email') return { ok: false, reasons: ['self_send'], message: 'You cannot request money from yourself.' };
+    if (userHasIdentity(ctx.db, userId, intent.to.kind, intent.to.providerId)) return { ok: false, reasons: ['self_send'], message: 'You cannot request money from yourself.' };
     return { ok: true, reasons, preview: { kind: 'request', lines: [{ label: 'You ask', value: intent.to.label }, { label: 'Amount', value: formatUsd(intent.amountMicro) }] } };
   }
   if (intent.kind === 'send') {

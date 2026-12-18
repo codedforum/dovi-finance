@@ -1,7 +1,7 @@
-import { api } from './api.js?v=22c82d45fc';
-import { esc, usd } from './format.js?v=22c82d45fc';
-import { sheet, busy, copy, errorText, toast } from './ui.js?v=22c82d45fc';
-import { linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=22c82d45fc';
+import { api } from './api.js?v=dbf246e27a';
+import { esc, usd } from './format.js?v=dbf246e27a';
+import { sheet, busy, copy, errorText, toast } from './ui.js?v=dbf246e27a';
+import { linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=dbf246e27a';
 
 const NGN = '₦';
 const commas = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');

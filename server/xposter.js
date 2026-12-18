@@ -19,7 +19,8 @@ function makeXPoster(env = process.env, f = fetch) {
   let verified = false;
   async function call(method, path, body) {
     const url = API + path;
-    const r = await f(url, { method, headers: { authorization: oauthHeader(method, url, creds), 'content-type': 'application/json', 'user-agent': 'dovi/1.0' }, body: body ? JSON.stringify(body) : undefined });
+    const sig = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined;
+    const r = await f(url, { method, headers: { authorization: oauthHeader(method, url, creds), 'content-type': 'application/json', 'user-agent': 'dovi/1.0' }, body: body ? JSON.stringify(body) : undefined, ...(sig ? { signal: sig } : {}) });
     let j = null; try { j = await r.json(); } catch { j = null; }
     if (!r.ok) { const e = new Error((j && (j.detail || j.title)) || 'x ' + r.status); e.status = r.status; throw e; }
     return j;
@@ -132,7 +133,7 @@ const MAX_DM_PER_HOUR = 300;
 
 function tellSender(ctx, dm) {
   try {
-    const c = dm.claim_id ? ctx.db.prepare('SELECT sender_user_id, recipient_label FROM claims WHERE id = ?').get(dm.claim_id) : null;
+    const c = dm.claim_id ? (ctx.db.prepare('SELECT sender_user_id, recipient_label FROM claims WHERE id = ?').get(dm.claim_id) || ctx.db.prepare('SELECT sender_user_id, recipient_label FROM token_claims WHERE id = ?').get(dm.claim_id)) : null;
     if (c && ctx.notify) ctx.notify(c.sender_user_id, { ref: dm.claim_id, type: 'dm_failed', title: 'Could not message ' + c.recipient_label, privateTitle: 'A message could not be sent', body: 'Their X messages are closed. Share your claim link with them yourself.', action: { label: 'Open Activity', href: '/app#activity' } });
   } catch { /* the sender is told on the next screen load anyway */ }
 }

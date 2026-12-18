@@ -101,20 +101,21 @@ test('push: notifications reach only the owner; a device that switches accounts 
   await s.close();
 });
 
-test('push: payload is private by default, amounts only when the user turns them on', async () => {
+test('push: payment amounts show by default while the sender stays private', async () => {
   const s = await boot();
   const id = 'email:priv@mail.com'; const u = userFromSession(s.ctx, id);
   await s.call('POST', '/api/push/subscribe', { identity: id, body: { subscription: sub() } });
   s.ctx.notify(u.id, { type: 'payment_received', title: 'You received $25.00', privateTitle: 'You received money in DOVI', body: 'From @bob for lunch', action: { label: 'View', href: '/app#activity' } });
   await new Promise((r) => setTimeout(r, 20));
   const p = s.wp.sent[0].body;
-  assert.equal(p.title, 'You received money in DOVI');
-  assert.ok(!JSON.stringify(p).includes('25') && !JSON.stringify(p).includes('bob'));
+  assert.equal(p.title, 'You received $25.00');
+  assert.ok(!JSON.stringify(p).includes('bob'));
+  assert.equal(p.body, 'Tap to open DOVI.');
   assert.equal(p.url, '/app#activity');
   assert.equal((await (await s.call('POST', '/api/push/preferences', { identity: id, body: { showAmounts: true } })).json()).showAmounts, true);
-  s.ctx.notify(u.id, { type: 'payment_received', title: 'You received $25.00', privateTitle: 'You received money in DOVI', body: 'From @bob' });
+  s.ctx.notify(u.id, { type: 'payment_received', title: 'You received $25.00 from @bob', privateTitle: 'You received money in DOVI', body: 'From @bob' });
   await new Promise((r) => setTimeout(r, 20));
-  assert.equal(s.wp.sent[1].body.title, 'You received $25.00');
+  assert.equal(s.wp.sent[1].body.title, 'You received $25.00 from @bob');
   // the money/claims switches still apply to push
   await s.call('POST', '/api/notification-settings', { identity: id, body: { money: false } });
   s.ctx.notify(u.id, { type: 'payment_received', title: 'x', privateTitle: 'y' });
@@ -148,4 +149,15 @@ test('push: click targets stay on DOVI', () => {
   assert.equal(safePath('/\\evil.example'), '/app#activity');
   assert.equal(safePath('/app#withdraw'), '/app#withdraw');
   assert.equal(payloadFor({ id: 1, type: 'system', title: 'a', privateTitle: 'b', body: 'c', action: { href: 'javascript:alert(1)' } }, false).url, '/app#activity');
+});
+
+
+test('push: amount headline handles gifted, pending, token and money-added payment titles', () => {
+  const view = (title, privateTitle, amountMicro) => ({ id: 1, type: 'payment_received', title, privateTitle: privateTitle || 'You received a payment', body: 'details', amountMicro, action: { label: 'View', href: '/app' } });
+  assert.equal(payloadFor(view('Amara sent you $5.00', 'You have a payment waiting'), false).title, 'Payment waiting: $5.00');
+  assert.equal(payloadFor(view('Amara gifted you 0.01 AAPLc', 'You have a gift waiting'), false).title, 'Gift waiting: 0.01 AAPLc');
+  assert.equal(payloadFor(view('You received 0.01 AAPLc'), false).title, 'You received 0.01 AAPLc');
+  assert.equal(payloadFor(view('You received $5.00 from @bob'), false).title, 'You received $5.00');
+  assert.equal(payloadFor(view('Money added', 'Money was added', '5000000'), false).title, 'You received $5.00');
+  assert.equal(payloadFor(view('You received $5.00 from @bob'), true).title, 'You received $5.00 from @bob');
 });

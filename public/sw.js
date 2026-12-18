@@ -4,12 +4,13 @@
    - Only same-origin, versioned static files (?v=<hash>) and fixed brand images are cached.
    - Every /api, /mcp, auth and dynamic route goes straight to the network: we do not call respondWith for them.
    - Page navigations are network only; the offline page is shown only when the network fails. */
-const STAMP = '?v=22c82d45fc';
+const STAMP = '?v=dbf246e27a';
 const VERSION = STAMP.slice(3);
 const CACHE = 'dovi-static-' + VERSION;
 const OFFLINE_URL = '/offline.html' + STAMP;
 const PRECACHE = [
   OFFLINE_URL,
+  '/js/offline.js' + STAMP,
   '/pwa.css' + STAMP,
   '/brand/pwa/pwa-offline-20261207-480.webp',
   '/brand/pwa/icon-any-192.png',
@@ -17,6 +18,10 @@ const PRECACHE = [
   '/mark.svg',
 ];
 const MAX_ENTRIES = 160;
+/* A dead connection rejects at once, but a bad one can hang for a minute. The offline
+   page beats a white screen, so a navigation that has not answered in time falls back. */
+const NAV_TIMEOUT_MS = 8000;
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
 
 const NEVER = /^\/(?:api|mcp|auth|unsubscribe|claim|c|pay|p|r|g|i|invoice|judges|data-request|waitlist)(?:\/|$)/;
 const STATIC_IMG = /^\/(?:brand|assets|fonts)\/[A-Za-z0-9._\/-]+\.(?:webp|avif|png|jpg|jpeg|svg|woff2)$/;
@@ -52,7 +57,15 @@ async function trim(cache) {
 }
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(PRECACHE)).catch(() => {}));
+  event.waitUntil((async () => {
+    const c = await caches.open(CACHE);
+    /* The offline page is the one entry that must be there. One failed asset used to fail
+       the whole addAll silently, and the next activate then deleted the only cache that
+       could still show it. So it is cached alone, and a failure fails the install on
+       purpose: the old worker and its working cache stay in place. The rest is best effort. */
+    await c.add(OFFLINE_URL);
+    await Promise.all(PRECACHE.filter((u) => u !== OFFLINE_URL).map((u) => c.add(u).catch(() => {})));
+  })());
   // No skipWaiting here: the page asks first, so an update never reloads mid-payment.
 });
 
@@ -82,11 +95,12 @@ self.addEventListener('fetch', (event) => {
   if (req.mode === 'navigate') {
     event.respondWith((async () => {
       try {
-        const pre = await event.preloadResponse;
+        const pre = await withTimeout(Promise.resolve(event.preloadResponse), NAV_TIMEOUT_MS);
         if (pre) return pre;
-        return await fetch(req);
+        return await withTimeout(fetch(req), NAV_TIMEOUT_MS);
       } catch (e) {
-        const off = await caches.match(OFFLINE_URL);
+        // By path, ignoring the stamp, so a version change can never lose the offline page.
+        const off = await caches.match('/offline.html', { ignoreSearch: true });
         return off || new Response('You are offline.', { status: 503, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
       }
     })());
@@ -105,7 +119,7 @@ self.addEventListener('fetch', (event) => {
   })());
 });
 
-/* Web Push. Payloads are generic unless the user chose to show amounts. */
+/* Web Push. Payment amounts show; the server strips names unless the user chose to show details. */
 function safePath(href) {
   const s = String(href || '');
   return s.startsWith('/') && !s.startsWith('//') && !s.includes('\\') ? s : '/app#activity';

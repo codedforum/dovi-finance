@@ -147,7 +147,7 @@ async function marketsFor(ctx) {
   const markets = tokens.map((t) => ({ ...t, markets: [...(byCollateral.get(t.address.toLowerCase()) || new Map()).values()].sort((a, b) => b.lltvPct - a.lltvPct) })).filter((t) => t.markets.length);
   const value = { key, tokens, markets, source, readAt: now, limits: limitsView(), ...(error ? { error } : {}) };
   cache.at = now; cache.value = value;
-  return value;
+  return { ...value, borrowEnabled: borrowOn(ctx) };
 }
 
 async function marketFor(ctx, { token, lltvPct: pct }) {
@@ -407,4 +407,7 @@ async function portfolioFor(ctx, address) {
   return v;
 }
 
-module.exports = { marketsFor, marketFor, positionFor, portfolioFor, outstandingFor, scanNewMarkets, lltvPct, API };
+const SCAN_FIRST_MS = 2 * 60 * 1000;
+const SCAN_EVERY_MS = 30 * 60 * 1000;
+
+module.exports = { marketsFor, marketFor, positionFor, portfolioFor, outstandingFor, scanNewMarkets, lltvPct, API, SCAN_FIRST_MS, SCAN_EVERY_MS };

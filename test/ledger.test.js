@@ -63,12 +63,11 @@ test('ledger: pots hold money, move it and refuse to close while funded', () => 
 
   assert.throws(() => ledger.closePot(ctx, { userId: u.id, potId: pot.id }), { code: 'pot_not_empty' });
   assert.throws(() => ledger.move(ctx, { userId: u.id, fromCode: 'pot:' + pot.id, toCode: 'wallet_usdc', amount: 900000, currency: 'USD' }), { code: 'insufficient_pot' });
-  const fromOutside = ledger.move(ctx, { userId: u.id, fromCode: 'wallet_usdc', toCode: 'pot:' + pot.id, amount: 900000, currency: 'USD' });
-  assert.equal(fromOutside.lines.find((l) => l.side === 'credit').code, 'external', 'money that arrived outside DOVI is booked as external funding');
-  assert.equal(ledger.potView(ctx, u.id, pot.id).balance, 1100000);
-  assert.equal(ledger.balanceOf(ctx, u.id, 'wallet_usdc', 'USD'), 800000, 'the wallet label is untouched');
+  assert.throws(() => ledger.move(ctx, { userId: u.id, fromCode: 'wallet_usdc', toCode: 'pot:' + pot.id, amount: 900000, currency: 'USD' }), { code: 'insufficient_funds' }, 'a move the source cannot cover is refused, never booked as external funding');
+  assert.equal(ledger.potView(ctx, u.id, pot.id).balance, 200000, 'the refused move changed nothing');
+  assert.equal(ledger.balanceOf(ctx, u.id, 'wallet_usdc', 'USD'), 800000);
   assert.deepEqual(ledger.trialBalance(ctx, u.id), { balanced: true, drift: [] });
-  ledger.move(ctx, { userId: u.id, fromCode: 'pot:' + pot.id, toCode: 'wallet_usdc', amount: 1100000, currency: 'USD' });
+  ledger.move(ctx, { userId: u.id, fromCode: 'pot:' + pot.id, toCode: 'wallet_usdc', amount: 200000, currency: 'USD' });
   assert.equal(ledger.potView(ctx, u.id, pot.id).balance, 0);
   assert.equal(ledger.closePot(ctx, { userId: u.id, potId: pot.id }).closed, true);
   assert.equal(ledger.listPots(ctx, u.id).pots.length, 0);
@@ -98,4 +97,22 @@ test('ledger: the user is required and pots belong to their owner', () => {
   const pot = ledger.createPot(ctx, { userId: u.id, name: 'Rent' });
   assert.throws(() => ledger.potView(ctx, other.id, pot.id), { code: 'not_found' });
   assert.throws(() => ledger.createPot(ctx, { userId: u.id, name: 'x' }), { code: 'bad_name' });
+});
+
+test('ledger: a pot cannot be used to mint money, the whole chain ends with no new spendable naira', () => {
+  /* The exploit this guards: put money in a pot that you do not have, take it back out, then let the
+     treasury sweep convert the "naira" and pay real USDC. Each step is checked, and the final
+     property is the one that matters: the round trip leaves the spendable balance exactly where it
+     started. */
+  const { ctx, u } = world();
+  const pot = ledger.createPot(ctx, { userId: u.id, name: 'Jar', currency: 'NGN' });
+  const startNgn = ledger.balanceOf(ctx, u.id, 'cash_ngn', 'NGN');
+  const startPot = ledger.potView(ctx, u.id, pot.id).balance;
+  assert.equal(startNgn, 0);
+  assert.equal(startPot, 0);
+  assert.throws(() => ledger.move(ctx, { userId: u.id, fromCode: 'cash_ngn', toCode: 'pot:' + pot.id, amount: 100, currency: 'NGN' }), { code: 'insufficient_funds' });
+  assert.throws(() => ledger.move(ctx, { userId: u.id, fromCode: 'pot:' + pot.id, toCode: 'cash_ngn', amount: 100, currency: 'NGN' }), { code: 'insufficient_pot' });
+  assert.equal(ledger.balanceOf(ctx, u.id, 'cash_ngn', 'NGN'), startNgn, 'no spendable naira was created');
+  assert.equal(ledger.potView(ctx, u.id, pot.id).balance, startPot, 'the pot stayed empty');
+  assert.deepEqual(ledger.trialBalance(ctx, u.id), { balanced: true, drift: [] });
 });

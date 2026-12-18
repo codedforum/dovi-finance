@@ -133,9 +133,9 @@ async function refresh(ctx, { userId, reference }) {
   if (!status) status = 'awaiting_deposit'; // pending, or a word nobody has seen: do not advance
 
   if (status !== row.status) {
-    ctx.db.prepare('UPDATE onramp_orders SET status = ?, usdc_minor = COALESCE(?, usdc_minor), updated_at = ? WHERE id = ?')
-      .run(status, got && got.destination ? String(got.destination) : null, Date.now(), row.id);
-    if (status === 'completed') {
+    const won = ctx.db.prepare('UPDATE onramp_orders SET status = ?, usdc_minor = COALESCE(?, usdc_minor), updated_at = ? WHERE id = ? AND status = ?')
+      .run(status, got && got.destination ? String(got.destination) : null, Date.now(), row.id, row.status);
+    if (Number(won.changes) && status === 'completed') {
       try { require('./activity').recordActivity(ctx.db, { userId, kind: 'topup', ref: row.id, counterparty: 'Naira deposit', amountText: null, now: Date.now() }); } catch (e) {}
     }
   }

@@ -3,7 +3,7 @@
 // Stays put when the visitor asked to: ?stay=1, or a hash that belongs to a section here.
 (async () => {
   const here = new URL(location.href);
-  if (here.searchParams.get('stay') === '1') return;
+  if (here.searchParams.get('stay') === '1' || here.searchParams.get('landing') === '1' || here.hash) return;
   try {
     // The public identity endpoint, not /api/me: an anonymous visitor is an ordinary case here,
     // and a 401 in the console for every visitor is noise, not information.

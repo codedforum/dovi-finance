@@ -17,7 +17,10 @@ function userRow(db, userId) {
 function setHold(ctx, { userId, on, reason = null, actor }) {
   const u = userRow(ctx.db, userId);
   const now = ctx.now ? ctx.now() : Date.now();
-  if (on) ctx.db.prepare('UPDATE users SET admin_frozen_at = ?, admin_frozen_reason = ? WHERE id = ?').run(now, reason ? String(reason).slice(0, 200) : null, u.id);
+  if (on) {
+    ctx.db.prepare('UPDATE users SET admin_frozen_at = ?, admin_frozen_reason = ? WHERE id = ?').run(now, reason ? String(reason).slice(0, 200) : null, u.id);
+    ctx.db.prepare('DELETE FROM user_sessions WHERE user_id = ?').run(u.id);
+  }
   else ctx.db.prepare('UPDATE users SET admin_frozen_at = NULL, admin_frozen_reason = NULL WHERE id = ?').run(u.id);
   audit(ctx.db, { actor, action: on ? 'admin.hold' : 'admin.release', subject: u.id, data: { reason: reason ? String(reason).slice(0, 200) : null } });
   if (ctx.notify) {

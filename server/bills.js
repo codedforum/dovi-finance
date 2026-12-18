@@ -8,6 +8,7 @@
    Nothing is enabled until three things exist (VTPASS_API_KEY, VTPASS_SECRET_KEY,
    DOVI_BILLS_TREASURY), and `configured()` says so out loud rather than failing at payment time.
    The price in USDC comes from the live parallel rate, never a constant. */
+const crypto = require('node:crypto');
 const { encodeFunctionData, parseAbi } = require('viem');
 // The shared ERC20_ABI is read-only (balances, allowance, approve); a bill payment needs a
 // transfer, so the one function is declared here rather than widening a shared ABI.
@@ -130,7 +131,7 @@ async function prepare(ctx, { userId, billersCode, serviceId, variationCode, amo
   const code = String(billersCode || '').trim();
   if (!code) throw ERR('need_billers_code', 'Enter the meter, smartcard or phone number.');
   const c = cfgOf(ctx);
-  const ref = 'bill_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+  const ref = 'bill_' + crypto.randomUUID().replace(/-/g, '');
   ctx.db.prepare(`INSERT INTO bill_orders (id, user_id, service_id, variation_code, billers_code, phone, amount_ngn, usdc_micro, fee_micro, rate, status, created_at, updated_at)
     VALUES (?,?,?,?,?,?,?,?,?,?, 'draft', ?, ?)`).run(ref, userId, q.serviceId, String(variationCode || ''), code, String(phone || ''), String(q.ngn), q.usdcMicro, q.feeMicro, String(q.rate), Date.now(), Date.now());
   const tx = { to: ctx.cfg.base.usdc, value: '0', data: encodeFunctionData({ abi: TRANSFER_ABI, functionName: 'transfer', args: [c.treasury, BigInt(q.totalMicro)] }), label: 'Pay bill' };
@@ -155,9 +156,10 @@ async function confirm(ctx, { userId, ref, txHash }) {
   }
   const list = Array.isArray(rawFound) ? rawFound : ((rawFound && rawFound.transfers) || []);
   const payer = userAddress(ctx.db, userId, 'base');
+  if (!payer) throw ERR('no_wallet', 'Connect your wallet first.', 409);
   const paid = list.find((t) => t.to && t.to.toLowerCase() === c.treasury.toLowerCase()
     && t.token && String(t.token).toLowerCase() === ctx.cfg.base.usdc.toLowerCase()
-    && (!payer || !t.from || String(t.from).toLowerCase() === String(payer).toLowerCase())
+    && t.from && String(t.from).toLowerCase() === String(payer).toLowerCase()
     && BigInt(t.value) >= BigInt(row.usdc_micro) + BigInt(row.fee_micro));
   if (!paid) throw ERR('not_paid', 'That transaction did not pay the bill to the treasury.', 409);
 
@@ -262,6 +264,21 @@ async function webhook(ctx, payload) {
   }
 
   if (DELIVERED.has(status)) {
+    // VTPass callbacks are unsigned, so a "delivered" claim is only written once the authenticated
+    // /requery agrees. Without that, anyone could hide a failed bill by marking it delivered.
+    let verified = false;
+    if (configured(ctx)) {
+      try {
+        const rq = await call(ctx, '/requery', { method: 'POST', body: JSON.stringify({ request_id: reqId }) });
+        const rs = String((rq && rq.content && rq.content.transactions && rq.content.transactions.status) || '').toLowerCase();
+        verified = DELIVERED.has(rs);
+      } catch { verified = false; }
+    }
+    if (!verified) {
+      audit(ctx.db, { actor: 'vtpass', action: 'bill.webhook_unverified', subject: reqId, data: { claimed: status } });
+      ctx.db.prepare('UPDATE bill_orders SET response = ?, webhook_at = ?, updated_at = ? WHERE id = ?').run(raw, at, at, reqId);
+      return { handled: false, reason: 'requery_unverified' };
+    }
     ctx.db.prepare("UPDATE bill_orders SET status = 'delivered', response = ?, webhook_at = ?, updated_at = ? WHERE id = ? AND status <> 'delivered'").run(raw, at, at, reqId);
     return { handled: true, status: 'delivered' };
   }

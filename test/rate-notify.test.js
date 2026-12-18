@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { openDb } = require('../server/db');
-const { makeNotifier, listNotifications } = require('../server/notifications');
+const { makeNotifier, listNotifications, unreadCount } = require('../server/notifications');
 const { payloadFor } = require('../server/push');
 const rateNotify = require('../server/rate-notify');
 
@@ -35,11 +35,11 @@ test('naira rate push notifies users every 4 hours, shows rate in push even when
   assert.equal(first.skipped, 1);
   assert.equal(first.rate, 1503);
 
+  /* The rate reaches the phone's pull-down shade, not the in-app bell: it is already on the
+     Home and Money cards, and a drawer row for it was noise. */
   const rows = listNotifications(db, u1);
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].type, 'naira_rate');
-  assert.equal(rows[0].title, "$1 = ₦1,503 Today's rate live update");
-  assert.equal(rows[0].action.href, '/app#naira');
+  assert.equal(rows.length, 0);
+  assert.equal(unreadCount(db, u1), 0);
 
   // Even with showAmounts=false, public rate shows in mobile push drawer
   assert.equal(pushed.length, 1);
@@ -52,12 +52,13 @@ test('naira rate push notifies users every 4 hours, shows rate in push even when
   clock += 3 * 3600 * 1000;
   const tooSoon = await rateNotify.tick(ctx);
   assert.equal(tooSoon.reason, 'not_due');
-  assert.equal(listNotifications(db, u1).length, 1);
+  assert.equal(listNotifications(db, u1).length, 0);
 
   // After 4 hours -> sends next update
   clock += 2 * 3600 * 1000;
   ctx.fxCache = null;
   const second = await rateNotify.tick(ctx);
   assert.equal(second.notified, 1);
-  assert.equal(listNotifications(db, u1).length, 2);
+  assert.equal(listNotifications(db, u1).length, 0);
+  assert.equal(pushed.length, 2);
 });

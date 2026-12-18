@@ -61,6 +61,7 @@ async function prepare(ctx, { address, token, lltvPct: pct, action, amountMicro 
   if (!address) throw new BorrowError('no_wallet', 'Connect a wallet first, then try again.', 409);
   const act = String(action || '');
   if (!ACTIONS.has(act)) throw new BorrowError('bad_action', 'That is not a borrow action.');
+  if (!address) throw new BorrowError('no_wallet', 'Connect your wallet first.', 409);
   const owner = getAddress(String(address).toLowerCase());
   // Fresh: the debt moves every second, and a prepare must see what the contract sees.
   const d = await morpho.positionFor(ctx, { address: owner, token, lltvPct: pct, fresh: true, limits });
@@ -206,6 +207,7 @@ async function confirm(ctx, { userId, address, marketId, action, txHash }) {
   if (r.status !== 'success') throw new BorrowError('tx_failed', 'That transaction failed on the chain, so nothing moved.', 409);
   const ev = r.events.find((e) => e.name === EVENT_OF[act] && String(e.args.id).toLowerCase() === id);
   if (!ev) throw new BorrowError('no_event', 'That transaction did not do that in this market.', 409);
+  if (!address) throw new BorrowError('no_wallet', 'Connect your wallet first.', 409);
   const owner = getAddress(String(address).toLowerCase());
   const holder = String((act === 'withdraw' ? ev.args.receiver : ev.args.onBehalf) || '').toLowerCase();
   if (holder !== owner.toLowerCase()) throw new BorrowError('not_yours', 'That transaction was for another account.', 403);

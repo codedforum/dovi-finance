@@ -1,4 +1,4 @@
-import { esc } from './format.js?v=22c82d45fc';
+import { esc } from './format.js?v=dbf246e27a';
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -24,7 +24,7 @@ export function sheet(html, { onClose, label = 'Dialog', cls = '', name = '' } =
     if (stack[stack.length - 1] !== token) return;
     if (e.key === 'Escape') tryClose();
     if (e.key === 'Tab') {
-      const f = $$('button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])', back).filter((x) => !x.disabled && x.offsetParent !== null);
+      const f = $$('button,[href],input,select,textarea,summary,[contenteditable="true"],[tabindex]:not([tabindex="-1"])', back).filter((x) => !x.disabled && x.offsetParent !== null);
       if (!f.length) return;
       const first = f[0]; const last = f[f.length - 1];
       if (!back.contains(document.activeElement)) { e.preventDefault(); first.focus(); return; }
@@ -86,7 +86,22 @@ export async function copy(text) {
   }
 }
 
-export function errorText(e) { return e && e.message ? e.message : 'Something went wrong. Please try again.'; }
+export function errorText(e) {
+  const m = e && e.message ? String(e.message) : '';
+  if (!m) return 'Something went wrong. Please try again.';
+  if (/insufficient balance to perform useroperation|precheck failed: sender balance|failed to send user operation/i.test(m)) {
+    return 'Network fee sponsorship is briefly busy. Please tap Try again \u2014 you do not need ETH to claim.';
+  }
+  return m;
+}
+
+export function closeAllSheets() {
+  document.querySelectorAll('.sheet-back').forEach((back) => {
+    const closeBtn = back.querySelector('.x');
+    if (closeBtn) closeBtn.click();
+    if (back.isConnected) back.remove();
+  });
+}
 
 export function logo(name, cls = 'lg') { return '<svg class="' + cls + '" width="16" height="16" aria-hidden="true"><use href="/brand/logos.svg#lg-' + name + '"/></svg>'; }
 
@@ -98,17 +113,36 @@ document.addEventListener('click', (e) => {
     e.preventDefault();
     document.querySelectorAll('.sheet-back .x').forEach((b) => b.click());
     document.querySelectorAll('.toast .tx').forEach((b) => b.click());
-    document.dispatchEvent(new CustomEvent('dovi:open-claim', { detail: c.getAttribute('data-claim') }));
+    /* A stock payment and a USDC payment are different rails with different sheets. The row's own
+       href says which one it is, and ignoring it sent every stock claim to the USDC detail. */
+    const tokenClaim = /[?&]tclaim=/.test(c.getAttribute('href') || '');
+    document.dispatchEvent(new CustomEvent(tokenClaim ? 'dovi:open-token-claim' : 'dovi:open-claim', { detail: c.getAttribute('data-claim') }));
     return;
   }
   const a = e.target.closest && e.target.closest('a[href^="/app"]');
   if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
   if (!/^\/app\/?$/.test(location.pathname)) return;
   let u; try { u = new URL(a.getAttribute('href'), location.origin); } catch { return; }
-  if (u.origin !== location.origin || !/^\/app\/?$/.test(u.pathname)) return;
+  if (u.origin !== location.origin || !/^\/app\/?$/.test(u.pathname) || u.search) return;
   e.preventDefault();
   document.querySelectorAll('.sheet-back .x').forEach((b) => b.click());
   document.querySelectorAll('.toast .tx').forEach((b) => b.click());
   if (u.hash && u.hash !== location.hash) location.hash = u.hash;
   else { if (!u.hash && location.hash) history.pushState(null, '', u.pathname); window.dispatchEvent(new HashChangeEvent('hashchange')); }
 }, true);
+
+/* The QR encoder is 2,297 lines and only two sheets ever need it, so it is fetched on demand
+   instead of shipped with the app. One loader for both, rather than a copy in each. */
+let qrPromise = null;
+export function loadQr() {
+  if (window.qrcode) return Promise.resolve(window.qrcode);
+  if (qrPromise) return qrPromise;
+  qrPromise = new Promise((res, rej) => {
+    const el = document.createElement('script');
+    el.src = '/js/qrcode.min.js';
+    el.onload = () => res(window.qrcode);
+    el.onerror = (err) => { qrPromise = null; rej(err); };
+    document.head.appendChild(el);
+  });
+  return qrPromise;
+}

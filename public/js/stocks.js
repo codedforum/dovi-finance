@@ -1,9 +1,9 @@
-import { api } from './api.js?v=b714a3e302';
-import { esc, timeAgo, usd, fmtDateTime } from './format.js?v=b714a3e302';
-import { mountTokens, openStockBuy, openStockSell, openTokenSend } from './tokens.js?v=b714a3e302';
-import { openAddMoney } from './addmoney.js?v=b714a3e302';
-import { icon } from './icons.js?v=b714a3e302';
-import { toast, sheet, copy } from './ui.js?v=b714a3e302';
+import { api } from './api.js?v=dbf246e27a';
+import { esc, timeAgo, usd, fmtDateTime } from './format.js?v=dbf246e27a';
+import { mountTokens, openStockBuy, openStockSell, openTokenSend } from './tokens.js?v=dbf246e27a';
+import { openAddMoney } from './addmoney.js?v=dbf246e27a';
+import { icon } from './icons.js?v=dbf246e27a';
+import { toast, sheet, copy } from './ui.js?v=dbf246e27a';
 
 /* Stocks as their own destination. They were buried inside the dollar balance card, which meant the
    only way to a share was to scroll past everything else, and an empty wallet saw no card at all.
@@ -30,6 +30,10 @@ const TRADE_FILTERS = [['all', 'All'], ['buy', 'Buys'], ['sell', 'Sells']];
 let liveHandler = null;
 let pollTimer = null;
 let listCache = null;
+/* Gifting is a server switch, so its entry point exists only when the server says it is on.
+   Module scope on purpose: both the list and the single stock screen ask this, and a copy
+   inside one of them left the other throwing ReferenceError on every render. */
+function giftOn() { return !!(listCache && listCache.info && listCache.info.giftEnabled); }
 
 function stopPoll() {
   if (pollTimer) clearInterval(pollTimer);
@@ -466,6 +470,7 @@ async function renderList(root, session, { go, tab = null }) {
     const split = r.sessionSplit || {};
     const flows = r.spotFlows || {};
     const ws = r.walletStats || {};
+    const ex = r.execution || {};
     const curSt = mkt.marketStatus || 'closed';
 
     const sessSegs = [
@@ -511,7 +516,7 @@ async function renderList(root, session, { go, tab = null }) {
       '<div class="stk-res-kicker"><span class="pulse-dot" aria-hidden="true"></span>LIVE ON-CHAIN RESEARCH</div>',
       '<h2 class="stk-res-title">Spot Flows, Sessions &amp; Execution</h2>',
       '<p class="stk-res-sub">Live venue, oracle and wallet-flow intelligence on Base, 24/7.</p>',
-      '<div class="stk-res-badges"><span class="chip live">Chainlink NAV</span><span class="chip live">Aerodrome + Uni v3</span><span class="chip live">24/7 Base DEX</span></div>',
+      '<div class="stk-res-badges"><span class="chip live sm" id="res-tick"><span class="pulse-dot" aria-hidden="true"></span>live, updated ' + esc(timeAgo(state.researchAt || Date.now())) + '</span><span class="chip live">Chainlink NAV</span><span class="chip live">Aerodrome and Uni v3</span><span class="chip live">24/7 Base DEX</span></div>',
       '</section>',
 
       '<section class="card stk-res-card">',
@@ -534,6 +539,19 @@ async function renderList(root, session, { go, tab = null }) {
       '<h4 class="stk-res-subh">Most active stocks</h4>',
       topHtml,
       '</section>',
+
+      '<section class="card stk-res-card">',
+      '<div class="stk-res-ch"><div><h3>Execution quality</h3><p class="note" style="margin:2px 0 0">Every DOVI fill against the pool mid at the time. Positive is worse for the trader.</p></div>'
+        + (ex.scored ? '<span class="chip sm ' + (ex.avgBps <= 25 ? 'live' : '') + '">' + esc((ex.avgBps > 0 ? '+' : '') + ex.avgBps) + ' bps avg</span>' : '<span class="chip sm">No fills yet</span>') + '</div>'
+        + (ex.scored
+          ? '<div class="stk-tr-kpis" style="margin-top:12px">'
+            + '<div class="stk-kpi"><small>Median</small><b>' + esc((ex.medianBps > 0 ? '+' : '') + ex.medianBps) + ' bps</b></div>'
+            + '<div class="stk-kpi"><small>Best</small><b>' + esc((ex.bestBps > 0 ? '+' : '') + ex.bestBps) + ' bps</b></div>'
+            + '<div class="stk-kpi"><small>Worst</small><b>' + esc((ex.worstBps > 0 ? '+' : '') + ex.worstBps) + ' bps</b></div>'
+            + '<div class="stk-kpi"><small>Within 25 bps</small><b>' + esc(ex.within25Pct) + '%</b></div>'
+            + '</div><p class="note" style="margin:8px 0 0">' + esc(ex.scored) + ' of ' + esc(ex.fills) + ' fills scored against a sampled pool price.</p>'
+          : '<p class="note" style="margin:6px 0 0">Nothing to score yet. It fills in as trades happen.</p>')
+        + '</section>',
 
       '<section class="card stk-res-card">',
       '<div class="stk-res-ch"><div><h3>Your trader stats</h3><p class="note" style="margin:2px 0 0">Wallet execution summary on Base</p></div><span class="chip sm">' + esc(ws.trades || 0) + ' trades</span></div>',
@@ -627,6 +645,7 @@ async function renderList(root, session, { go, tab = null }) {
 
     if (researchData) {
       state.research = researchData;
+      state.researchAt = Date.now();
       paintResearch();
     }
   };
@@ -664,6 +683,14 @@ async function renderList(root, session, { go, tab = null }) {
 
   if (listCache) applyData(listCache, false);
   refreshAll(false);
+
+  stopLive();
+  const TICK_MS = 20000;
+  const onVis = () => {
+    if (!root.isConnected) document.removeEventListener('visibilitychange', onVis);
+    else if (!document.hidden) refreshAll(true);
+  };
+  document.addEventListener('visibilitychange', onVis);
 
   const onTradeDone = () => refreshAll(true);
 
@@ -742,7 +769,6 @@ async function renderList(root, session, { go, tab = null }) {
     if (b && state.orders[Number(b.dataset.oidx)]) openTradeModal(state.orders[Number(b.dataset.oidx)], go);
   });
 
-  stopLive();
   let again = null;
   liveHandler = (ev) => {
     const t = ev.detail && ev.detail.type;
@@ -755,9 +781,10 @@ async function renderList(root, session, { go, tab = null }) {
   };
   document.addEventListener('dovi:notification', liveHandler);
   pollTimer = setInterval(() => {
-    if (document.hidden || !root.isConnected || !root.querySelector('#mk')) return;
+    if (!root.isConnected || !root.querySelector('#mk')) { clearInterval(pollTimer); return; }
+    if (document.hidden) return;
     refreshAll(true);
-  }, 30000);
+  }, TICK_MS);
 }
 
 async function renderOne(root, session, { go, symbol }) {
@@ -827,7 +854,7 @@ async function renderOne(root, session, { go, symbol }) {
     + '<div class="stkc-axis" id="saxis"></div>'
     + '<div class="stkc-stats" id="sstats">' + rangeStatsHtml() + '</div>'
     + '<div class="stkc-ranges" role="group" aria-label="Range">' + RANGES.map((r) => '<button type="button" class="stk-r' + (r === range ? ' on' : '') + '" data-r="' + r + '" aria-pressed="' + (r === range) + '">' + r + '</button>').join('') + '</div>'
-    + '<div class="stk-acts stk-acts--3 stkd-acts"><button class="btn mint" id="sbuys" type="button">Buy</button><button class="btn ghost" id="ssells" type="button"' + (d.position ? '' : ' disabled') + '>Sell</button><button class="btn ghost" id="ssends" type="button"' + (d.position ? '' : ' disabled') + '>Send</button></div>'
+    + '<div class="stk-acts stk-acts--3 stkd-acts"><button class="btn mint" id="sbuys" type="button">Buy</button><button class="btn ghost" id="ssells" type="button"' + (d.position ? '' : ' disabled') + '>Sell</button><button class="btn ghost" id="ssends" type="button"' + (d.position ? '' : ' disabled') + '>Send</button><button class="btn ghost" id="sgifts" type="button" hidden>Gift</button></div>'
     + '<div class="stkd-qbuy" id="sqbuy"><span>Quick buy</span>' + [1, 5, 10, 25].map((a) => '<button class="stkd-qpill" type="button" data-qb="' + a + '">$' + a + '</button>').join('') + '</div>'
     + '<p class="sr-only" id="sdesc"></p>'
     + '</section>'
@@ -1029,7 +1056,7 @@ async function renderOne(root, session, { go, symbol }) {
       sp.innerHTML = posSpotlightHtml();
       sp.hidden = false;
       const ps = sp.querySelector('#spos-send');
-      if (ps) ps.addEventListener('click', sendStock);
+      if (ps) ps.addEventListener('click', () => sendStock(false));
     } else {
       sp.hidden = true;
     }
@@ -1057,10 +1084,28 @@ async function renderOne(root, session, { go, symbol }) {
       sb.disabled = !d.position;
       if (d.position) sb.onclick = sell; else sb.onclick = null;
     }
+    /* The gift entry is decided here, not in the template: whether gifting exists is a server
+       switch that arrives with the token list, and a deep link draws this screen before that
+       answer is in. Asking too early meant the button never appeared on a deep link. */
+    const actsRow = root.querySelector('.stkd-acts');
+    if (actsRow) {
+      /* Ask the server rather than trusting the list cache: on a deep link this screen can be drawn
+         before the list has loaded, and a button that depends on which request finished first is a
+         button that sometimes is not there. api.js caches this for ten seconds, so it is free. */
+      const gi = await api('/api/tokens').catch(() => null);
+      const giftAvailable = !!(gi ? gi.giftEnabled : giftOn());
+      const gb = actsRow.querySelector('#sgifts');
+      if (gb) {
+        gb.hidden = !giftAvailable;
+        gb.disabled = !d.position;
+        if (!gb.dataset.wired) { gb.dataset.wired = '1'; gb.addEventListener('click', () => sendStock(true)); }
+      }
+      actsRow.classList.toggle('stk-acts--4', giftAvailable);
+      actsRow.classList.toggle('stk-acts--3', !giftAvailable);
+    }
     const snd = root.querySelector('#ssends');
     if (snd) {
       snd.disabled = !d.position;
-      if (d.position) snd.onclick = sendStock; else snd.onclick = null;
     }
     tab(current);
   };
@@ -1073,24 +1118,25 @@ async function renderOne(root, session, { go, symbol }) {
     if (!d.position) return;
     openStockSell(session, [{ symbol: d.symbol, name: d.name, decimals: d.decimals, units: d.position.qty }], () => { toast({ title: 'Sold', body: 'Refreshing your position.', ms: 1800 }); live(); });
   }
-  function sendStock() {
+  async function sendStock(gift = false) {
+    gift = gift === true;
     if (!d.position) return;
-    const cachedTok = listCache && listCache.info && Array.isArray(listCache.info.tokens)
-      ? listCache.info.tokens.find((x) => x.symbol === d.symbol)
-      : null;
+    const info = await api('/api/tokens').catch(() => null);
+    const cachedTok = info && Array.isArray(info.tokens) ? info.tokens.find((x) => x.symbol === d.symbol) : null;
+    if (!cachedTok) { toast({ title: 'Could not load the amount limits', body: 'Refresh and try again.', tone: 'bad' }); return; }
+    if (listCache) listCache.info = info;
     openTokenSend(session, [{
       symbol: d.symbol, name: d.name, priceUsd: d.priceUsd, decimals: d.decimals,
-      min: (cachedTok && cachedTok.min) || '0.0001',
-      max: (cachedTok && cachedTok.max) || '100',
+      min: cachedTok.min, max: cachedTok.max,
       balanceText: unitsText(d.position.qty, d.decimals),
-    }], d.symbol, () => { toast({ title: 'Sent', body: 'Refreshing your position.', ms: 1800 }); live(); });
+    }], d.symbol, () => { toast({ title: gift ? 'Gifted' : 'Sent', body: 'Refreshing your position.', ms: 1800 }); live(); }, { gift });
   }
 
   root.querySelector('#sbuys').addEventListener('click', () => openBuy(''));
   root.querySelectorAll('#sqbuy [data-qb]').forEach((b) => b.addEventListener('click', () => openBuy(b.dataset.qb)));
-  const sellB = root.querySelector('#ssells'); if (sellB && d.position) sellB.addEventListener('click', sell);
-  const sendB = root.querySelector('#ssends'); if (sendB && d.position) sendB.addEventListener('click', sendStock);
-  const posSendB = root.querySelector('#spos-send'); if (posSendB && d.position) posSendB.addEventListener('click', sendStock);
+  const sellB = root.querySelector('#ssells'); if (sellB) sellB.onclick = d.position ? sell : null;
+  const sendB = root.querySelector('#ssends'); if (sendB) sendB.addEventListener('click', () => sendStock(false));
+  const posSendB = root.querySelector('#spos-send'); if (posSendB && d.position) posSendB.addEventListener('click', () => sendStock(false));
   const sref = root.querySelector('#sref'); if (sref) sref.addEventListener('click', live);
 
   stopLive();
@@ -1103,4 +1149,5 @@ async function renderOne(root, session, { go, symbol }) {
     if (document.hidden || !root.isConnected || !root.querySelector('#spx')) return;
     live();
   }, 30000);
+  live();
 }

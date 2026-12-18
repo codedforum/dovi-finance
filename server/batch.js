@@ -68,13 +68,16 @@ async function draftBatch(ctx, { userId, senderAddress, title, items, lockSecond
   if (!Array.isArray(items) || !items.length) throw new BatchError('empty', 'Add at least one payment.');
   if (items.length > MAX_ITEMS) throw new BatchError('too_many', 'A batch can hold up to ' + MAX_ITEMS + ' payments. Split it into more batches.');
   const c = ctx.cfg.claim;
+  const ov = ctx.db.prepare('SELECT per_claim_micro, per_day_micro FROM user_limits WHERE user_id = ?').get(userId);
+  const perClaimCap = ov && ov.per_claim_micro != null ? BigInt(ov.per_claim_micro) : c.perClaimCapMicro;
+  const perDayCap = ov && ov.per_day_micro != null ? BigInt(ov.per_day_micro) : c.perUserDayCapMicro;
   const problems = [];
   const parsed = items.map((it, i) => {
     const line = i + 1;
     try {
       const amount = parseUsd(String(it && it.amount != null ? it.amount : ''));
       if (amount < c.minAmountMicro) throw new BatchError('below_minimum', 'The minimum is ' + formatUsd(c.minAmountMicro) + '.');
-      if (amount > c.perClaimCapMicro) throw new BatchError('above_cap', 'The beta limit per payment is ' + formatUsd(c.perClaimCapMicro) + '.');
+      if (amount > perClaimCap) throw new BatchError('above_cap', 'The limit per payment on your account is ' + formatUsd(perClaimCap) + '.');
       let postId = null;
       if (autoRelease && autoRelease.mode === 'post') {
         postId = require('./giveaway').tweetIdFromUrl(it && it.post);
@@ -102,10 +105,14 @@ async function draftBatch(ctx, { userId, senderAddress, title, items, lockSecond
 
   const amountTotal = resolved.reduce((s, r) => s + r.amount, 0n);
   const feeTotal = resolved.reduce((s, r) => s + feeFor(r.amount, c), 0n);
-  const day = ctx.db.prepare('SELECT spent_micro FROM limits_usage WHERE user_id = ? AND day = ?').get(userId, utcDay(nowMs(ctx)));
-  const spent = day ? BigInt(day.spent_micro) : 0n;
-  if (spent + amountTotal > c.perUserDayCapMicro) throw new BatchError('day_cap', 'The beta limit per day is ' + formatUsd(c.perUserDayCapMicro) + '. This batch is ' + formatUsd(amountTotal) + (spent ? ' and you have sent ' + formatUsd(spent) + ' today.' : '.'));
-  const locked = ctx.db.prepare("SELECT COALESCE(SUM(CAST(amount_micro AS INTEGER) + CAST(fee_micro AS INTEGER)), 0) AS s FROM claims WHERE status = 'funded'").get().s;
+  const lim = require('./limits').checkLimits(ctx.db, ctx.cfg, { userId, amountMicro: amountTotal, now: nowMs(ctx), forGift: true });
+  if (!lim.ok) {
+    if (lim.reason === 'global_cap') throw new BatchError('global_cap', 'DOVI is at its beta limit for now. Try again soon.');
+    throw new BatchError(lim.reason || 'day_cap', lim.message || 'The limit per day on your account is ' + formatUsd(perDayCap) + '.');
+  }
+  const nowCheck = nowMs(ctx);
+  const draftWindow = nowCheck - 30 * 60 * 1000;
+  const locked = ctx.db.prepare("SELECT COALESCE(SUM(CAST(amount_micro AS INTEGER) + CAST(fee_micro AS INTEGER)), 0) AS s FROM claims WHERE status IN ('funded', 'expired') OR (status = 'draft' AND created_at > ?)").get(draftWindow).s;
   if (BigInt(locked) + amountTotal + feeTotal > c.globalCapMicro) throw new BatchError('global_cap', 'DOVI is at its beta limit for now. Try again soon.');
 
   const lockUntil = claims.lockFor(ctx, lockSeconds);

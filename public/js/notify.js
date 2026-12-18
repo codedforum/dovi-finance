@@ -1,6 +1,6 @@
-import { api } from './api.js?v=22c82d45fc';
-import { esc, safeHref, timeAgo } from './format.js?v=22c82d45fc';
-import { toast, sheet } from './ui.js?v=22c82d45fc';
+import { api } from './api.js?v=dbf246e27a';
+import { esc, safeHref, timeAgo } from './format.js?v=dbf246e27a';
+import { toast, sheet } from './ui.js?v=dbf246e27a';
 
 const ICON = { payment_received: '↙', claim_created: '✉', claim_opened: '👀', claim_completed: '✓', claim_expiring: '⏳', claim_returned: '↩', request_received: '✋', send_confirmed: '✓', send_failed: '!', swap_completed: '⇄', cap_reached: '!', security_login: '🔒', system: 'i', dm_failed: '!', dm_skipped: '✉', recovery: '🔒', intent_updated: '⇄', invoice_paid: '🧾', withdraw_failed: '!', giveaway_drawn: '🎁', new_address: '🔒', announcement: '📣', naira_rate: '₦', stock_bought: '↗', stock_sold: '↙', stock_note: '⇄' };
 const TONE = { send_failed: 'bad', dm_failed: 'bad', cap_reached: 'warn-t', claim_expiring: 'warn-t', security_login: 'warn-t', recovery: 'warn-t', withdraw_failed: 'bad', new_address: 'warn-t' };
@@ -44,6 +44,8 @@ function onNotification(n) {
 
 export function startNotifications(bell) {
   bellEl = bell;
+  if (es) { es.close(); es = null; }
+  if (poll) { clearInterval(poll); poll = null; }
   api('/api/notifications?limit=1').then((r) => { unread = r.unread; paintBadge(); }).catch(() => {});
   if (typeof EventSource === 'undefined') { poll = setInterval(pollOnce, 20000); return; }
   es = new EventSource('/api/notifications/stream');
@@ -61,16 +63,29 @@ async function pollOnce() {
   } catch { /* offline */ }
 }
 
-export function stopNotifications() { if (es) es.close(); if (poll) clearInterval(poll); es = null; poll = null; }
 
 /* The whole row is the target, not a small button inside it: a notification is a thing to open, so
    tapping anywhere on it goes where it points. Rows with no action still fall back to the app root,
    because a row you cannot tap is a row you have to squint at. */
+/* The amount is the point of a money notification, so it is lifted out of the sentence and set
+   large, the way the rate card sets its own figure. Only a dollar figure gets this: a stock claim
+   carries units, not dollars, and those keep their plain wording. */
+const AMOUNT_RE = /(\$\d[\d,]*(?:\.\d{1,2})?)/;
+function splitAmount(text) {
+  const m = AMOUNT_RE.exec(String(text || ''));
+  if (!m) return null;
+  const before = text.slice(0, m.index).trim();
+  const after = text.slice(m.index + m[1].length).trim();
+  return { amount: m[1], before, after };
+}
+
 export function renderItem(n) {
   const href = n.action ? hrefOf(n) : '/app';
   const cid = claimOf(n);
   const claim = cid ? ' data-claim="' + esc(cid) + '"' : '';
-  return '<a class="item' + (n.read ? '' : ' unread') + '" href="' + esc(href) + '"' + claim + ' data-id="' + n.id + '"><div class="ico' + (INBOUND.includes(n.type) ? ' in' : '') + '" aria-hidden="true">' + esc(iconFor(n.type)) + '</div><div class="mid"><div class="t">' + esc(n.title) + '</div><div class="d">' + esc(n.body) + '</div><div class="d">' + esc(timeAgo(n.createdAt)) + '</div><div class="row-acts"><span class="btn sm mint">' + esc((n.action && n.action.label) || 'Open') + '</span></div></div></a>';
+  return '<a class="item' + (n.read ? '' : ' unread') + '" href="' + esc(href) + '"' + claim + ' data-id="' + n.id + '"><div class="ico' + (INBOUND.includes(n.type) ? ' in' : '') + '" aria-hidden="true">' + esc(iconFor(n.type)) + '</div><div class="mid">' + (() => { const am = splitAmount(n.title); return am
+      ? '<div class="t">' + esc(am.before || 'You received') + '</div><div class="nd-amt">' + esc(am.amount) + '</div>' + (am.after ? '<div class="d">' + esc(am.after) + '</div>' : '')
+      : '<div class="t">' + esc(n.title) + '</div>'; })() + '<div class="d">' + esc(n.body) + '</div><div class="d">' + esc(timeAgo(n.createdAt)) + '</div><div class="row-acts"><span class="btn sm mint">' + esc((n.action && n.action.label) || 'Open') + '</span></div></div></a>';
 }
 
 const TABS = [['', 'All'], ['money', 'Money'], ['links', 'Links'], ['claims', 'Claims'], ['security', 'Security'], ['news', 'News']];

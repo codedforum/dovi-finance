@@ -1,4 +1,4 @@
-import { api } from './api.js?v=22c82d45fc';
+import { api } from './api.js?v=dbf246e27a';
 
 /* A workspace is the lens on the same account: personal money, or the business tools.
    It is stored on the server so the choice follows the person between devices. */
@@ -17,9 +17,7 @@ export async function loadWorkspace() {
   return mode;
 }
 
-export function workspaceNow() { return mode; }
 export function isBusiness() { return mode === 'business'; }
-export function workspaceLoaded() { return loaded; }
 
 export async function setWorkspace(next) {
   mode = next === 'business' ? 'business' : 'personal';

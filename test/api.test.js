@@ -1051,3 +1051,125 @@ test('a stock quote states its floor, whichever venue won', async () => {
     assert.equal(q.minOut, '990000000', 'one percent under the quoted output, as the build would floor it');
   } finally { uniswap.quote = keepU; aerodrome.quote = keepA; await s.close(); }
 });
+
+test('freeze removes capability: other devices are signed out, the wallet token is refused, and unfreeze needs the PIN', async () => {
+  const s = await boot();
+  const id = 'email:locked@mail.com';
+  const u = userFromSession(s.ctx, id);
+  const cookie = (jti) => 'dovi_sess=' + encodeURIComponent(s.ctx.sessions.mint(id, jti));
+  const ins = (jti) => s.ctx.db.prepare('INSERT INTO user_sessions (id, user_id, label, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?)').run(jti, u.id, 'device ' + jti, s.ctx.now(), s.ctx.now());
+  ins('j1'); ins('j2');
+  const call = (method, path, { jti = 'j1', body } = {}) => s.call(method, path, { body, headers: { cookie: cookie(jti) } });
+
+  // A PIN first, because that is the thing that makes a freeze hold against a copied cookie.
+  const set = await call('POST', '/api/account/pin', { body: { pin: '4821' } });
+  assert.equal(set.status, 200);
+  assert.equal((await call('GET', '/api/me', { jti: 'j2' })).status, 200);
+
+  assert.equal((await call('POST', '/api/account/freeze', { body: {} })).status, 200);
+  assert.equal((await call('GET', '/api/me', { jti: 'j2' })).status, 401, 'the other device is signed out');
+  assert.equal((await call('GET', '/api/me')).status, 200, 'the device that froze stays signed in so it can unfreeze');
+
+  const jwt = await call('POST', '/api/auth/cdp-jwt', { body: {} });
+  assert.equal(jwt.status, 423);
+  assert.equal((await jwt.json()).error, 'account_frozen');
+  assert.equal((await call('POST', '/api/autopay/prepare', { body: { perPayment: '5', perDay: '10' } })).status, 423);
+  assert.equal((await call('POST', '/api/agent-keys', { body: { name: 'k', perPayment: '5', perDay: '10', days: 30 } })).status, 423);
+
+  const bare = await call('POST', '/api/account/unfreeze', { body: {} });
+  assert.equal(bare.status, 403);
+  assert.equal((await bare.json()).error, 'pin_required');
+  const step = await (await call('POST', '/api/account/pin/check', { body: { pin: '4821' } })).json();
+  assert.ok(step.stepUp);
+  assert.equal((await call('POST', '/api/account/unfreeze', { body: { stepUp: step.stepUp } })).status, 200);
+  assert.equal((await call('POST', '/api/auth/cdp-jwt', { body: {} })).status, 200);
+  await s.close();
+});
+
+test('the CDP proxy is closed to a frozen account too, so an old wallet session cannot keep signing', async () => {
+  const s = await boot();
+  const id = 'email:proxy@mail.com'; userFromSession(s.ctx, id);
+  const warm = await s.call('GET', '/cdpapi/v2/project/x', { identity: id });
+  assert.equal(warm.status, 200);
+  await s.call('POST', '/api/account/freeze', { identity: id, body: {} });
+  const cold = await s.call('GET', '/cdpapi/v2/project/x', { identity: id });
+  assert.equal(cold.status, 423);
+  assert.equal((await cold.json()).error, 'account_frozen');
+  await s.close();
+});
+
+test('two prepared sends cannot slip past the same daily cap', async () => {
+  const s = await boot({ env: { DOVI_CAP_PER_USER_DAY_MICRO: '1000000' } });
+  const a = 'email:capper@mail.com'; userFromSession(s.ctx, a);
+  const bob = userFromSession(s.ctx, 'x:555');
+  s.ctx.db.prepare("UPDATE identities SET label = '@bob' WHERE user_id = ?").run(bob.id);
+  await s.call('POST', '/api/me/address', { identity: a, body: { address: ADDR.alice } });
+  await s.call('POST', '/api/me/address', { identity: 'x:555', body: { address: ADDR.bob } });
+  const send = (amount) => s.call('POST', '/api/send/prepare', { identity: a, body: { to: '@bob', amount, address: ADDR.alice } });
+  assert.equal((await send('0.60')).status, 200);
+  const over = await send('0.60');
+  assert.equal(over.status, 400);
+  assert.equal((await over.json()).error, 'day_cap');
+  assert.equal((await send('0.20')).status, 200, 'the first send still leaves the rest of the cap');
+  assert.equal((await send('0.30')).status, 400);
+  await s.close();
+});
+
+test('the daily cap forgets a send that was prepared and never settled', async () => {
+  const s = await boot({ env: { DOVI_CAP_PER_USER_DAY_MICRO: '1000000' } });
+  const a = 'email:abandon@mail.com'; userFromSession(s.ctx, a);
+  const bob = userFromSession(s.ctx, 'x:555');
+  s.ctx.db.prepare("UPDATE identities SET label = '@bob' WHERE user_id = ?").run(bob.id);
+  await s.call('POST', '/api/me/address', { identity: a, body: { address: ADDR.alice } });
+  await s.call('POST', '/api/me/address', { identity: 'x:555', body: { address: ADDR.bob } });
+  const send = () => s.call('POST', '/api/send/prepare', { identity: a, body: { to: '@bob', amount: '0.90', address: ADDR.alice } });
+  assert.equal((await send()).status, 200);
+  assert.equal((await send()).status, 400);
+  s.ctx.clock.t += 31 * 60 * 1000;
+  assert.equal((await send()).status, 200, 'the window drops a send that was never finished');
+  await s.close();
+});
+
+test('the borrow prepare route is session gated, PIN gated, and builds the calls', async () => {
+  const s = await boot();
+  const id = 'email:borrow@mail.com';
+  const u = userFromSession(s.ctx, id);
+  const NVDA = '0xb20000000000000000000078ee7ce2fE4908108C';
+  const USDC = s.ctx.cfg.base.usdc;
+  const ID = '0x' + '22'.repeat(32);
+  const ORA = '0x00000000000000000000000000000000000000a1';
+  const IRM = '0x46415998764C29aB2a25CbeA6254146D50D22687';
+  require('../server/identity').setAddress(s.ctx.db, u.id, 'base', ADDR.alice);
+  s.ctx.cfg.tokens = [{ symbol: 'NVDAc', name: 'NVIDIA', address: NVDA, decimals: 8 }];
+  s.ctx.fetch = async () => ({ status: 200, json: async () => ({ data: { markets: { items: [{ marketId: ID, lltv: '770000000000000000', oracle: { address: ORA }, collateralAsset: { address: NVDA }, loanAsset: { address: USDC, symbol: 'USDC' }, state: { supplyAssetsUsd: 1000, liquidityAssetsUsd: 500 } }] } } }) });
+  s.ctx.chain.morpho.params.set(ID, { loanToken: USDC, collateralToken: NVDA, oracle: ORA, irm: IRM, lltv: 770000000000000000n });
+  s.ctx.chain.morpho.markets.set(ID, { supplyAssets: 300000000n, supplyShares: 100000000000000n, borrowAssets: 0n, borrowShares: 0n, lastUpdate: 0, fee: 0n });
+  s.ctx.chain.morpho.prices.set(ORA.toLowerCase(), 10n ** 36n);
+  s.ctx.chain.tokenBalance = async () => 150000000n;
+
+  const anon = await s.call('POST', '/api/v1/borrow/prepare', { body: { token: NVDA, lltv: 77, action: 'supply', amountUnits: '50000000' } });
+  assert.equal(anon.status, 401, 'no session, no calls');
+  const set = await s.call('POST', '/api/account/pin', { identity: id, body: { pin: '4821' } });
+  const { stepUp } = await set.json();
+  const bare = await s.call('POST', '/api/v1/borrow/prepare', { identity: id, body: { token: NVDA, lltv: 77, action: 'supply', amountUnits: '50000000' } });
+  assert.equal(bare.status, 403);
+  assert.equal((await bare.json()).error, 'pin_required');
+  const ok = await s.call('POST', '/api/v1/borrow/prepare', { identity: id, body: { token: NVDA, lltv: 77, action: 'supply', amountUnits: '50000000', stepUp } });
+  assert.equal(ok.status, 200);
+  const out = await ok.json();
+  assert.equal(out.ok, true);
+  assert.equal(out.calls.length, 2, 'approve then supply');
+  assert.equal(out.calls[0].to, NVDA);
+  assert.equal(out.calls[1].to, '0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb');
+  assert.equal(out.summary.collateral, '50000000');
+
+  // The switch in .env closes the only route that builds calls, and the screen reads it too.
+  s.ctx.cfg.borrow.enabled = false;
+  const step2 = await (await s.call('POST', '/api/account/pin/check', { identity: id, body: { pin: '4821' } })).json();
+  const off = await s.call('POST', '/api/v1/borrow/prepare', { identity: id, body: { token: NVDA, lltv: 77, action: 'supply', amountUnits: '50000000', stepUp: step2.stepUp } });
+  assert.equal(off.status, 503);
+  assert.equal((await off.json()).error, 'borrow_off');
+  const listed = await (await s.call('GET', '/api/v1/borrow/markets', { identity: id })).json();
+  assert.equal(listed.borrowEnabled, false);
+  await s.close();
+});

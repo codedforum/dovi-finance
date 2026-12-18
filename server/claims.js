@@ -83,11 +83,12 @@ function autoFor(ctx, auto) {
   throw new ClaimError('bad_release_mode', 'That release option is not available.');
 }
 
-function createDraft(ctx, { userId, senderAddress, kind, providerId, label, amountMicro, idempotencyKey = null, note = null, lockSeconds = null, needsRelease = false, autoRelease = null, postId = null }) {
+function createDraft(ctx, { userId, senderAddress, kind, providerId, label, amountMicro, idempotencyKey = null, note = null, lockSeconds = null, needsRelease = false, autoRelease = null, postId = null, potId = null }) {
   ctx.registry.assertLive('base');
   if (!ctx.cfg.claim.contract) throw new ClaimError('not_configured', 'Payments are not switched on yet.', 503);
   const sender = parseAddress(senderAddress);
-  const pid = normalizeProviderId(kind, providerId);
+  if (kind === 'self' && !potId) throw new ClaimError('bad_kind', 'A self claim is only created for a pot.');
+  const pid = kind === 'self' ? normalizeProviderId('self', sender) : normalizeProviderId(kind, providerId);
   let amount;
   try { amount = BigInt(amountMicro); } catch { throw new ClaimError('bad_amount', 'Enter a valid amount.'); }
 
@@ -99,7 +100,7 @@ function createDraft(ctx, { userId, senderAddress, kind, providerId, label, amou
   if (ctx.configDrift && ctx.configDrift.length) throw new ClaimError('config_drift', 'DOVI is being checked for a moment. Please try again soon.', 503);
 
   const self = userHasIdentity(ctx.db, userId, kind, pid);
-  if (self) throw new ClaimError('self_send', 'You cannot send a payment to yourself.');
+  if (self && kind !== 'self') throw new ClaimError('self_send', 'You cannot send a payment to yourself.');
 
   const lim = checkLimits(ctx.db, ctx.cfg, { userId, amountMicro: amount, now: nowMs(ctx) });
   if (!lim.ok) throw new ClaimError(lim.reason, lim.message || 'That amount is not allowed.');
@@ -116,6 +117,7 @@ function createDraft(ctx, { userId, senderAddress, kind, providerId, label, amou
   ctx.db.prepare('INSERT INTO claims (id, sender_user_id, sender_address, recipient_kind, recipient_hash, recipient_provider_id, recipient_label, amount_micro, fee_micro, chain, status, expiry, idempotency_key, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .run(id, userId, sender, kind, hash, pid, String(label || pid).slice(0, 80), amount.toString(), feeMicro.toString(), 'base', 'draft', expiry, idempotencyKey, note ? String(note).slice(0, 140) : null, t, t);
   ctx.db.prepare('UPDATE claims SET short = ?, lock_until = ?, needs_release = ? WHERE id = ?').run(newShort(ctx.db), lockUntil, needsRelease ? 1 : 0, id);
+  if (potId) ctx.db.prepare('UPDATE claims SET pot_id = ? WHERE id = ?').run(String(potId), id);
   if (auto) ctx.db.prepare('UPDATE claims SET release_rule = ?, release_at = ?, post_hours = ?, post_id = ? WHERE id = ?').run(auto.rule, auto.at, auto.hours, postId ? String(postId) : null, id);
   audit(ctx.db, { actor: 'user:' + userId, action: 'claim.draft', subject: id, data: { amount, feeMicro, kind } });
   return view(ctx, ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(id), { includeTxs: true });
@@ -146,6 +148,7 @@ function view(ctx, row, { includeTxs = false } = {}) {
     returnedAt: row.returned_at || null,
     expiredAt: row.expired_at || null,
     lockUntil: row.lock_until || null, needsRelease: !!row.needs_release, releasedAt: row.released_at || null, releaseRule: row.release_rule || null, releaseAt: row.release_at || null, postHours: row.post_hours || null, postId: row.post_id || null, releaseNote: row.release_note || null,
+    potId: row.pot_id || null,
     link: claimLink(ctx, row),
     preview: {
       lines: [
@@ -172,13 +175,14 @@ function announce(ctx, row, sender) {
 
 function release(ctx, { claimId, userId }) {
   const row = load(ctx, claimId);
+  const id = row.id;
   if (row.sender_user_id !== userId) throw new ClaimError('not_yours', 'That payment is not yours.', 403);
   if (!row.needs_release) throw new ClaimError('no_release', 'This payment does not need your approval.', 409);
   if (effectiveStatus(row, ctx) !== 'funded') throw new ClaimError('bad_state', 'This payment cannot be approved now.', 409);
   if (row.released_at) return view(ctx, row);
-  ctx.db.prepare('UPDATE claims SET released_at = ?, updated_at = ? WHERE id = ?').run(nowMs(ctx), nowMs(ctx), claimId);
-  audit(ctx.db, { actor: 'user:' + userId, action: 'claim.released', subject: claimId });
-  const fresh = load(ctx, claimId);
+  ctx.db.prepare('UPDATE claims SET released_at = ?, updated_at = ? WHERE id = ?').run(nowMs(ctx), nowMs(ctx), id);
+  audit(ctx.db, { actor: 'user:' + userId, action: 'claim.released', subject: id });
+  const fresh = load(ctx, id);
   const sender = ctx.db.prepare('SELECT display_name FROM users WHERE id = ?').get(userId);
   announce(ctx, fresh, sender);
   return view(ctx, fresh);
@@ -186,31 +190,36 @@ function release(ctx, { claimId, userId }) {
 
 async function confirmFunded(ctx, { claimId, userId, txHash }) {
   const row = load(ctx, claimId);
+  const id = row.id;
   if (row.sender_user_id !== userId) throw new ClaimError('not_yours', 'That payment is not yours.', 403);
   if (row.status === 'funded') return view(ctx, row);
   if (row.status !== 'draft') throw new ClaimError('bad_state', 'That payment cannot be funded now.');
-  const on = await ctx.chain.readClaim(claimId);
+  const on = await ctx.chain.readClaim(id);
   if (on.status !== ON.OPEN) throw new ClaimError('not_funded_yet', 'The payment is not confirmed on Base yet.', 409);
   const same = on.sender.toLowerCase() === row.sender_address.toLowerCase()
     && BigInt(on.amount) === BigInt(row.amount_micro)
     && BigInt(on.fee) === BigInt(row.fee_micro)
     && Number(on.expiry) === row.expiry
     && String(on.recipientHash).toLowerCase() === row.recipient_hash.toLowerCase()
-    && (!row.lock_until || Number(ctx.chain.readLock ? await ctx.chain.readLock(claimId) : 0) === row.lock_until);
+    && (!row.lock_until || Number(ctx.chain.readLock ? await ctx.chain.readLock(id) : 0) === row.lock_until);
   if (!same) {
-    audit(ctx.db, { actor: 'system', action: 'claim.fund_mismatch', subject: claimId, data: { on } });
+    audit(ctx.db, { actor: 'system', action: 'claim.fund_mismatch', subject: id, data: { on } });
     throw new ClaimError('mismatch', 'The confirmed payment does not match what was prepared.', 409);
   }
-  const won = ctx.db.prepare("UPDATE claims SET status = 'funded', fund_tx = ?, funded_at = ?, updated_at = ? WHERE id = ? AND status = 'draft'").run(txHash || null, nowMs(ctx), nowMs(ctx), claimId);
-  if (!Number(won.changes)) return view(ctx, load(ctx, claimId));
-  ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, 'claim_funded', claimId, row.recipient_label, row.amount_micro, 'pending', nowMs(ctx));
+  const won = ctx.db.prepare("UPDATE claims SET status = 'funded', fund_tx = ?, funded_at = ?, updated_at = ? WHERE id = ? AND status = 'draft'").run(txHash || null, nowMs(ctx), nowMs(ctx), id);
+  if (!Number(won.changes)) return view(ctx, load(ctx, id));
+  ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, 'claim_funded', id, row.recipient_label, row.amount_micro, 'pending', nowMs(ctx));
   recordSpend(ctx.db, userId, BigInt(row.amount_micro), nowMs(ctx));
   { const rq = findUserByIdentity(ctx.db, row.recipient_kind, row.recipient_provider_id); if (rq) require('./requests').settlePaid(ctx, { payerUserId: userId, requesterUserId: rq.id, amountMicro: row.amount_micro }); }
-  audit(ctx.db, { actor: 'user:' + userId, action: 'claim.funded', subject: claimId, data: { txHash } });
-  const sender = ctx.db.prepare('SELECT display_name FROM users WHERE id = ?').get(userId);
-  notify(ctx, userId, { ref: claimId, type: 'claim_created', title: 'Payment ready to claim', privateTitle: 'Payment ready to claim', body: formatUsd(BigInt(row.amount_micro)) + ' is waiting for ' + row.recipient_label + (row.needs_release ? '. It is held for you. Approve it when you are ready for them to claim.' : '. Share the link so they can claim it.'), amountMicro: row.amount_micro, action: { label: 'View', href: '/app?claim=' + claimId + '#activity' } });
-  if (!row.needs_release) announce(ctx, row, sender);
-  return view(ctx, ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(claimId));
+  audit(ctx.db, { actor: 'user:' + userId, action: 'claim.funded', subject: id, data: { txHash } });
+  if (row.pot_id) {
+    notify(ctx, userId, { ref: id, type: 'pot_funded', title: 'Money moved into your pot', privateTitle: 'Money moved into your pot', body: formatUsd(BigInt(row.amount_micro)) + ' is now held in your pot on Base. Open the pot to withdraw it.', amountMicro: row.amount_micro, action: { label: 'Open pot', href: '/app?pot=' + row.pot_id } });
+  } else {
+    const sender = ctx.db.prepare('SELECT display_name FROM users WHERE id = ?').get(userId);
+    notify(ctx, userId, { ref: id, type: 'claim_created', title: 'Payment ready to claim', privateTitle: 'Payment ready to claim', body: formatUsd(BigInt(row.amount_micro)) + ' is waiting for ' + row.recipient_label + (row.needs_release ? '. It is held for you. Approve it when you are ready for them to claim.' : '. Share the link so they can claim it.'), amountMicro: row.amount_micro, action: { label: 'View', href: '/app?claim=' + id + '#activity' } });
+    if (!row.needs_release) announce(ctx, row, sender);
+  }
+  return view(ctx, ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(id));
 }
 
 function publicView(ctx, claimId) {
@@ -237,6 +246,7 @@ function publicView(ctx, claimId) {
 }
 
 function isRecipient(ctx, row, userId) {
+  if (row.recipient_kind === 'self') return row.sender_user_id === userId;
   return ctx.db.prepare('SELECT provider_id FROM identities WHERE user_id = ? AND kind = ?').all(userId, row.recipient_kind)
     .some((i) => recipientHash(row.recipient_kind, i.provider_id).toLowerCase() === row.recipient_hash.toLowerCase());
 }
@@ -244,62 +254,67 @@ function isRecipient(ctx, row, userId) {
 async function prepareClaim(ctx, { claimId, userId, recipientAddress }) {
   ctx.registry.assertLive('base');
   const row = load(ctx, claimId);
+  const id = row.id;
   const recipient = parseAddress(recipientAddress);
   const st = effectiveStatus(row, ctx);
   if (st === 'expired') throw new ClaimError('expired', 'This payment has expired. The sender can take it back.', 410);
   if (st !== 'funded') throw new ClaimError('not_claimable', st === 'claimed' ? 'This payment was already claimed.' : 'This payment is not ready to claim.', st === 'claimed' ? 410 : 409);
   if (row.needs_release && !row.released_at) throw new ClaimError('awaiting_release', 'The sender approves this payment before it can be claimed. You will be told when it is ready.', 409);
   if (!isRecipient(ctx, row, userId)) {
-    audit(ctx.db, { actor: 'user:' + userId, action: 'claim.refused_wrong_identity', subject: claimId });
+    audit(ctx.db, { actor: 'user:' + userId, action: 'claim.refused_wrong_identity', subject: id });
     throw new ClaimError('not_recipient', 'This payment is for ' + row.recipient_label + '. Sign in as that account to claim it.', 403);
   }
-  const on = await ctx.chain.readClaim(claimId);
+  const on = await ctx.chain.readClaim(id);
   if (on.status !== ON.OPEN) throw new ClaimError('not_claimable', 'This payment is no longer available.', 409);
   const deadline = nowSec(ctx) + 600;
-  const attestation = await ctx.attester.sign({ claimId, recipient, deadline });
-  audit(ctx.db, { actor: 'user:' + userId, action: 'claim.attested', subject: claimId, data: { recipient, deadline } });
-  notify(ctx, row.sender_user_id, { ref: claimId, type: 'claim_opened', title: row.recipient_label + ' opened your payment', privateTitle: 'Your payment was opened', body: 'They are claiming it now.', amountMicro: row.amount_micro, action: { label: 'View', href: '/app?claim=' + claimId + '#activity' } });
+  const attestation = await ctx.attester.sign({ claimId: id, recipient, deadline });
+  audit(ctx.db, { actor: 'user:' + userId, action: 'claim.attested', subject: id, data: { recipient, deadline } });
+  if (!row.pot_id) notify(ctx, row.sender_user_id, { ref: id, type: 'claim_opened', title: row.recipient_label + ' opened your payment', privateTitle: 'Your payment was opened', body: 'They are claiming it now.', amountMicro: row.amount_micro, action: { label: 'View', href: '/app?claim=' + id + '#activity' } });
   return {
-    claimId, recipient, deadline, attestation,
-    tx: { to: ctx.cfg.claim.contract, value: '0', data: encodeFunctionData({ abi, functionName: 'claim', args: [claimId, recipient, BigInt(deadline), attestation] }) },
+    claimId: id, recipient, deadline, attestation,
+    tx: { to: ctx.cfg.claim.contract, value: '0', data: encodeFunctionData({ abi, functionName: 'claim', args: [id, recipient, BigInt(deadline), attestation] }) },
   };
 }
 
 async function confirmClaimed(ctx, { claimId, userId, txHash }) {
   const row = load(ctx, claimId);
+  const id = row.id;
   if (row.status === 'claimed') return view(ctx, row);
   if (row.status !== 'funded' && row.status !== 'expired') throw new ClaimError('bad_state', 'That payment cannot be completed now.');
   if (!isRecipient(ctx, row, userId)) throw new ClaimError('not_recipient', 'This payment is for ' + row.recipient_label + '. Sign in as that account.', 403);
-  const on = await ctx.chain.readClaim(claimId);
+  const on = await ctx.chain.readClaim(id);
   if (on.status !== ON.CLAIMED) throw new ClaimError('not_claimed_yet', 'The claim is not confirmed on Base yet.', 409);
-  const won = ctx.db.prepare("UPDATE claims SET status = 'claimed', claim_tx = ?, claimed_by_user_id = ?, claimed_at = ?, updated_at = ? WHERE id = ? AND status IN ('funded', 'expired')").run(txHash || null, userId, nowMs(ctx), nowMs(ctx), claimId);
-  if (!Number(won.changes)) return view(ctx, load(ctx, claimId));
-  ctx.db.prepare("UPDATE activity SET status = 'done' WHERE kind = 'claim_funded' AND ref = ?").run(claimId);
-  audit(ctx.db, { actor: 'user:' + userId, action: 'claim.claimed', subject: claimId, data: { txHash } });
-  const amt = BigInt(row.amount_micro);
-  ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, 'claim_received', claimId, null, amt.toString(), 'done', nowMs(ctx));
-  ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(row.sender_user_id, 'claim_sent', claimId, row.recipient_label, amt.toString(), 'done', nowMs(ctx));
-  notify(ctx, row.sender_user_id, { ref: claimId, type: 'claim_completed', title: row.recipient_label + ' claimed ' + formatUsd(amt), privateTitle: 'Your payment was claimed', body: 'It arrived. Thanks for using DOVI.', amountMicro: row.amount_micro, action: { label: 'View', href: '/app?claim=' + claimId + '#activity' } });
-  notify(ctx, userId, { ref: claimId, type: 'payment_received', title: 'You received ' + formatUsd(amt), privateTitle: 'You received a payment', body: 'It is in your DOVI account.', amountMicro: row.amount_micro, action: { label: 'Open', href: '/app?claim=' + claimId + '#activity' } });
-  return view(ctx, ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(claimId));
+  const won = ctx.db.prepare("UPDATE claims SET status = 'claimed', claim_tx = ?, claimed_by_user_id = ?, claimed_at = ?, updated_at = ? WHERE id = ? AND status IN ('funded', 'expired')").run(txHash || null, userId, nowMs(ctx), nowMs(ctx), id);
+  if (!Number(won.changes)) return view(ctx, load(ctx, id));
+  ctx.db.prepare("UPDATE activity SET status = 'done' WHERE kind = 'claim_funded' AND ref = ?").run(id);
+  audit(ctx.db, { actor: 'user:' + userId, action: 'claim.claimed', subject: id, data: { txHash } });
+  if (!row.pot_id) {
+    const amt = BigInt(row.amount_micro);
+    ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, 'claim_received', id, null, amt.toString(), 'done', nowMs(ctx));
+    ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(row.sender_user_id, 'claim_sent', id, row.recipient_label, amt.toString(), 'done', nowMs(ctx));
+    notify(ctx, row.sender_user_id, { ref: id, type: 'claim_completed', title: row.recipient_label + ' claimed ' + formatUsd(amt), privateTitle: 'Your payment was claimed', body: 'It arrived. Thanks for using DOVI.', amountMicro: row.amount_micro, action: { label: 'View', href: '/app?claim=' + id + '#activity' } });
+    notify(ctx, userId, { ref: id, type: 'payment_received', title: 'You received ' + formatUsd(amt), privateTitle: 'You received a payment', body: 'It is in your DOVI account.', amountMicro: row.amount_micro, action: { label: 'Open', href: '/app?claim=' + id + '#activity' } });
+  }
+  return view(ctx, ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(id));
 }
 
 function prepareReclaim(ctx, { claimId, userId }) {
   const row = load(ctx, claimId);
+  const id = row.id;
   if (row.sender_user_id !== userId) throw new ClaimError('not_yours', 'That payment is not yours.', 403);
   const st = effectiveStatus(row, ctx);
   if (!['funded', 'expired'].includes(st)) throw new ClaimError('bad_state', st === 'claimed' ? 'It was already claimed.' : 'That payment cannot be taken back.');
   if (row.lock_until && nowSec(ctx) < row.lock_until) throw new ClaimError('locked', 'This payment is locked for the person you sent it to. You can take it back after ' + new Date(row.lock_until * 1000).toISOString().slice(0, 16).replace('T', ' ') + ' UTC.', 409);
-  return { claimId, tx: { to: ctx.cfg.claim.contract, value: '0', data: encodeFunctionData({ abi, functionName: 'reclaim', args: [claimId] }) } };
+  return { claimId: id, tx: { to: ctx.cfg.claim.contract, value: '0', data: encodeFunctionData({ abi, functionName: 'reclaim', args: [id] }) } };
 }
 
 async function prepareReclaimChecked(ctx, args) {
   const out = prepareReclaim(ctx, args);
   if (ctx.chain && ctx.chain.readClaim) {
-    const on = await ctx.chain.readClaim(args.claimId);
+    const on = await ctx.chain.readClaim(out.claimId);
     if (!on || /^0x0+$/i.test(String(on.sender || '0x0'))) throw new ClaimError('legacy_claim', 'This payment was made on an earlier test version of DOVI that is no longer connected, so it cannot be taken back here. It holds test money only.', 409);
     if (on.status !== ON.OPEN) throw new ClaimError('not_open', 'This payment is no longer open on Base. Refresh to see its latest status.', 409);
-    const after = ctx.chain.readLock ? Number(await ctx.chain.readLock(args.claimId)) : 0;
+    const after = ctx.chain.readLock ? Number(await ctx.chain.readLock(out.claimId)) : 0;
     const now = nowSec(ctx);
     if (after && now <= after) {
       const when = new Date(after * 1000).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
@@ -311,17 +326,18 @@ async function prepareReclaimChecked(ctx, args) {
 
 async function confirmReclaimed(ctx, { claimId, userId, txHash }) {
   const row = load(ctx, claimId);
+  const id = row.id;
   if (row.sender_user_id !== userId) throw new ClaimError('not_yours', 'That payment is not yours.', 403);
   if (row.status === 'returned') return view(ctx, row);
-  const on = await ctx.chain.readClaim(claimId);
+  const on = await ctx.chain.readClaim(id);
   if (on.status !== ON.RECLAIMED) throw new ClaimError('not_returned_yet', 'The refund is not confirmed on Base yet.', 409);
-  const won = ctx.db.prepare("UPDATE claims SET status = 'returned', reclaim_tx = ?, returned_at = ?, updated_at = ? WHERE id = ? AND status <> 'returned'").run(txHash || null, nowMs(ctx), nowMs(ctx), claimId);
-  if (!Number(won.changes)) return view(ctx, load(ctx, claimId));
-  ctx.db.prepare("UPDATE activity SET status = 'done' WHERE kind = 'claim_funded' AND ref = ?").run(claimId);
-  audit(ctx.db, { actor: 'user:' + userId, action: 'claim.reclaimed', subject: claimId, data: { txHash } });
-  ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, 'claim_returned', claimId, row.recipient_label, row.amount_micro, 'done', nowMs(ctx));
-  notify(ctx, userId, { ref: claimId, type: 'claim_returned', title: 'Payment returned to you', privateTitle: 'A payment was returned to you', body: 'You got back the full amount. No fee was charged.', amountMicro: row.amount_micro, action: { label: 'View', href: '/app?claim=' + claimId + '#activity' } });
-  return view(ctx, ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(claimId));
+  const won = ctx.db.prepare("UPDATE claims SET status = 'returned', reclaim_tx = ?, returned_at = ?, updated_at = ? WHERE id = ? AND status <> 'returned'").run(txHash || null, nowMs(ctx), nowMs(ctx), id);
+  if (!Number(won.changes)) return view(ctx, load(ctx, id));
+  ctx.db.prepare("UPDATE activity SET status = 'done' WHERE kind = 'claim_funded' AND ref = ?").run(id);
+  audit(ctx.db, { actor: 'user:' + userId, action: 'claim.reclaimed', subject: id, data: { txHash } });
+  ctx.db.prepare('INSERT INTO activity (user_id, kind, ref, counterparty, amount_micro, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, 'claim_returned', id, row.recipient_label, row.amount_micro, 'done', nowMs(ctx));
+  notify(ctx, userId, { ref: id, type: 'claim_returned', title: 'Payment returned to you', privateTitle: 'A payment was returned to you', body: 'You got back the full amount. No fee was charged.', amountMicro: row.amount_micro, action: { label: 'View', href: '/app?claim=' + id + '#activity' } });
+  return view(ctx, ctx.db.prepare('SELECT * FROM claims WHERE id = ?').get(id));
 }
 
 function detailFor(ctx, claimId, userId) {

@@ -1,8 +1,8 @@
-import { esc, usd } from './format.js?v=22c82d45fc';
-import { sheet, copy, toast, errorText } from './ui.js?v=22c82d45fc';
-import * as wallet from './wallet.js?v=22c82d45fc';
-import { until } from './api.js?v=22c82d45fc';
-import { particles, confetti } from './fx.js?v=22c82d45fc';
+import { esc, usd } from './format.js?v=dbf246e27a';
+import { sheet, copy, toast, errorText } from './ui.js?v=dbf246e27a';
+import * as wallet from './wallet.js?v=dbf246e27a';
+import { until } from './api.js?v=dbf246e27a';
+import { particles, confetti } from './fx.js?v=dbf246e27a';
 
 export function backBar(title, sub, help, { back = 'home', backLabel = 'Home' } = {}) {
   return '<div class="pghead"><div class="pgtop"><a class="back" href="#' + esc(back) + '" aria-label="Back to ' + esc(backLabel) + '">&larr; ' + esc(backLabel) + '</a>' + (help ? '<a class="back" href="/help#' + esc(help) + '" target="_blank" rel="noopener">How it works</a>' : '') + '</div><h1>' + esc(title) + '</h1>' + (sub ? '<p class="hint">' + esc(sub) + '</p>' : '') + '</div>';
@@ -36,11 +36,14 @@ function ticking(onStep, which, label) {
 /* runs wallet transactions then waits for the app to see them on chain */
 export async function sendAndConfirm({ txs, confirm, onStep }) {
   let stop = ticking(onStep, 'send', 'Confirm in your wallet');
-  try { await wallet.sendCalls(txs.map((t) => ({ to: t.to, data: t.data }))); } finally { stop(); }
+  let sent = null;
+  try { sent = await wallet.sendCalls(txs.map((t) => ({ to: t.to, data: t.data }))); } finally { stop(); }
   onStep('send', 'done');
   stop = ticking(onStep, 'confirm', 'Waiting for the network');
   let out;
-  try { out = await until(confirm, { tries: 40, delay: 2000 }); } finally { stop(); }
+  /* The hash is the only handle a claimed payment has afterwards, so it goes to confirm rather
+     than being dropped here. A confirm that ignores the argument behaves exactly as before. */
+  try { out = await until(() => confirm(sent && sent.hash), { tries: 40, delay: 2000 }); } finally { stop(); }
   onStep('confirm', 'done'); onStep('done', 'done');
   return out;
 }

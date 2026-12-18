@@ -76,7 +76,7 @@ html.standalone .tabbar{padding-bottom:env(safe-area-inset-bottom)}
 .nd-head h2{margin:0}
 .nd-head .btn.sm{min-height:44px;white-space:nowrap}
 .nd-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 10px;padding:0}
-.nd-tab{flex:0 0 auto;min-height:36px;padding:0 12px;border-radius:999px;border:1px solid rgba(7,19,15,.12);background:transparent;font-weight:700;font-size:13px;cursor:pointer;color:inherit}
+.nd-tab{flex:0 0 auto;min-height:44px;padding:0 12px;border-radius:999px;border:1px solid rgba(7,19,15,.12);background:transparent;font-weight:700;font-size:13px;cursor:pointer;color:inherit}
 .nd-tab[aria-selected="true"]{background:#07130f;color:#f3f1e9;border-color:#07130f}
 .ndrawer .item{cursor:default}
 .ndrawer .item.unread{cursor:pointer}
@@ -116,7 +116,7 @@ a.brand,.jl a,.dev-band .wrap>a,.nav-links a,a.note,.linkbtn,.hero-link,.pwa-nav
 .ann-tone input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
 .ann-tone span{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:96px;padding:0 16px;border-radius:999px;border:1px solid rgba(7,19,15,.14);font-weight:700;font-size:14px}
 .ann-tone input:checked+span{background:#07130f;color:#f3f1e9;border-color:#07130f}
-.ann-tone input:focus-visible+span{outline:3px solid #24e47d;outline-offset:2px}
+.ann-tone input:focus-visible+span{outline:3px solid var(--focus);outline-offset:2px}
 .ann-custom{margin-top:8px}
 .ann-notify{margin-top:14px;align-items:flex-start}
 .ann-notify small{display:block;font-size:12.5px;opacity:.7;margin-top:2px}

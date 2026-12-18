@@ -42,10 +42,11 @@ const TIERS = [100, 500, 3000, 10000];
 
 /* Which way the trade runs. Selling is the same pool walked backwards: the stock goes in and USDC
    comes out, so both the legs and the decimals swap over. */
-function legs(token, direction) {
+function legs(token, direction, decimals = 8) {
+  const dec = Number(decimals) || 8;
   return direction === 'sell'
-    ? { tokenIn: getAddress(token), tokenOut: USDC, inDecimals: 8, outDecimals: 6 }
-    : { tokenIn: USDC, tokenOut: getAddress(token), inDecimals: 6, outDecimals: 8 };
+    ? { tokenIn: getAddress(token), tokenOut: USDC, inDecimals: dec, outDecimals: 6 }
+    : { tokenIn: USDC, tokenOut: getAddress(token), inDecimals: 6, outDecimals: dec };
 }
 
 async function quoteTier(cfg, pair, amountIn, fee) {
@@ -60,10 +61,10 @@ async function quoteTier(cfg, pair, amountIn, fee) {
 }
 
 /** Best single-pool quote for `amountInMicro` USDC into `token`. */
-async function quote(cfg, { token, amountInMicro, navPrice, maxImpactPct, direction = 'buy' }) {
+async function quote(cfg, { token, amountInMicro, decimals = 8, navPrice, maxImpactPct, direction = 'buy' }) {
   const amountIn = BigInt(amountInMicro);
   if (amountIn <= 0n) throw new Error('swap_bad_amount');
-  const pair = legs(token, direction);
+  const pair = legs(token, direction, decimals);
   const found = [];
   for (const fee of TIERS) {
     const q = await quoteTier(cfg, pair, amountIn, fee);

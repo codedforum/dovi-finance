@@ -1,6 +1,8 @@
 'use strict';
 // Web Push for DOVI. Off unless DOVI_VAPID_PUBLIC_KEY, DOVI_VAPID_PRIVATE_KEY and DOVI_VAPID_SUBJECT are set.
-// Payloads are private by default: no amounts, names or handles unless the user turned on "show amounts".
+// Payment amounts show by default. Sender names, handles and extra details stay private unless the user turned on "show amounts".
+
+const { formatUsd } = require('./money');
 
 const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /^android\.googleapis\.com$/, /^updates\.push\.services\.mozilla\.com$/, /^[a-z0-9-]+\.push\.services\.mozilla\.com$/, /^web\.push\.apple\.com$/, /^[a-z0-9-]+\.push\.apple\.com$/, /^[a-z0-9-]+\.notify\.windows\.com$/];
 const B64URL = /^[A-Za-z0-9_-]+$/;
@@ -28,10 +30,44 @@ function safePath(href) {
   return s;
 }
 
+/* A payment notification has to name the amount on a lock screen. Titles are the only place
+   the token amount lives, so read it from the same strings the inbox uses. */
+function paymentAmount(view) {
+  if (!view || view.type !== 'payment_received') return '';
+  const title = String(view.title || '').trim();
+  if (title.startsWith('You received ')) {
+    let amount = title.slice('You received '.length);
+    const fromAt = amount.indexOf(' from ');
+    if (fromAt >= 0) amount = amount.slice(0, fromAt);
+    return /\d/.test(amount) ? amount.trim() : '';
+  }
+  for (const phrase of [' sent you ', ' gifted you ']) {
+    const at = title.lastIndexOf(phrase);
+    if (at >= 0) {
+      const amount = title.slice(at + phrase.length).trim();
+      if (/\d/.test(amount)) return amount;
+    }
+  }
+  if (/^Money added\b/i.test(title) && view.amountMicro != null) {
+    try { return formatUsd(BigInt(view.amountMicro)); } catch { /* no usable amount */ }
+  }
+  return '';
+}
+
 function payloadFor(view, showAmounts) {
   const show = showAmounts || view.type === 'naira_rate';
-  const title = show ? view.title : (view.privateTitle || 'You have a DOVI update');
-  const body = show ? String(view.body || '') : 'Open DOVI to see the details.';
+  const amount = paymentAmount(view);
+  let title = show ? view.title : (view.privateTitle || 'You have a DOVI update');
+  let body = show ? String(view.body || '') : 'Open DOVI to see the details.';
+  if (amount && !show) {
+    if (/waiting/i.test(String(view.privateTitle || ''))) {
+      title = (/gift/i.test(String(view.privateTitle || '')) ? 'Gift' : 'Payment') + ' waiting: ' + amount;
+      body = 'Tap to claim in DOVI.';
+    } else {
+      title = 'You received ' + amount;
+      body = 'Tap to open DOVI.';
+    }
+  }
   return { title: String(title).slice(0, 120), body: body.slice(0, 240), tag: 'dovi-' + view.type, url: view.type === 'announcement' ? '/app#news' : safePath(view.action && view.action.href), id: view.id };
 }
 
@@ -102,4 +138,4 @@ function makePush(env, db, { webpush = null, now = Date.now, log = console } = {
   return api;
 }
 
-module.exports = { makePush, validSubscription, payloadFor, safePath, PUSH_HOSTS };
+module.exports = { makePush, validSubscription, payloadFor, paymentAmount, safePath, PUSH_HOSTS };

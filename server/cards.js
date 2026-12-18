@@ -46,7 +46,7 @@ const rowView = (r) => ({
 });
 
 const owned = (ctx, userId, id) => {
-  const row = ctx.db.prepare('SELECT * FROM cards WHERE id = ? AND user_id = ?').get(String(id), userId);
+  const row = ctx.db.prepare("SELECT * FROM cards WHERE id = ? AND user_id = ? AND status != 'deleted'").get(String(id), userId);
   if (!row) throw new CardsError('not_found', 'That card is not on your account.', 404);
   return row;
 };
@@ -67,9 +67,9 @@ function refresh(ctx, userId, rows) {
 
 async function overview(ctx, userId) {
   const cfg = config(ctx);
-  const rows = ctx.db.prepare('SELECT * FROM cards WHERE user_id = ? ORDER BY created_at DESC LIMIT 20').all(userId);
+  const rows = ctx.db.prepare("SELECT * FROM cards WHERE user_id = ? AND status != 'deleted' ORDER BY created_at DESC LIMIT 20").all(userId);
   await refresh(ctx, userId, rows);
-  const fresh = ctx.db.prepare('SELECT * FROM cards WHERE user_id = ? ORDER BY created_at DESC LIMIT 20').all(userId);
+  const fresh = ctx.db.prepare("SELECT * FROM cards WHERE user_id = ? AND status != 'deleted' ORDER BY created_at DESC LIMIT 20").all(userId);
 
   let feeMinor = null;
   if (cfg.ok && cfg.accountId && typeof ctx.nuvion.cardFee === 'function') {
@@ -112,7 +112,7 @@ async function create(ctx, userId, { type, name, cardholder } = {}) {
   if (!first || !last) throw new CardsError('cardholder', 'The card needs a first and last name.');
   if (!emailOk(email)) throw new CardsError('cardholder_email', 'That email is not valid, and the card provider checks it.');
 
-  const count = ctx.db.prepare('SELECT count(*) AS n FROM cards WHERE user_id = ?').get(userId).n;
+  const count = ctx.db.prepare("SELECT count(*) AS n FROM cards WHERE user_id = ? AND status != 'deleted'").get(userId).n;
   if (count >= MAX_CARDS) throw new CardsError('too_many', 'You can hold up to ' + MAX_CARDS + ' cards. Delete one to make room.');
 
   /* creation is not idempotent at the rail and each call charges a fee, so a double tap returns the
@@ -140,7 +140,7 @@ async function create(ctx, userId, { type, name, cardholder } = {}) {
 
 async function reveal(ctx, userId, id) {
   const row = owned(ctx, userId, id);
-  if (typeof ctx.nuvion.card !== 'function') throw new CardsError('rail_not_configured', 'Cards are not switched on for this deployment yet.', 503);
+  if (!ctx.nuvion || typeof ctx.nuvion.card !== 'function') throw new CardsError('rail_not_configured', 'Cards are not switched on for this deployment yet.', 503);
   const c = await ctx.nuvion.card(row.id);
   if (!c || !c.number) throw new CardsError('no_details', 'The rail returned no card details.', 502);
   audit(ctx.db, { actor: 'user:' + userId, action: 'card.reveal', subject: row.id, data: {} });
@@ -174,7 +174,7 @@ async function remove(ctx, userId, id) {
   const row = owned(ctx, userId, id);
   if (!ctx.nuvion || typeof ctx.nuvion.cardDelete !== 'function') throw new CardsError('rail_not_configured', 'Cards are not switched on for this deployment yet.', 503);
   await ctx.nuvion.cardDelete(row.id);
-  ctx.db.prepare('UPDATE cards SET status = ?, updated_at = ? WHERE id = ? AND user_id = ?').run('blocked', nowMs(ctx), row.id, userId);
+  ctx.db.prepare('UPDATE cards SET status = ?, updated_at = ? WHERE id = ? AND user_id = ?').run('deleted', nowMs(ctx), row.id, userId);
   audit(ctx.db, { actor: 'user:' + userId, action: 'card.remove', subject: row.id, data: {} });
   return { ok: true, id: row.id };
 }

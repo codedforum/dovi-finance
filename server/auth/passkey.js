@@ -116,7 +116,7 @@ function cbor(buf, off = 0) {
   if (major === 3) return [buf.subarray(p, p + len).toString('utf8'), p + len];
   if (major === 4) { const out = []; for (let i = 0; i < len; i++) { const [v, q] = cbor(buf, p); out.push(v); p = q; } return [out, p]; }
   if (major === 5) { const out = new Map(); for (let i = 0; i < len; i++) { const [k, q1] = cbor(buf, p); const [v, q2] = cbor(buf, q1); out.set(k, v); p = q2; } return [out, p]; }
-  if (major === 6) return cbor(buf, p + len);
+  if (major === 6) return cbor(buf, p);
   if (major === 7) return [len, p];
   throw new Error('cbor_type');
 }
@@ -132,8 +132,11 @@ function parseAuthData(buf) {
   if (flags & 0x40) {
     if (buf.length < 55) throw new HttpError(400, 'passkey_invalid', 'That passkey response was short.');
     const idLen = buf.readUInt16BE(53);
+    if (55 + idLen > buf.length) throw new HttpError(400, 'passkey_invalid', 'That passkey response was short.');
     credId = buf.subarray(55, 55 + idLen);
-    const [key, end] = cbor(buf, 55 + idLen);
+    let key; let end;
+    try { [key, end] = cbor(buf, 55 + idLen); }
+    catch { throw new HttpError(400, 'passkey_invalid', 'That passkey key was not readable.'); }
     cose = key;
     next = end;
   }

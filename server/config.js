@@ -155,6 +155,11 @@ function loadConfig(env = process.env) {
       beta: claimsBeta(env, env.DOVI_NETWORK === 'sepolia', int(env, 'DOVI_CAP_GLOBAL_MICRO', 500000000)),
     },
     recovery: { enabled: env.DOVI_RECOVERY === '1', delayMs: Number(env.DOVI_RECOVERY_DELAY_MS || (Math.max(1, Number(env.DOVI_RECOVERY_DELAY_HOURS || 72)) * 3600000)) },
+    /* Gifting a stock. Off unless switched on: it moves real stock to a handle, and the country
+       rules, the issuer terms and the disclaimer are not settled yet. One gate, like every other
+       feature flag here, and the server cap is a courtesy limit, the contract's per token cap is
+       the real one. */
+    gift: { enabled: env.DOVI_GIFT_STOCK === '1', perGiftCapMicro: int(env, 'DOVI_GIFT_CAP_MICRO', 50000000) },
     // tokensAll keeps every VALIDATED token, offered or not, so a funded claim stays readable
     // after the operator drops a token from config. tokens is what the UI is allowed to offer.
     tokensAll: extraTokens(env, env.DOVI_NETWORK === 'sepolia'),

@@ -53,7 +53,7 @@ async function quote(ctx, { from, to, amount, slippageBps = 100 }) {
   let out;
   try { out = await ctx.chain.poolQuote(l.pool, a.address, amountIn); } catch { throw new SwapError('no_liquidity', 'The pool is not ready yet.', 503); }
   if (out === 0n) throw new SwapError('too_small', 'That amount is too small to swap.');
-  const bps = Math.min(500, Math.max(10, Number(slippageBps) || 100));
+  const bps = Math.round(Math.min(500, Math.max(10, Number(slippageBps) || 100)));
   const minOut = out * BigInt(10000 - bps) / 10000n;
   const impactBps = Number((amountIn * 10000n) / (rIn + amountIn));
   return { from: a.symbol, to: b.symbol, amountIn, out, minOut, slippageBps: bps, impactBps, view: { from: a.symbol, to: b.symbol, amountIn: show(amountIn, a.decimals) + ' ' + a.symbol, out: show(out, b.decimals) + ' ' + b.symbol, minOut: show(minOut, b.decimals) + ' ' + b.symbol, feeBps: 30, impactPct: (impactBps / 100).toFixed(2), slippagePct: (bps / 100).toFixed(2) }, a, b, pool: l.pool };

@@ -6,15 +6,16 @@ function recordActivity(db, { userId, kind, ref = null, counterparty = null, amo
 }
 
 const GROUPS = {
-  sent: ['send', 'claim_funded', 'claim_sent', 'token_sent'],
-  received: ['receive', 'claim_received', 'token_received'],
-  returned: ['claim_returned', 'claim_expired', 'token_returned'],
+  sent: ['send', 'claim_funded', 'claim_sent', 'token_sent', 'token_gift_sent'],
+  received: ['receive', 'claim_received', 'token_received', 'token_gift_received'],
+  returned: ['claim_returned', 'claim_expired', 'token_returned', 'token_gift_returned'],
   swaps: ['swap'],
   added: ['topup'],
   withdrawn: ['withdraw'],
+  borrowed: ['borrow_supply', 'borrow_take', 'borrow_repay', 'borrow_withdraw', 'borrow_lend', 'borrow_unlend'],
 };
-const LABEL = { send: 'Sent', claim_funded: 'Sent', claim_sent: 'Claimed', receive: 'Received', claim_received: 'Received', claim_returned: 'Taken back', claim_expired: 'Expired', token_sent: 'Sent', token_received: 'Received', token_returned: 'Taken back', swap: 'Swapped', topup: 'Added money', withdraw: 'Withdrawn' };
-const INBOUND = new Set(['receive', 'claim_received', 'claim_returned', 'topup', 'token_received', 'token_returned']);
+const LABEL = { send: 'Sent', claim_funded: 'Sent', claim_sent: 'Claimed', receive: 'Received', claim_received: 'Received', claim_returned: 'Taken back', claim_expired: 'Expired', token_sent: 'Sent', token_received: 'Received', token_returned: 'Taken back', token_gift_sent: 'Gift sent', token_gift_received: 'Gift received', token_gift_returned: 'Gift taken back', swap: 'Swapped', topup: 'Added money', withdraw: 'Withdrawn', borrow_supply: 'Supplied collateral', borrow_take: 'Borrowed', borrow_repay: 'Repaid', borrow_withdraw: 'Withdrew collateral', borrow_lend: 'Supplied USDC', borrow_unlend: 'Withdrew USDC' };
+const INBOUND = new Set(['receive', 'claim_received', 'claim_returned', 'topup', 'token_received', 'token_returned', 'token_gift_received', 'token_gift_returned']);
 
 function filterSql(userId, { before = null, q = '', group = '', since = null, until = null } = {}) {
   const where = ['user_id = ?']; const args = [userId];

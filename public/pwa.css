@@ -59,6 +59,9 @@ html.pwa-subscreen .topbar .brand{visibility:hidden}
 html.pwa-docked body{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
 @media (prefers-reduced-motion:reduce){.pwa-sheet,.pwa-toast,.pwa-back-drop{transition:none}.pwa-art{animation:none}}
 .pwa-back[hidden]{display:none}
+/* A wide screen already has the sidebar with every destination in it, so the back button and the
+   hidden brand are a phone affordance only. */
+@media (min-width:1080px){.pwa-back{display:none}html.pwa-subscreen .topbar .brand{visibility:visible}}
 
 .pwa-cap{margin:14px 2px 4px;font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;opacity:.65}
 

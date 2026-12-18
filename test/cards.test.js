@@ -125,7 +125,8 @@ test('cards: freeze, unfreeze and delete move the local status too', async () =>
   assert.equal((await cards.freeze(ctx, u.id, 'c1')).status, 'blocked');
   assert.equal((await cards.unfreeze(ctx, u.id, 'c1')).status, 'active');
   await cards.remove(ctx, u.id, 'c1');
-  assert.equal(ctx.db.prepare('SELECT status FROM cards WHERE id = ?').get('c1').status, 'blocked');
+  assert.equal(ctx.db.prepare('SELECT status FROM cards WHERE id = ?').get('c1').status, 'deleted');
+  assert.equal((await cards.overview(ctx, u.id)).cards.length, 0);
 });
 
 test('cards: the overview reads the fee and refreshes status from the rail', async () => {

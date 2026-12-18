@@ -1,5 +1,5 @@
-import { sheet } from './ui.js?v=22c82d45fc';
-import { esc } from './format.js?v=22c82d45fc';
+import { sheet } from './ui.js?v=dbf246e27a';
+import { esc } from './format.js?v=dbf246e27a';
 
 function passkeySupported() {
   return typeof window !== 'undefined' && !!(window.PublicKeyCredential && navigator.credentials && navigator.credentials.get);
@@ -214,6 +214,7 @@ export async function ensureSpend() {
     throw e;
   }
   if (!st.set) {
+    if (st.biometric && passkeySupported()) return bioStep();
     const res = await saveNew();
     if (!res) throw cancel();
     if (res.stepUp) return res.stepUp;

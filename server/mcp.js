@@ -80,8 +80,8 @@ async function callTool(ctx, keyRow, name, args) {
     if (dupe) return { status: dupe.status === 'draft' ? 'pending' : 'sent', duplicate: true, claim_id: dupe.id, amount_usd: money(dupe.amount_micro) };
     if (!sendRate(keyRow.id, nowMs(ctx))) throw new ToolError('rate_limited', 'Too many payments from this key in the last minute. Wait and try again.');
     if (!ctx.executor) throw new ToolError('unavailable', 'Sending is not switched on yet.');
-    const fk = keyRow.id + ':' + idem;
-    if (INFLIGHT.has(fk)) throw new ToolError('in_progress', 'A payment with this idempotency_key is already being processed. Call dovi_list_payments in a moment.');
+    const fk = String(keyRow.id);
+    if (INFLIGHT.has(fk)) throw new ToolError('in_progress', 'Another payment from this key is already being processed. Try again in a moment.');
     INFLIGHT.add(fk);
     try {
     const p = await plan(ctx, keyRow, args);

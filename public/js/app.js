@@ -1,47 +1,33 @@
-import { api } from './api.js?v=22c82d45fc';
-import * as wallet from './wallet.js?v=22c82d45fc';
-import { signInSheet, announceLoginError } from './signin.js?v=22c82d45fc';
-import { renderHome } from './home.js?v=22c82d45fc';
-import { openTokenClaim } from './tokens.js?v=22c82d45fc';
-import { cancelFromLink } from './recovery.js?v=22c82d45fc';
-import { renderSend } from './send.js?v=22c82d45fc';
-import { renderActivity, openDetail } from './activity.js?v=22c82d45fc';
-import { renderAgent } from './agent.js?v=22c82d45fc';
-import { renderLinks } from './links.js?v=22c82d45fc';
-import { renderInvite } from './invite.js?v=22c82d45fc';
-import { renderGiveaways } from './giveaways.js?v=22c82d45fc';
-import { renderStatements } from './statements.js?v=22c82d45fc';
-import { renderBatch } from './batch.js?v=22c82d45fc';
-import { renderWithdraw } from './withdraw.js?v=22c82d45fc';
-import { renderAutopay } from './autopay.js?v=22c82d45fc';
-import { renderAgentKeys } from './agentkeys.js?v=22c82d45fc';
-import { renderAccount, openAccountSheet, loadAccount, setTopAvatar } from './account.js?v=22c82d45fc';
-import { renderPayroll } from './payroll.js?v=22c82d45fc';
-import { renderInvoices } from './invoices.js?v=22c82d45fc';
-import { renderPots } from './pots.js?v=22c82d45fc';
-import { renderMoney } from './money.js?v=22c82d45fc';
-import { renderCards } from './cards.js?v=22c82d45fc';
-import { renderBusiness } from './business.js?v=22c82d45fc';
-import { renderYou } from './you.js?v=22c82d45fc';
-import { renderStocks } from './stocks.js?v=22c82d45fc';
-import { renderMore, GROUPS as MORE_GROUPS } from './more.js?v=22c82d45fc';
-import { icon } from './icons.js?v=22c82d45fc';
-import { offerPasskey } from './passkey.js?v=22c82d45fc';
-import { renderAnnounce } from './announce.js?v=22c82d45fc';
-import { renderNews } from './news.js?v=22c82d45fc';
-import { loadWorkspace } from './workspace.js?v=22c82d45fc';
-import { startNotifications, openPanel } from './notify.js?v=22c82d45fc';
-import { $, $$, toast, errorText } from './ui.js?v=22c82d45fc';
+import { api } from './api.js?v=dbf246e27a';
+import { esc as escHtml } from './format.js?v=dbf246e27a';
+import * as wallet from './wallet.js?v=dbf246e27a';
+import { signInSheet, announceLoginError } from './signin.js?v=dbf246e27a';
+import { renderHome } from './home.js?v=dbf246e27a';
+import { renderAccount, openAccountSheet, loadAccount, setTopAvatar } from './account.js?v=dbf246e27a';
+import { renderMore, GROUPS as MORE_GROUPS } from './more.js?v=dbf246e27a';
+import { icon } from './icons.js?v=dbf246e27a';
+import { offerPasskey } from './passkey.js?v=dbf246e27a';
+import { loadWorkspace } from './workspace.js?v=dbf246e27a';
+import { startNotifications, openPanel } from './notify.js?v=dbf246e27a';
+import { $, $$, toast, errorText, closeAllSheets } from './ui.js?v=dbf246e27a';
 
-const renderMyDataScreen = (root) => { root.innerHTML = '<div class="page"><div class="pghead"><h1>Your data</h1></div><div id="mydata"></div></div>'; return import('./mydata.js?v=22c82d45fc').then((m) => m.mountMyData(root)); };
-const renderBillsScreen = async (root, sess, nav) => { await renderMoney(root, sess, nav); const m = await import('./bills.js?v=22c82d45fc'); m.openBills(sess, {}); };
-const SCREENS = { news: renderNews, announce: renderAnnounce, home: renderHome, send: renderSend, activity: renderActivity, agent: renderAgent, account: renderAccount, batch: renderBatch, withdraw: renderWithdraw, autopay: renderAutopay, keys: renderAgentKeys, links: renderLinks, invite: renderInvite, giveaways: renderGiveaways, statements: renderStatements, payroll: renderPayroll, payouts: renderPayroll, invoices: renderInvoices, pots: renderPots, money: renderMoney, naira: renderMoney, bills: renderBillsScreen, cards: renderCards, business: renderBusiness, you: renderYou, stocks: renderStocks, mydata: renderMyDataScreen, more: renderMore };
+const renderMyDataScreen = (root) => { root.innerHTML = '<div class="page"><div class="pghead"><h1>Your data</h1></div><div id="mydata"></div></div>'; return import('./mydata.js?v=dbf246e27a').then((m) => m.mountMyData(root)); };
+const renderBillsScreen = async (root, sess, nav) => { const m0 = await later('money'); await m0.renderMoney(root, sess, nav); const m = await import('./bills.js?v=dbf246e27a'); m.openBills(sess, {}); };
+/* Heavy screens load on the first tap instead of before the app can paint. The entry graph used to
+   preload every module in the product, so a phone paid for Stocks, Borrow, Pots and the admin
+   console before it could show a balance. The path is built from a variable on purpose: the
+   preload list is generated from literal imports, and these must stay out of it. */
+const lazy = (file, name) => (root, ...rest) => import('./' + file + '.js?v=dbf246e27a').then((m) => m[name](root, ...rest));
+/* Screens that only exist after a tap are loaded then, not before the first paint. The path is
+   built from a variable on purpose: the preload list is generated from literal imports. */
+const later = (file) => import('./' + file + '.js?v=dbf246e27a');
+const SCREENS = { news: lazy('news', 'renderNews'), announce: lazy('announce', 'renderAnnounce'), home: renderHome, send: lazy('send', 'renderSend'), activity: lazy('activity', 'renderActivity'), agent: lazy('agent', 'renderAgent'), account: renderAccount, batch: lazy('batch', 'renderBatch'), withdraw: lazy('withdraw', 'renderWithdraw'), autopay: lazy('autopay', 'renderAutopay'), keys: lazy('agentkeys', 'renderAgentKeys'), links: lazy('links', 'renderLinks'), invite: lazy('invite', 'renderInvite'), giveaways: lazy('giveaways', 'renderGiveaways'), statements: lazy('statements', 'renderStatements'), payroll: lazy('payroll', 'renderPayroll'), invoices: lazy('invoices', 'renderInvoices'), pots: lazy('pots', 'renderPots'), borrow: lazy('borrow', 'renderBorrow'), money: lazy('money', 'renderMoney'), naira: lazy('money', 'renderMoney'), bills: renderBillsScreen, cards: lazy('cards', 'renderCards'), business: lazy('business', 'renderBusiness'), you: lazy('you', 'renderYou'), stocks: lazy('stocks', 'renderStocks'), mydata: renderMyDataScreen, more: renderMore };
 /* The bar carries five destinations. Everything else is a screen behind More, and every one of
    those still points back at More for its tab so the bar reads correctly while it is open. */
-const TAB_OF = { news: 'more', announce: 'more', home: 'home', send: 'send', money: 'money', naira: 'money', bills: 'money', activity: 'money', withdraw: 'money', addmoney: 'money', pots: 'money', cards: 'money', statements: 'more', stocks: 'stocks', business: 'more', payroll: 'more', payouts: 'more', invoices: 'more', batch: 'more', links: 'more', keys: 'more', autopay: 'more', you: 'more', account: 'more', invite: 'more', giveaways: 'more', agent: 'more', mydata: 'more', more: 'more' };
+const TAB_OF = { news: 'more', announce: 'more', home: 'home', send: 'send', money: 'money', naira: 'money', bills: 'money', activity: 'money', withdraw: 'money', pots: 'money', borrow: 'money', cards: 'money', statements: 'more', stocks: 'stocks', business: 'more', payroll: 'more', invoices: 'more', batch: 'more', links: 'more', keys: 'more', autopay: 'more', you: 'more', account: 'more', invite: 'more', giveaways: 'more', agent: 'more', mydata: 'more', more: 'more' };
 const session = { address: null, user: null };
 
-const TITLES = { stocks: 'Stocks', news: 'News', announce: 'Admin Console', home: 'Home', money: 'Money', naira: 'Naira', bills: 'Bills', business: 'Business', you: 'You', send: 'Send dollars', activity: 'Activity', agent: 'Ask DOVI', account: 'Account', batch: 'Pay many people', withdraw: 'Withdraw', autopay: 'Pay from X', links: 'Payment links', invite: 'Invite friends', giveaways: 'Giveaways', statements: 'Statements', keys: 'Agent keys', payroll: 'Payroll', payouts: 'Payroll', invoices: 'Invoices', pots: 'Pots', cards: 'Cards', mydata: 'Your data', more: 'More' };
+const TITLES = { stocks: 'Stocks', news: 'News', announce: 'Admin Console', home: 'Home', money: 'Money', naira: 'Naira', bills: 'Bills', business: 'Business', you: 'You', send: 'Send dollars', activity: 'Activity', agent: 'Ask DOVI', account: 'Account', batch: 'Pay many people', withdraw: 'Withdraw', autopay: 'Pay from X', links: 'Payment links', invite: 'Invite friends', giveaways: 'Giveaways', statements: 'Statements', keys: 'Agent keys', payroll: 'Payroll', invoices: 'Invoices', pots: 'Pots', borrow: 'Borrow', cards: 'Cards', mydata: 'Your data', more: 'More' };
 /* The desktop workspace. On a wide screen a phone layout is a waste of it, so the five
    destinations and everything behind More become a real sidebar, grouped by what someone is trying
    to do, with the page's own actions in the bar above it. It is one DOM tree, so the mobile layout
@@ -64,6 +50,9 @@ function buildSide(me) {
     + '<nav class="side-nav" aria-label="Workspace">'
     + '<p class="side-h">Workspace</p>'
     + PRIMARY.map((x2) => item(...x2)).join('')
+    /* Operators only. The Admin Console has no other desktop entry: the More page that carries it
+       on phones is not in the sidebar, so without this row an admin on a wide screen cannot reach it. */
+    + (me.admin === true ? '<p class="side-h">Admin</p>' + item('announce', 'shield', 'Admin Console') : '')
     + MORE_GROUPS.map((g) => '<p class="side-h">' + escHtml(g.title) + '</p>' + g.rows.filter((r) => !known.has(r[0])).map((r) => item(r[0], r[1], r[2])).join('')).join('')
     + '</nav>'
     + '<a class="side-foot" href="#you">' + '<span class="side-who">' + escHtml(who) + '</span><small>Your account</small></a>'
@@ -85,7 +74,6 @@ function buildSide(me) {
   });
 }
 
-const escHtml = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const hashRaw = () => (location.hash || '#home').slice(1);
 function current() { const n = hashRaw().split('/')[0]; return SCREENS[n] ? n : 'home'; }
@@ -127,6 +115,7 @@ function syncMeta(name, title) {
 
 function show() {
   try { if (sessionStorage.getItem('dovi.pay') && current() !== 'send') { location.hash = 'send'; return; } } catch { /* storage blocked */ }
+  closeAllSheets();
   const name = current();
   const tab = TAB_OF[name] || 'home'; $$('.tab').forEach((t) => (t.dataset.t === tab ? t.setAttribute('aria-current', 'page') : t.removeAttribute('aria-current')));
   $$('.snav-i').forEach((a) => { if (a.dataset.nav === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
@@ -135,13 +124,17 @@ function show() {
   const title = TITLES[name] || 'DOVI';
   syncMeta(name, title);
   Promise.resolve().then(() => SCREENS[name](root, session, { go, arg: hashArg() })).catch((e) => { root.innerHTML = '<p class="err">' + escHtml(errorText(e)) + '</p>'; }).then(() => { if (root.isConnected && !root.querySelector('h1')) root.insertAdjacentHTML('afterbegin', '<h1 class="sr-only">' + title + '</h1>'); });
+  /* Focus moves to the screen so a screen reader announces the new page instead of nothing. The
+     ring is suppressed for that programmatic move only (see #view:focus in app.css), because the
+     container is not an interactive control and a ring around the whole page reads as a bug. */
   window.scrollTo(0, 0);
   view.focus({ preventScroll: true });
 }
 
 let pendingClaim = null;
 let pendingTokenClaim = null;
-document.addEventListener('dovi:open-claim', (ev) => { openDetail(String(ev.detail)); });
+document.addEventListener('dovi:open-claim', (ev) => { later('activity').then((m) => m.openDetail(String(ev.detail))); });
+document.addEventListener('dovi:open-token-claim', (ev) => { later('tokens').then((m) => m.openTokenClaim(String(ev.detail), session)); });
 
 async function gate() {
   const params = new URLSearchParams(location.search);
@@ -163,7 +156,7 @@ async function gate() {
     history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params.toString() : '') + location.hash);
   }
   const rcancel = params.get('rcancel');
-  if (rcancel && /^[A-Za-z0-9_-]{20,60}$/.test(rcancel)) { params.delete('rcancel'); history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params.toString() : '') + location.hash); setTimeout(() => cancelFromLink(rcancel), 300); }
+  if (rcancel && /^[A-Za-z0-9_-]{20,60}$/.test(rcancel)) { params.delete('rcancel'); history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params.toString() : '') + location.hash); setTimeout(() => later('recovery').then((m) => m.cancelFromLink(rcancel)), 300); }
   const tcl = params.get('tclaim');
   if (tcl && /^0x[0-9a-f]{64}$/i.test(tcl)) { pendingTokenClaim = tcl; params.delete('tclaim'); history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params.toString() : '') + location.hash); }
   const le = params.get('login_error');
@@ -205,24 +198,47 @@ async function boot() {
     if (!on) { if (el) el.remove(); return; }
     if (el) return;
     el = document.createElement('div'); el.id = 'fzb'; el.className = 'freezebar'; el.setAttribute('role', 'status');
-    el.innerHTML = '<span>Your account is frozen. Sending is paused.</span><button class="btn sm" id="fzu" type="button">Unfreeze</button>';
+    el.innerHTML = '<span>Your account is frozen. Sending and signing are paused.</span><button class="btn sm" id="fzu" type="button">Unfreeze</button>';
     const tb = document.querySelector('.topbar'); if (tb) tb.insertAdjacentElement('afterend', el);
     el.querySelector('#fzu').addEventListener('click', async () => { try { await api('/api/account/unfreeze', { method: 'POST', body: {} }); frozenBanner(false); document.dispatchEvent(new CustomEvent('dovi:freeze', { detail: false })); toast({ title: 'Account unfrozen', ms: 3000 }); } catch (e) { toast({ title: 'Could not unfreeze', body: errorText(e), tone: 'bad', icon: '!' }); } });
   };
   const walletBanner = (e) => {
+    /* A frozen account cannot sign, so the wallet cannot start. The freeze banner already says why,
+       and stacking "still connecting" on top of it would read like a fault. */
+    if (session.user && session.user.frozen) return;
     const old = document.getElementById('wrb'); if (old) old.remove();
     const el = document.createElement('div'); el.id = 'wrb'; el.className = 'freezebar'; el.setAttribute('role', 'status');
     el.innerHTML = '<span>Your wallet is still connecting. Reading works, sending waits.</span><button class="btn sm" id="wbr" type="button">Retry</button>';
     const tb = document.querySelector('.topbar'); if (tb) tb.insertAdjacentElement('afterend', el);
-    el.querySelector('#wbr').addEventListener('click', () => { el.remove(); boot(); });
+    el.querySelector('#wbr').addEventListener('click', () => { el.remove(); connectWallet(); });
     el.title = errorText(e);
   };
+  const connectWallet = () => wallet.start().then(async () => {
+    session.address = await wallet.address();
+    if (me.user.address !== session.address) await api('/api/me/address', { method: 'POST', body: { address: session.address } });
+    const b = document.getElementById('wrb'); if (b) b.remove();
+    if (session.user) session.user.address = session.address;
+    if (!['more', 'you', 'account', 'links', 'giveaways', 'admin', 'developers'].includes(current())) show();
+  }).catch((e) => { walletBanner(e); });
 
   // Draw the app first, then connect the wallet in parallel. A cold CDP SDK load must
   // never hold the first screen on a skeleton.
   frozenBanner(!!me.user.frozen);
   if (me.user.held) { const hb = document.createElement('div'); hb.className = 'freezebar'; hb.setAttribute('role', 'status'); hb.innerHTML = '<span>Your account is on hold, so sending is paused. Contact support from the Help page.</span>'; const tb0 = document.querySelector('.topbar'); if (tb0) tb0.insertAdjacentElement('afterend', hb); }
-  document.addEventListener('dovi:freeze', (ev) => frozenBanner(!!ev.detail));
+  document.addEventListener('dovi:freeze', (ev) => {
+    const on = !!ev.detail;
+    if (session.user) session.user.frozen = on;
+    frozenBanner(on);
+    if (on) { const w = document.getElementById('wrb'); if (w) w.remove(); return; }
+    /* Unfrozen: the wallet could not start while signing was paused, so start it now rather than
+       leaving the account signed in with no wallet until the next reload. */
+    wallet.start().then(async () => {
+      session.address = await wallet.address();
+      if (session.user) session.user.address = session.address;
+      const w = document.getElementById('wrb'); if (w) w.remove();
+      show();
+    }).catch((e) => walletBanner(e));
+  });
   buildSide(me);
   const qaAdd = $('#qa-add'); const qaSend = $('#qa-send');
   if (qaAdd) { qaAdd.hidden = false; qaAdd.addEventListener('click', () => go('money')); }
@@ -240,16 +256,10 @@ async function boot() {
   }).catch(() => {});
   show();
   document.dispatchEvent(new CustomEvent('dovi:signed-in'));
-  if (pendingTokenClaim) { const tc = pendingTokenClaim; pendingTokenClaim = null; setTimeout(() => openTokenClaim(tc, session), 500); }
-  if (pendingClaim) { const pc = pendingClaim; pendingClaim = null; setTimeout(() => openDetail(pc), 400); }
+  if (pendingTokenClaim) { const tc = pendingTokenClaim; pendingTokenClaim = null; setTimeout(() => later('tokens').then((m) => m.openTokenClaim(tc, session)), 500); }
+  if (pendingClaim) { const pc = pendingClaim; pendingClaim = null; setTimeout(() => later('activity').then((m) => m.openDetail(pc)), 400); }
 
-  wallet.start().then(async () => {
-    session.address = await wallet.address();
-    if (me.user.address !== session.address) await api('/api/me/address', { method: 'POST', body: { address: session.address } });
-    const b = document.getElementById('wrb'); if (b) b.remove();
-    if (session.user) session.user.address = session.address;
-    show();
-  }).catch((e) => { walletBanner(e); });
+  connectWallet();
 }
 
 $('#bell').addEventListener('click', openPanel);
@@ -269,6 +279,18 @@ async function askSignIn(dest) {
 }
 $$('.tab').forEach((t) => t.addEventListener('click', () => { if (!session.user) askSignIn(t.dataset.t || 'home'); else go(t.dataset.t); }));
 window.addEventListener('hashchange', () => { if (session.user) show(); });
+
+/* Being offline is a state, not an error, and it is better said once at the top than repeated by
+   every screen that fails on its own. Nothing is hidden: whatever loaded stays on screen. */
+(function mountOffline() {
+  const bar = document.createElement('div');
+  bar.id = 'offline-bar'; bar.className = 'offline-bar'; bar.setAttribute('role', 'status');
+  bar.hidden = navigator.onLine !== false;
+  bar.textContent = 'You are offline. Anything already loaded still works, and new actions will wait until you reconnect.';
+  document.body.prepend(bar);
+  window.addEventListener('online', () => { bar.hidden = true; });
+  window.addEventListener('offline', () => { bar.hidden = false; });
+})();
 boot().catch((e) => { $('#view').innerHTML = '<p class="err">' + escHtml(errorText(e)) + '</p>'; });
 
 function renderNoticeEl(b) {

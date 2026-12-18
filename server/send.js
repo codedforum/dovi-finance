@@ -1,4 +1,5 @@
 'use strict';
+const crypto = require('node:crypto');
 const { encodeFunctionData } = require('viem');
 const { ERC20_ABI } = require('./chain-client');
 const { parseAddress } = require('./ids');
@@ -13,6 +14,8 @@ class SendError extends Error {
   constructor(code, message, status = 400) { super(message || code); this.name = 'SendError'; this.code = code; this.status = status; }
 }
 
+function dropIntent(ctx, id) { try { ctx.db.prepare('DELETE FROM send_intents WHERE id = ?').run(id); } catch { /* the window still drops it */ } }
+
 const TRANSFER_ABI = [{ type: 'function', name: 'transfer', stateMutability: 'nonpayable', inputs: [{ name: 'to', type: 'address' }, { name: 'amount', type: 'uint256' }], outputs: [{ type: 'bool' }] }];
 
 async function prepareDirect(ctx, { userId, senderAddress, text, amountMicro }) {
@@ -25,8 +28,17 @@ async function prepareDirect(ctx, { userId, senderAddress, text, amountMicro }) 
   const to = getAddress(ctx.db, target.existingUserId, 'base');
   if (!to) return { mode: 'claim', target: { kind: target.kind, label: target.label } };
   const amount = BigInt(amountMicro);
-  const lim = checkLimits(ctx.db, ctx.cfg, { userId, amountMicro: amount, now: ctx.now ? ctx.now() : Date.now() });
-  if (!lim.ok) throw new SendError(lim.reason, lim.message || 'That amount is not allowed.');
+  const now = ctx.now ? ctx.now() : Date.now();
+  const cutoff = now - 30 * 60 * 1000;
+  ctx.db.prepare('DELETE FROM send_intents WHERE created_at < ?').run(cutoff);
+  /* Write the in-flight row before measuring, so two prepares in the same tick each see the other.
+     Check then record was the gap: both reads happened before either write. The row is removed when
+     the send settles, and the 30 minute window drops an abandoned one. */
+  const intentId = 'si_' + crypto.randomUUID().replace(/-/g, '');
+  ctx.db.prepare('INSERT INTO send_intents (id, user_id, to_address, amount_micro, created_at) VALUES (?, ?, ?, ?, ?)').run(intentId, userId, to.toLowerCase(), amount.toString(), now);
+  let lim;
+  try { lim = checkLimits(ctx.db, ctx.cfg, { userId, amountMicro: amount, now, excludeIntent: intentId }); } catch (e) { dropIntent(ctx, intentId); throw e; }
+  if (!lim.ok) { dropIntent(ctx, intentId); throw new SendError(lim.reason, lim.message || 'That amount is not allowed.'); }
   return {
     mode: 'direct',
     target: { kind: target.kind, label: target.label },
@@ -69,6 +81,7 @@ async function confirmDirect(ctx, { userId, txHash = null, from = null, to, amou
   const now = ctx.now ? ctx.now() : Date.now();
   let duplicate = false;
   tx(ctx.db, () => {
+    ctx.db.prepare('DELETE FROM send_intents WHERE user_id = ? AND amount_micro = ? AND lower(to_address) = lower(?)').run(userId, amount.toString(), String(to || ''));
     const ins = ctx.db.prepare('INSERT OR IGNORE INTO consumed_transfers (tx_hash, kind, ref, created_at) VALUES (?, ?, ?, ?)').run(hashLower, 'send', sendRef, now);
     if (!Number(ins.changes)) {
       const again = ctx.db.prepare("SELECT 1 FROM activity WHERE kind = 'send' AND ref = ? AND user_id = ?").get(hash, userId);

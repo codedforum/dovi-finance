@@ -228,7 +228,7 @@ async function resolveAccount(ctx, { bankCode, accountNumber }) {
 function guardLimits(ctx, userId) {
   const t = nowMs(ctx);
   const lim = policyLimits(ctx);
-  const open = ctx.db.prepare("SELECT COUNT(*) n FROM naira_orders WHERE user_id = ? AND status IN ('awaiting_payment','prepared','processing','crediting')").get(userId).n;
+  const open = ctx.db.prepare("SELECT COUNT(*) n FROM naira_orders WHERE user_id = ? AND (status IN ('awaiting_payment','processing','crediting') OR (status = 'prepared' AND (expires_at IS NULL OR expires_at > ?)))").get(userId, t).n;
   if (open >= lim.maxOpen) throw new NairaError('too_many_open', 'You have ' + lim.maxOpen + ' naira orders in progress. Finish or wait for them first.', 409);
   const day = ctx.db.prepare("SELECT COUNT(*) n FROM naira_orders WHERE user_id = ? AND created_at > ? AND status <> 'expired'").get(userId, t - DAY_MS).n;
   if (day >= lim.maxPerDay) throw new NairaError('daily_limit', 'You reached today\'s limit of ' + lim.maxPerDay + ' naira orders. Try again tomorrow.', 429);
@@ -400,8 +400,17 @@ async function sellPrepare(ctx, { userId, amountMicro, bank, quoteId = null, ide
   const from = userAddress(ctx.db, userId, 'base');
   if (!from) throw new NairaError('no_wallet', 'Your wallet is still being created. Try again in a moment.', 409);
   guardLimits(ctx, userId);
-  const locked = quoteId ? require('./rates').consume(ctx, { userId, quoteId, side: 'sell' }) : null;
-  const q = await quoteFor(ctx, 'sell', amount, locked ? locked.rateMilli : null, lim.feeBps);
+  const ratesMod = require('./rates');
+  let lockedRateMilli = null;
+  if (quoteId) {
+    const qRow = ctx.db.prepare('SELECT rate_milli, side, expires_at, used_at, user_id FROM rate_quotes WHERE id = ?').get(String(quoteId));
+    if (qRow && (!qRow.user_id || qRow.user_id === userId) && qRow.side === 'sell' && !qRow.used_at && Number(qRow.expires_at) > nowMs(ctx)) {
+      lockedRateMilli = qRow.rate_milli;
+    } else {
+      ratesMod.consume(ctx, { userId, quoteId, side: 'sell' });
+    }
+  }
+  const q = await quoteFor(ctx, 'sell', amount, lockedRateMilli, lim.feeBps);
   try { require('./limits').checkFiatPayoutAccess(ctx.db, ctx.env, userId, q.ngnKobo); }
   catch (e) { throw new NairaError(e.code || 'kyc_required', e.message || 'Verification required for bank payouts.', e.status || 403); }
   try { await require('./rails').checkLimits(ctx, { totalKobo: q.ngnKobo, userId }); }
@@ -419,13 +428,15 @@ async function sellPrepare(ctx, { userId, amountMicro, bank, quoteId = null, ide
   else if (!live && !/^[\p{L} .'-]{2,80}$/u.test(holder)) throw new NairaError('bad_name', 'Enter the account name exactly as the bank shows it.');
   else if (live && resProv) throw new NairaError('account_not_found', looked.down ? 'We could not check that bank account right now. Try again in a moment.' : 'We could not verify that bank account. Check the bank and number.', looked.down ? 502 : 400);
   else if (live && !/^[\p{L} .'-]{2,80}$/u.test(holder)) throw new NairaError('bad_name', 'Enter the account name exactly as the bank shows it.');
+  if (quoteId) ratesMod.consume(ctx, { userId, quoteId, side: 'sell' });
   const deposit = getAddress(await ctx.executor.address());
   const id = newId(); const t = nowMs(ctx);
+  const prepExpiresAt = t + 30 * 60 * 1000;
   // Whether the bank confirmed the name travels with the order, so the screen can say a name is
   // unverified rather than presenting a typed one as checked.
   const bankJson = JSON.stringify({ bankCode: code, bankName: name, accountNumber: acct, accountName: resolvedName, nameResolved: !!looked.found, simulated: r.simulated });
-  ctx.db.prepare('INSERT INTO naira_orders (id, user_id, side, rail, status, ngn_kobo, usdc_micro, rate_milli, fee_bps, bank_json, deposit_address, provider_ref, idempotency_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(id, userId, 'sell', sellRailId, 'prepared', q.ngnKobo.toString(), amount.toString(), q.rateMilli.toString(), q.feeBps, bankJson, deposit, id, idem, t, t);
+  ctx.db.prepare('INSERT INTO naira_orders (id, user_id, side, rail, status, ngn_kobo, usdc_micro, rate_milli, fee_bps, bank_json, deposit_address, provider_ref, idempotency_key, expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(id, userId, 'sell', sellRailId, 'prepared', q.ngnKobo.toString(), amount.toString(), q.rateMilli.toString(), q.feeBps, bankJson, deposit, id, idem, prepExpiresAt, t, t);
   audit(ctx.db, { actor: 'user:' + userId, action: 'naira.sell_prepare', subject: id, data: { rail: sellRailId, usdcMicro: amount.toString() } });
   return {
     orderId: id, simulated: r.simulated, ngnKobo: q.ngnKobo.toString(), usdcMicro: amount.toString(),
@@ -577,6 +588,9 @@ function list(ctx, userId) {
 async function tick(ctx) {
   if (!rail(ctx)) return;
   const t = nowMs(ctx);
+  try {
+    ctx.db.prepare("UPDATE naira_orders SET status = 'expired', updated_at = ? WHERE status = 'prepared' AND expires_at IS NOT NULL AND expires_at <= ?").run(t, t);
+  } catch {}
   const rows = ctx.db.prepare("SELECT * FROM naira_orders WHERE status IN ('awaiting_payment','processing','crediting') AND created_at > ? AND (next_poll_at IS NULL OR next_poll_at <= ?) ORDER BY updated_at LIMIT 20").all(t - 2 * DAY_MS, t);
   for (const o of rows) { try { await refresh(ctx, o); } catch (e) { console.error('[dovi] naira tick', o.id, e.message); } }
 }

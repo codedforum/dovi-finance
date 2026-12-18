@@ -15,13 +15,18 @@ const SPEND = new Set([
   '/api/v1/payouts/batch',
   '/api/v1/payouts/runs',
   '/api/autopay/prepare',
+  '/api/account/unfreeze',
   '/api/v1/keys',
   '/api/agent-keys',
   '/api/bills/prepare',
   '/api/stocks/swap/build',
   '/api/stocks/sell/build',
+  '/api/stocks/flash/order',
+  '/api/v1/borrow/prepare',
   '/api/v1/cards',
+  '/api/v1/treasury/auto-sweep',
   '/api/v1/treasury/auto-sweep/trigger',
+  '/api/auth/passkey/remove',
 ]);
 const STEP_MS = 2 * 60 * 1000;
 const LOCK_MS = 15 * 60 * 1000;
@@ -35,7 +40,13 @@ function isSpend(method, pathname) {
   if (method !== 'POST') return false;
   const p = String(pathname || '').split('?')[0];
   if (SPEND.has(p)) return true;
-  return /^\/api\/agent\/[^/]+\/approve$/.test(p) || /^\/api\/v1\/cards\/[^/]+\/reveal$/.test(p);
+  return (
+    /^\/api\/agent\/[^/]+\/approve$/.test(p)
+    || /^\/api\/v1\/cards\/[^/]+\/reveal$/.test(p)
+    || /^\/api\/v1\/ledger\/pots\/[^/]+\/(?:fund|withdraw|refund|move)$/.test(p)
+    || /^\/api\/claims\/[^/]+\/release$/.test(p)
+    || /^\/api\/batches\/[^/]+\/release$/.test(p)
+  );
 }
 
 function badPin(pin) {
@@ -154,8 +165,12 @@ function checkPin(ctx, { userId, pin }) {
   return { stepUp: issue(ctx, userId) };
 }
 
+function hasBio(ctx, userId) {
+  return Number(ctx.db.prepare('SELECT COUNT(*) AS n FROM passkeys WHERE user_id = ?').get(userId).n) > 0;
+}
+
 function assertSpend(ctx, user, body) {
-  if (!user || !rowOf(ctx, user.id)) return;
+  if (!user || (!rowOf(ctx, user.id) && !hasBio(ctx, user.id))) return;
   const token = body && body.stepUp;
   if (!token || typeof token !== 'string' || token.length > 80) throw new HttpError(403, 'pin_required', 'Enter your transaction PIN to continue.');
   const tokenHash = crypto.createHash('sha256').update(token).digest('hex');

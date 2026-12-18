@@ -4,7 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const root = process.env.DOVI_ROOT || path.resolve(__dirname, '..');
-if (process.env.DOVI_ENV_FILE) require(require.resolve('dotenv', { paths: [root, '/srv/dovi'] })).config({ path: process.env.DOVI_ENV_FILE, quiet: true });
+if (process.env.DOVI_ENV_FILE) require(require.resolve('dotenv', { paths: [root, '/root/dovi-v2'] })).config({ path: process.env.DOVI_ENV_FILE, quiet: true });
 const { makeIntentLLM, validate, SYSTEM } = require(path.join(root, 'server', 'xintent'));
 const cases = JSON.parse(fs.readFileSync(process.env.CASES || path.join(root, 'test', 'fixtures', 'xintent-cases.json'), 'utf8'));
 const system = process.env.SYSTEM_FILE ? fs.readFileSync(process.env.SYSTEM_FILE, 'utf8') : SYSTEM;

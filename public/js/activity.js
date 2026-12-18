@@ -1,16 +1,18 @@
-import { downloadReceipt } from './receipt.js?v=22c82d45fc';
-import { api, until } from './api.js?v=22c82d45fc';
-import * as wallet from './wallet.js?v=22c82d45fc';
-import { esc, usd, timeAgo, inTime, fmtDateTime } from './format.js?v=22c82d45fc';
-import { busy, copy, errorText, toast, sheet } from './ui.js?v=22c82d45fc';
-import { recipientCard, wireAvatars } from './people.js?v=22c82d45fc';
-import { particles } from './fx.js?v=22c82d45fc';
+import { downloadReceipt } from './receipt.js?v=dbf246e27a';
+import { api, until } from './api.js?v=dbf246e27a';
+import * as wallet from './wallet.js?v=dbf246e27a';
+import { esc, usd, timeAgo, inTime, fmtDateTime } from './format.js?v=dbf246e27a';
+import { busy, copy, errorText, toast, sheet } from './ui.js?v=dbf246e27a';
+import { recipientCard, wireAvatars } from './people.js?v=dbf246e27a';
+import { particles } from './fx.js?v=dbf246e27a';
+import { openPotEvent } from './pots.js?v=dbf246e27a';
 
 const STATUS = { funded: 'Waiting to be claimed', expired: 'Expired', claimed: 'Claimed', returned: 'Taken back', draft: 'Not sent' };
 const KIND = {
   claim_funded: ['↗', 'Sent to', false], claim_sent: ['✓', 'Claimed by', false], claim_expired: ['⏱', 'Expired, sent to', false],
-  swap: ['⇄', 'Swapped', false], token_sent: ['↗', 'Sent to', false], token_received: ['↙', 'Received', true], token_returned: ['↩', 'Taken back from', true],
+  swap: ['⇄', 'Swapped', false], token_sent: ['↗', 'Sent to', false], token_received: ['↙', 'Received', true], token_returned: ['↩', 'Taken back from', true], token_gift_sent: ['🎁', 'Gift sent to', false], token_gift_received: ['🎁', 'Gift received', true], token_gift_returned: ['↩', 'Gift taken back from', true],
   claim_returned: ['↩', 'Taken back from', true], claim_received: ['↙', 'Received', true], send: ['↗', 'Sent to', false], receive: ['↙', 'Received', true], topup: ['↧', 'Added via', true], withdraw: ['⇥', 'Withdrew to', false],
+  borrow_supply: ['↗', 'Supplied collateral', false], borrow_take: ['↙', 'Borrowed', true], borrow_repay: ['↗', 'Repaid', false], borrow_withdraw: ['↙', 'Withdrew collateral', true], borrow_lend: ['↗', 'Supplied USDC', false], borrow_unlend: ['↙', 'Withdrew USDC', true],
 };
 
 let notifHandler = null;
@@ -137,7 +139,24 @@ export async function openDetail(claimId, { reload = () => {}, preview = null } 
     : '<div class="rv"><div class="skeleton" style="height:240px"></div></div>';
   const s = sheet(initHtml, { label: 'Payment details', cls: 'rvback' });
   let d;
-  try { d = await api('/api/claims/' + claimId + '/detail'); } catch (e) { s.set('<div class="rv"><h2>Not available</h2><p class="err">' + esc(errorText(e)) + '</p><button class="btn block" id="c" type="button">Close</button></div>'); s.el.querySelector('#c').addEventListener('click', s.close); return; }
+  try { d = await api('/api/claims/' + claimId + '/detail'); } catch (e) {
+    /* A stock payment lives in its own table, so the USDC detail is the wrong place to ask about
+       it, and the bell links both kinds here. Before saying "not available", ask the stock rail,
+       which also covers the notifications already sitting in somebody's drawer. */
+    const tk = await api('/api/tokens/claim/' + encodeURIComponent(claimId)).catch(() => null);
+    if (tk && tk.claimId) {
+      s.set('<div class="rv"><h2>Stock payment</h2><p class="hint">' + esc(tk.from || 'Someone') + ' sent you</p>'
+        + '<div class="rv-amt" aria-label="' + esc(tk.amountText) + '"><span class="w">' + esc(tk.amountText) + '</span></div>'
+        + (tk.note ? '<div class="giftnote" role="note"><span class="giftnote-star" aria-hidden="true">✦</span><div class="giftnote-body"><span class="giftnote-label">A note from ' + esc(tk.from || 'the sender') + '</span><p class="giftnote-text">&ldquo;' + esc(tk.note) + '&rdquo;</p></div></div>' : '')
+        + '<div class="card rv-rows"><div class="rows"><div class="r"><span>Status</span><b>' + esc(tk.status) + '</b></div><div class="r"><span>Asset</span><b>' + esc(tk.symbol) + '</b></div>'
+        + (tk.expiry ? '<div class="r"><span>Can be claimed until</span><b>' + esc(fmtDateTime(tk.expiry * 1000)) + '</b></div>' : '') + '</div></div>'
+        + (tk.status === 'funded' ? '<div class="rv-actions"><a class="btn block mint" href="/app?tclaim=' + esc(claimId) + '">Open and claim</a></div>' : '')
+        + '<button class="btn block ghost" id="c" type="button" style="margin-top:10px">Close</button></div>');
+      s.el.querySelector('#c').addEventListener('click', s.close);
+      return;
+    }
+    s.set('<div class="rv"><h2>Not available</h2><p class="err">' + esc(errorText(e)) + '</p><button class="btn block" id="c" type="button">Close</button></div>'); s.el.querySelector('#c').addEventListener('click', s.close); return;
+  }
   const person = { profile: null, label: d.to, hasAccount: false };
   if (d.kind === 'x') {
     api('/api/recipient/preview', { method: 'POST', body: { to: d.to } }).then((prof) => {
@@ -150,7 +169,7 @@ export async function openDetail(claimId, { reload = () => {}, preview = null } 
   const open = ['funded', 'expired'].includes(d.status) && d.role === 'sender';
   const reclaimAt = (d.lockUntil || d.expiry || 0) * 1000;
   const guaranteedNow = reclaimAt > 0 && Date.now() < reclaimAt;
-  const paid = d.status === 'claimed' && d.role === 'sender' ? BigInt(d.amountMicro) + BigInt(d.chargedFeeMicro || 0) : BigInt(d.amountMicro);
+  const paid = d.status === 'claimed' && d.role === 'sender' ? BigInt(d.amountMicro || 0) + BigInt(d.chargedFeeMicro || 0) : BigInt(d.amountMicro || 0);
   s.set('<div class="rv"><div class="dh"><h2>Payment</h2><span class="status ' + esc(d.status) + '">' + esc(STATUS[d.status] || d.status) + '</span></div>' + recipientCard(person, { compact: true }) + '<div class="rv-amt" aria-label="' + esc(usd(d.amountMicro)) + '"><span class="cur">$</span><span class="w">' + esc(usd(d.amountMicro).replace('$', '').split('.')[0]) + '</span><span class="f">.' + esc(usd(d.amountMicro).split('.')[1] || '00') + '</span></div>' + (d.note ? '<div class="rv-note">&ldquo;' + esc(d.note) + '&rdquo;</div>' : '') + timeline(d) + '<div class="card rv-rows"><div class="rows"><div class="r"><span>Amount</span><b>' + esc(usd(d.amountMicro)) + '</b></div><div class="r"><span>DOVI fee</span><b>' + (d.status === 'claimed' ? esc(usd(d.chargedFeeMicro)) : '$0.00, not charged') + '</b></div><div class="r total"><span>' + (d.status === 'returned' ? 'You got back' : d.status === 'claimed' ? (d.role === 'sender' ? 'You paid' : 'You received') : 'Held for you') + '</span><b>' + esc(usd(d.status === 'returned' ? d.amountMicro : paid.toString())) + '</b></div>' + tx(d.txs.send, 'Send transaction') + tx(d.txs.claim, 'Claim transaction') + tx(d.txs.reclaim, 'Take back transaction') + '</div></div>' + (open ? '<div class="rv-actions">' + (d.link ? '<button class="btn block ghost" id="cp" type="button">Copy link</button>' : '') + (guaranteedNow ? '<p class="hint" style="text-align:center;margin:8px 0 0">Guaranteed to them until ' + esc(fmtDateTime(reclaimAt)) + '. You can take it back after that.</p>' : '<button class="btn block danger-solid" id="tb" type="button">Take it back</button>') + '</div>' : '') + '<button class="btn block ghost" id="c" type="button" style="margin-top:10px">Close</button></div>');
   wireAvatars(s.el);
   const lockedNow = guaranteedNow;
@@ -188,13 +207,13 @@ export async function openDetail(claimId, { reload = () => {}, preview = null } 
   const tb = s.el.querySelector('#tb'); if (tb) tb.addEventListener('click', () => { s.close(); confirmTakeBack(d, { onDone: reload }); });
 }
 
-const GROUPS = [['', 'All'], ['sent', 'Sent'], ['received', 'Received'], ['returned', 'Returned'], ['swaps', 'Swaps'], ['added', 'Added'], ['withdrawn', 'Withdrawn']];
+const GROUPS = [['', 'All'], ['sent', 'Sent'], ['received', 'Received'], ['returned', 'Returned'], ['swaps', 'Swaps'], ['added', 'Added'], ['withdrawn', 'Withdrawn'], ['borrowed', 'Borrowing']];
 const RANGES = [['', 'All time'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days']];
 
 export async function renderActivity(root) {
-  root.innerHTML = '<div class="seg" role="tablist" aria-label="Activity"><button class="seg-b" role="tab" type="button" data-t="history" id="tab-history" aria-controls="pane-history" aria-selected="true">All activity</button><button class="seg-b" role="tab" type="button" data-t="waiting" id="tab-waiting" aria-controls="pane-waiting" aria-selected="false">Waiting to be claimed <span class="seg-n" id="cln" hidden>0</span></button></div>'
+  root.innerHTML = '<div class="seg" role="tablist" aria-label="Activity"><button class="seg-b" role="tab" type="button" data-t="history" id="tab-history" aria-controls="pane-history" aria-selected="true">All activity</button><button class="seg-b" role="tab" type="button" data-t="waiting" id="tab-waiting" aria-controls="pane-waiting" aria-selected="false">Waiting to be claimed <span class="seg-n" id="cln" hidden>0</span></button><button class="seg-b" role="tab" type="button" data-t="pots" id="tab-pots" aria-controls="pane-pots" aria-selected="false">Pots <span class="seg-n" id="potn" hidden>0</span></button></div>'
     + '<section id="pane-waiting" role="tabpanel" aria-labelledby="tab-waiting" hidden><div class="list" id="cl"><div class="skeleton" style="height:70px"></div><div class="skeleton" style="height:70px"></div></div></section>'
-    + '<section id="pane-history" role="tabpanel" aria-labelledby="tab-history"><div class="hist-head"><h2 class="sec" style="margin:0">History</h2><span class="hist-links"><a class="btn sm ghost" href="#statements">Statements</a><a class="btn sm ghost" id="csv" href="/api/activity/export" download>Export CSV</a></span></div><div class="afilter"><div class="asearch"><input class="input" id="aq" type="search" placeholder="Search a name, handle or email" autocomplete="off" aria-label="Search history"></div><div class="agroups" id="ag">' + GROUPS.map((g, i) => '<button type="button" class="chip" data-g="' + g[0] + '" aria-pressed="' + (i === 0) + '">' + g[1] + '</button>').join('') + '</div><select class="input arange" id="ar" aria-label="Date range">' + RANGES.map((r) => '<option value="' + r[0] + '">' + r[1] + '</option>').join('') + '</select></div><div class="list" id="al"><div class="skeleton" style="height:60px"></div><div class="skeleton" style="height:60px"></div></div><button class="btn block ghost" id="more" type="button" hidden style="margin-top:10px">Load more</button></section>';
+    + '<section id="pane-pots" role="tabpanel" aria-labelledby="tab-pots" hidden><div class="hist-head"><h2 class="sec" style="margin:0">Pot activity</h2><a class="btn sm ghost" href="#pots">Open Pots</a></div><div class="listcard" id="pot-feed-list"><div class="skeleton" style="height:70px"></div></div></section><section id="pane-history" role="tabpanel" aria-labelledby="tab-history"><div class="hist-head"><h2 class="sec" style="margin:0">History</h2><span class="hist-links"><a class="btn sm ghost" href="#statements">Statements</a><a class="btn sm ghost" id="csv" href="/api/activity/export" download>Export CSV</a></span></div><div class="afilter"><div class="asearch"><input class="input" id="aq" type="search" placeholder="Search a name, handle or email" autocomplete="off" aria-label="Search history"></div><div class="agroups" id="ag">' + GROUPS.map((g, i) => '<button type="button" class="chip" data-g="' + g[0] + '" aria-pressed="' + (i === 0) + '">' + g[1] + '</button>').join('') + '</div><select class="input arange" id="ar" aria-label="Date range">' + RANGES.map((r) => '<option value="' + r[0] + '">' + r[1] + '</option>').join('') + '</select></div><div class="list" id="al"><div class="skeleton" style="height:60px"></div><div class="skeleton" style="height:60px"></div></div><button class="btn block ghost" id="more" type="button" hidden style="margin-top:10px">Load more</button></section>';
   const cl = root.querySelector('#cl'); const al = root.querySelector('#al'); const more = root.querySelector('#more');
   let claims = []; let hist = []; let group = ''; let range = ''; let q = ''; let timer = null; let seq = 0;
   const params = (extra = {}) => { const p = new URLSearchParams(); if (q) p.set('q', q); if (group) p.set('group', group); if (range) p.set('since', String(Date.now() - Number(range) * 86400000)); Object.entries(extra).forEach(([k, v]) => p.set(k, String(v))); return p; };
@@ -213,9 +232,25 @@ export async function renderActivity(root) {
       if (my !== seq) return;
       hist = append ? hist.concat(a.activity) : a.activity;
       drawHist(a.activity.length === 50);
-    } catch (e) { if (my === seq) al.innerHTML = '<p class="err">' + esc(errorText(e)) + '</p>'; }
+    } catch (e) { if (my === seq) al.innerHTML = '<p class="err" role="alert">' + esc(errorText(e)) + '</p>'; }
     csvLink();
   }
+  /* Pot money moves in its own books, so it gets its own strip here, each entry opening the same page as on the pot screen. */
+  const POT_WORD = { fund: 'Funded on Base', withdraw: 'Withdrawn', refund: 'Refunded', move_in: 'Added from wallet', move_out: 'Taken out to wallet' };
+  const POT_GLYPH = { fund: '\u2191', withdraw: '\u2193', refund: '\u21a9', move_in: '\u2192', move_out: '\u2190' };
+  async function loadPotFeed() {
+    const box = root.querySelector('#pot-feed-list');
+    if (!box) return;
+    try {
+      const d = await api('/api/v1/ledger/pots/activity?limit=40');
+      const n = root.querySelector('#potn');
+      if (n) { n.textContent = String((d.events || []).length); n.hidden = !(d.events || []).length; }
+      if (!d.events || !d.events.length) { box.innerHTML = '<div class="empty"><div class="big" aria-hidden="true">\ud83e\uded0</div><h3>Nothing in your pots yet</h3><p>Funding, adding or taking money out of a pot shows up here.</p><a class="btn sm mint" href="#pots">Open Pots</a></div>'; return; }
+      box.innerHTML = d.events.map((e) => '<button class="hrow pots-ev" type="button" data-pot-ev="' + esc(e.id) + '"><span class="pots-ev-ic" aria-hidden="true">' + (POT_GLYPH[e.kind] || '\u2022') + '</span><span class="grow"><b>' + esc(e.potName) + '</b><small>' + esc(POT_WORD[e.kind] || e.kind) + ', ' + esc(fmtDateTime(e.createdAt)) + '</small></span><span class="end"><b>' + esc(usd(e.amountMicro)) + '</b></span></button>').join('');
+      box.querySelectorAll('[data-pot-ev]').forEach((b) => b.addEventListener('click', () => { const e = d.events.find((x) => String(x.id) === b.dataset.potEv); if (e) openPotEvent(e, e.potName); }));
+    } catch (e) { box.innerHTML = '<p class="err" role="alert">' + esc(errorText(e)) + '</p>'; }
+  }
+
   async function load() {
     if (!root.isConnected) return;
     try {
@@ -224,13 +259,14 @@ export async function renderActivity(root) {
       const waiting = c.claims.filter((x) => ['funded', 'expired'].includes(x.status));
       cl.innerHTML = waiting.length ? waiting.map(claimRow).join('') : '<div class="empty"><div class="big" aria-hidden="true">✉</div><h3>Nothing waiting</h3><p>Payments you send to someone new show up here until they claim them.</p></div>';
       const n = root.querySelector('#cln'); if (n) { n.textContent = String(waiting.length); n.hidden = !waiting.length; }
-    } catch (e) { cl.innerHTML = '<p class="err">' + esc(errorText(e)) + '</p>'; }
+    } catch (e) { cl.innerHTML = '<p class="err" role="alert">' + esc(errorText(e)) + '</p>'; }
     await loadHist(false);
   }
   const setTab = (name) => {
     root.querySelectorAll('.seg-b').forEach((x) => x.setAttribute('aria-selected', String(x.dataset.t === name)));
-    for (const k of ['history', 'waiting']) { const pane = root.querySelector('#pane-' + k); if (pane) pane.hidden = k !== name; }
+    for (const k of ['history', 'waiting', 'pots']) { const pane = root.querySelector('#pane-' + k); if (pane) pane.hidden = k !== name; }
     if (name === 'waiting') load();
+    if (name === 'pots') loadPotFeed();
   };
   root.querySelector('.seg').addEventListener('click', (ev) => { const bt = ev.target.closest('[data-t]'); if (bt) setTab(bt.dataset.t); });
   root.querySelector('#aq').addEventListener('input', (ev) => { clearTimeout(timer); timer = setTimeout(() => { q = ev.target.value.trim(); loadHist(false); }, 350); });
@@ -246,14 +282,17 @@ export async function renderActivity(root) {
     const rc = ev.target.closest('[data-reclaim]');
     if (rc) { const c = claims.find((x) => x.claimId === rc.dataset.reclaim); if (c) confirmTakeBack(c, { onDone: load }); return; }
     const row = ev.target.closest('[data-claim],[data-act]'); if (!row) return;
-    const id = row.dataset.claim || (/^0x[0-9a-f]{64}$/.test(row.dataset.ref) && !['send', 'receive', 'swap', 'token_sent', 'token_received', 'token_returned'].includes(row.dataset.kind) ? row.dataset.ref : null);
+    const id = row.dataset.claim || (/^0x[0-9a-f]{64}$/.test(row.dataset.ref) && !['send', 'receive', 'swap', 'token_sent', 'token_received', 'token_returned', 'token_gift_sent', 'token_gift_received', 'token_gift_returned', 'borrow_supply', 'borrow_take', 'borrow_repay', 'borrow_withdraw', 'borrow_lend', 'borrow_unlend'].includes(row.dataset.kind) ? row.dataset.ref : null);
     if (id) return openDetail(id, { reload: load });
     // Everything else still has a page of its own: the row's own details.
     const x = hist.find((h) => String(h.id) === String(row.dataset.act));
     if (x) openTxDetail(x);
   };
-  root.addEventListener('click', act);
-  root.addEventListener('keydown', (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('.item.tap')) { ev.preventDefault(); act(ev); } });
+  if (!root.dataset.actWired) {
+    root.dataset.actWired = '1';
+    root.addEventListener('click', act);
+    root.addEventListener('keydown', (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('.item.tap')) { ev.preventDefault(); act(ev); } });
+  }
   if (notifHandler) document.removeEventListener('dovi:notification', notifHandler);
   // Money arriving, or a trade filling, is worth a small celebration on the page that shows it.
   const celebrate = () => {

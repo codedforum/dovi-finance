@@ -45,10 +45,10 @@ function consumePaidBudget(ctx, now) {
 
 async function lookupViaTwitterApiIo(ctx, handle, now) {
   const env = ctx.env || {};
-  if (env.DOVI_TWITTERAPI_LOOKUP !== '1') return null;
+  if (env.DOVI_TWITTERAPI_LOOKUP === '0') return null;
   const key = env.TWITTERAPI_IO_KEY || (ctx.env ? '' : process.env.TWITTERAPI_IO_KEY);
   if (!key) return null;
-  if (!consumePaidBudget(ctx, now)) return null;
+  if (!consumePaidBudget(ctx, now)) return { unavailable: true };
   const f = ctx.fetch || fetch;
   let r;
   try {
@@ -56,12 +56,16 @@ async function lookupViaTwitterApiIo(ctx, handle, now) {
       headers: { 'X-API-Key': key, 'user-agent': 'dovi/1.0' },
       signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(5000) : undefined,
     });
-  } catch { return null; }
-  if (!r || !r.ok) return null;
+  } catch { return { unavailable: true }; }
+  if (r && r.status === 404) return { notFound: true };
+  if (!r || (r.status && r.status >= 400)) return { unavailable: true };
   let j;
-  try { j = await r.json(); } catch { return null; }
+  try { j = await r.json(); } catch { return { unavailable: true }; }
   const u = j && (j.data || j.user || j);
-  if (!u || !/^\d+$/.test(String(u.id || ''))) return { notFound: true };
+  if (!u || !/^\d+$/.test(String(u.id || ''))) {
+    /* a 200 with no user is a miss, but only believe it when the body actually says so */
+    return /not.?found|no such user|does not exist/i.test(JSON.stringify(j).slice(0, 400)) ? { notFound: true } : { unavailable: true };
+  }
   if (u.isProtected || u.protected) throw new IdError('x_protected', '@' + handle + ' has a protected account. Send to their email instead.');
   return {
     providerId: String(u.id),
@@ -110,13 +114,14 @@ async function lookupXHandle(ctx, handle, { allowPaid = false } = {}) {
   }
   if (allowPaid) {
     const paid = await lookupViaTwitterApiIo(ctx, handle, now);
-    if (paid && !paid.notFound) {
-      setBounded(cache, key, { at: now, value: paid });
-      return paid;
-    }
     if (paid && paid.notFound) {
       setBounded(cache, key, { at: now, notFound: true, paidChecked: true });
       throw new IdError('x_not_found', 'We could not find an X account called @' + handle + '.');
+    }
+    if (paid && paid.unavailable) throw new IdError('x_lookup_failed', 'Could not look up that X account right now. Try again in a moment.');
+    if (paid) {
+      setBounded(cache, key, { at: now, value: paid });
+      return paid;
     }
   }
   if (!r || r.status === 429 || r.status >= 500) {
@@ -143,8 +148,12 @@ function localXIdentity(db, handle) {
   return { kind: 'x', providerId: String(row.provider_id), label: row.label || want, profile, existingUserId: row.user_id };
 }
 
-async function resolveRecipient(ctx, text) {
+async function resolveRecipient(ctx, text, { hint = null } = {}) {
   const h = normalizeHandle(text);
+  if (h.kind === 'x' && hint && /^\d+$/.test(String(hint.providerId || '')) && String(hint.username || '').toLowerCase() === h.handle.toLowerCase()) {
+    const existing = findUserByIdentity(ctx.db, 'x', String(hint.providerId));
+    return { kind: 'x', providerId: String(hint.providerId), label: '@' + h.handle, profile: null, existingUserId: existing ? existing.id : null };
+  }
   if (h.kind === 'email') {
     const existing = findUserByIdentity(ctx.db, 'email', h.handle);
     return { kind: 'email', providerId: h.handle, label: h.handle, existingUserId: existing ? existing.id : null };
@@ -163,14 +172,15 @@ async function resolveRecipient(ctx, text) {
     const cache = ctx.profileCache || (ctx.profileCache = new Map());
     const key = h.handle.toLowerCase();
     const paid = await lookupViaTwitterApiIo(ctx, h.handle, now);
-    if (paid && !paid.notFound) {
-      setBounded(cache, key, { at: now, value: paid });
-      const existing = findUserByIdentity(ctx.db, 'x', paid.providerId);
-      return { kind: 'x', providerId: paid.providerId, label: paid.label, profile: paid.profile || null, existingUserId: existing ? existing.id : null };
-    }
     if (paid && paid.notFound) {
       setBounded(cache, key, { at: now, notFound: true, paidChecked: true });
       throw new IdError('x_not_found', 'We could not find an X account called @' + h.handle + '.');
+    }
+    if (paid && paid.unavailable) throw new IdError('x_lookup_failed', 'I could not check that X account just now. Try again in a minute.');
+    if (paid) {
+      setBounded(cache, key, { at: now, value: paid });
+      const existing = findUserByIdentity(ctx.db, 'x', paid.providerId);
+      return { kind: 'x', providerId: paid.providerId, label: paid.label, profile: paid.profile || null, existingUserId: existing ? existing.id : null };
     }
     throw e;
   }

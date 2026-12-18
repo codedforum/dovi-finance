@@ -164,7 +164,9 @@ async function processMention(ctx, m) {
   if (spent + amount > c.perUserDayCapMicro) return fail('day_cap', 'the beta limit per day is ' + formatUsd(c.perUserDayCapMicro) + '.');
 
   let target;
-  try { target = await resolveRecipient(ctx, '@' + cmd.to); } catch (e) { return fail('recipient', e.message || 'I could not find that account.'); }
+  /* the tweet already names who it is talking about, with the id X assigned, so use that before any lookup */
+  const hint = (m.mentionUsers || []).find((u) => String(u.username || '').toLowerCase() === String(cmd.to).toLowerCase());
+  try { target = await resolveRecipient(ctx, '@' + cmd.to, { hint }); } catch (e) { return fail('recipient', e.message || 'I could not find that account.'); }
   if (userHasIdentity(ctx.db, user.id, target.kind, target.providerId)) return fail('self_send', 'you cannot pay yourself.');
   const fee = feeFor(amount, c); const total = amount + fee;
   const [bal, allow, onchain] = await Promise.all([ctx.chain.usdcBalance(payer), ctx.chain.readAllowance(payer), ctx.chain.readAutoPay(payer)]);
@@ -238,11 +240,22 @@ function announceLate(ctx) {
 /* settings: the on chain opt in plus an allowance, confirmed by reading the chain */
 function allowanceFor(perDayMicro) { return BigInt(perDayMicro) * ALLOWANCE_DAYS * 102n / 100n; }
 
-function getSettings(ctx, userId) {
+async function getSettings(ctx, userId) {
   const ap = ctx.db.prepare('SELECT * FROM autopay WHERE user_id = ?').get(userId);
   const xLinked = !!ctx.db.prepare("SELECT 1 FROM identities WHERE user_id = ? AND kind = 'x'").get(userId);
+  let chainEnabled = null;
+  if (ap && ap.enabled) {
+    const payer = userAddress(ctx.db, userId, 'base');
+    if (payer) {
+      try {
+        const on = await ctx.chain.readAutoPay(payer);
+        chainEnabled = BigInt(on.perPayment) === BigInt(ap.per_payment_micro) && BigInt(on.perDay) === BigInt(ap.per_day_micro);
+      } catch { chainEnabled = null; }
+    }
+  }
   return {
-    enabled: !!(ap && ap.enabled), perPaymentMicro: ap ? ap.per_payment_micro : null, perDayMicro: ap ? ap.per_day_micro : null, xLinked,
+    enabled: !!(ap && ap.enabled) && chainEnabled !== false, chainEnabled,
+    perPaymentMicro: ap ? ap.per_payment_micro : null, perDayMicro: ap ? ap.per_day_micro : null, xLinked,
     available: !!ctx.executor, allowanceDays: Number(ALLOWANCE_DAYS),
     examples: ['@DoviFinance send @name 5 usdc', '@DoviFinance pay @name $5'],
     maxPerPaymentMicro: ctx.cfg.claim.perClaimCapMicro.toString(), maxPerDayMicro: ctx.cfg.claim.perUserDayCapMicro.toString(),
@@ -306,7 +319,8 @@ function officialCreds(env) {
 
 async function xGet(f, creds, path, query) {
   const url = X_API + path;
-  const r = await f(url + '?' + new URLSearchParams(query).toString(), { headers: { authorization: oauthHeader('GET', url, creds, query), 'user-agent': 'dovi/1.0' } });
+  const sig = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined;
+  const r = await f(url + '?' + new URLSearchParams(query).toString(), { headers: { authorization: oauthHeader('GET', url, creds, query), 'user-agent': 'dovi/1.0' }, ...(sig ? { signal: sig } : {}) });
   let j = null; try { j = await r.json(); } catch { j = null; }
   if (!r.ok) throw new Error('mentions ' + r.status);
   return j || {};
@@ -324,7 +338,7 @@ function mapOfficialMentions(j, handle, selfId) {
     return {
       id: String(t.id), text: t.text, authorId: String(t.author_id || ''), authorHandle: author.username || null, createdAt: t.created_at,
       createdSec: Math.floor(new Date(t.created_at).getTime() / 1000) || 0, isReplyTo: (parentUser && parentUser.username) || null,
-      replyToId: replied ? String(replied.id) : null, mentionIds: mentions.map((u) => String(u.id || '')).filter((x) => /^\d+$/.test(x)),
+      replyToId: replied ? String(replied.id) : null, mentionIds: mentions.map((u) => String(u.id || '')).filter((x) => /^\d+$/.test(x)), mentionUsers: mentions.map((u) => ({ username: u.username || '', providerId: String(u.id || '') })).filter((u) => /^\d+$/.test(u.providerId)),
     };
   }).filter((t) => t.id && t.authorId && t.authorId !== 'undefined' && t.authorId !== String(selfId) && String(t.authorHandle || '').toLowerCase() !== String(handle).toLowerCase());
 }
@@ -382,15 +396,24 @@ function makeMentionReader(env = process.env, f = fetch) {
       const query = '@' + handle + ' (send OR pay OR give OR tip OR usdc OR usd OR dollars OR bucks OR giveaway OR winner OR winners OR raffle) -from:' + handle + ' -filter:retweets' + after;
       const all = []; let cursor = '';
       for (let page = 0; page < 5; page++) {
-        const r = await f('https://api.twitterapi.io/twitter/tweet/advanced_search?queryType=Latest&query=' + encodeURIComponent(query) + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''), { headers: { 'X-API-Key': key, 'user-agent': 'dovi/1.0' } });
-        if (!r.ok) throw new Error('mentions ' + r.status);
+        const sig = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined;
+        const r = await f('https://api.twitterapi.io/twitter/tweet/advanced_search?queryType=Latest&query=' + encodeURIComponent(query) + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''), { headers: { 'X-API-Key': key, 'user-agent': 'dovi/1.0' }, ...(sig ? { signal: sig } : {}) });
+        /* Say what the provider said. A bare status is the difference between "the key is
+           wrong" and "they are having an outage", and only one of those needs an operator. */
+        if (!r.ok) {
+          let detail = '';
+          try { const j = await r.json(); detail = String((j && (j.message || j.error || j.msg)) || '').slice(0, 120); } catch { /* not json */ }
+          const e = new Error('mentions ' + r.status + (detail ? ': ' + detail : ''));
+          e.status = r.status;
+          throw e;
+        }
         const j = await r.json();
         all.push(...(j.tweets || (j.data && j.data.tweets) || []));
         const next = j.next_cursor || (j.data && j.data.next_cursor);
         if (!(j.has_next_page || (j.data && j.data.has_next_page)) || !next) break;
         cursor = next;
       }
-      return all.filter((t) => !t.retweeted_tweet && !/^RT @/.test(String(t.text || ''))).map((t) => ({ id: String(t.id), text: t.text, authorId: String(t.author && t.author.id), authorHandle: t.author && (t.author.userName || t.author.username), createdAt: t.createdAt, createdSec: Math.floor(new Date(t.createdAt).getTime() / 1000) || 0, isReplyTo: t.inReplyToUsername || null, replyToId: t.inReplyToId ? String(t.inReplyToId) : null, mentionIds: ((t.entities && t.entities.user_mentions) || []).map((u) => String(u.id_str || u.id || '')).filter((x) => /^\d+$/.test(x)) }))
+      return all.filter((t) => !t.retweeted_tweet && !/^RT @/.test(String(t.text || ''))).map((t) => ({ id: String(t.id), text: t.text, authorId: String(t.author && t.author.id), authorHandle: t.author && (t.author.userName || t.author.username), createdAt: t.createdAt, createdSec: Math.floor(new Date(t.createdAt).getTime() / 1000) || 0, isReplyTo: t.inReplyToUsername || null, replyToId: t.inReplyToId ? String(t.inReplyToId) : null, mentionIds: ((t.entities && t.entities.user_mentions) || []).map((u) => String(u.id_str || u.id || '')).filter((x) => /^\d+$/.test(x)), mentionUsers: ((t.entities && t.entities.user_mentions) || []).map((u) => ({ username: u.screen_name || u.name || '', providerId: String(u.id_str || u.id || '') })).filter((u) => /^\d+$/.test(u.providerId)) }))
         .filter((t) => t.id && t.authorId && t.authorId !== 'undefined' && String(t.authorHandle || '').toLowerCase() !== String(handle).toLowerCase());
     },
   };

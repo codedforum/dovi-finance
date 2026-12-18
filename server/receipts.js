@@ -49,7 +49,12 @@ function view(ctx, code, { count = true } = {}) {
     if (c) {
       const live = claims.view(ctx, c);
       snap.status = live.status; snap.claimedAt = live.claimedAt || null; snap.returnedAt = live.returnedAt || null;
-      if (live.chargedFeeMicro != null) snap.feeMicro = live.chargedFeeMicro;
+      snap.feeMicro = live.chargedFeeMicro != null ? live.chargedFeeMicro : (c.status === 'claimed' ? String(c.fee_micro || '0') : '0');
+      snap.txs = {
+        send: c.fund_tx || (snap.txs && snap.txs.send) || null,
+        claim: c.claim_tx || (snap.txs && snap.txs.claim) || null,
+        reclaim: c.reclaim_tx || (snap.txs && snap.txs.reclaim) || null,
+      };
     }
   } catch { /* keep the stored snapshot */ }
   return snap;

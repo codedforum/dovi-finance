@@ -84,13 +84,14 @@ test('every type sits in one group, a partial read leaves the rest, and an unkno
       seen.add(row.type);
     }
   }
-  assert.equal(seen.size, n.TYPES.length);
+  // shade-only types are pushed to the phone but never listed, so they are not in any group here
+  assert.equal(seen.size, n.TYPES.length - n.SHADE_ONLY.length);
   assert.ok(n.GROUPS.claims.includes('dm_failed') && n.GROUPS.claims.includes('dm_skipped'));
   assert.ok(n.GROUPS.security.includes('recovery'));
   assert.ok(n.GROUPS.money.includes('intent_updated'));
   assert.throws(() => notify(1, evt('nope')), /bad_notification_type/);
   assert.equal(n.markRead(db, 1, [made.system.id]), 1);
-  assert.equal(n.unreadCount(db, 1), n.TYPES.length - 1);
+  assert.equal(n.unreadCount(db, 1), n.TYPES.length - n.SHADE_ONLY.length - 1);
   assert.equal(n.listNotifications(db, 1, { limit: 100 }).find((x) => x.id === made.payment_received.id).read, false);
 });
 

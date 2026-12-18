@@ -1,7 +1,7 @@
-import { api } from './api.js?v=22c82d45fc';
-import { esc } from './format.js?v=22c82d45fc';
-import { copy, errorText, toast } from './ui.js?v=22c82d45fc';
-import { confetti } from './fx.js?v=22c82d45fc';
+import { api } from './api.js?v=dbf246e27a';
+import { esc } from './format.js?v=dbf246e27a';
+import { copy, errorText, toast } from './ui.js?v=dbf246e27a';
+import { confetti } from './fx.js?v=dbf246e27a';
 
 const IC = {
   x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.9 2H22l-7.6 8.7L23 22h-6.9l-5.4-7-6.2 7H1.4l8.1-9.3L1 2h7.1l4.9 6.4L18.9 2Zm-1.2 18h1.9L6.4 3.9H4.4L17.7 20Z" fill="currentColor" stroke="none"/></svg>',
