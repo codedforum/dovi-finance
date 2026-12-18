@@ -1,9 +1,9 @@
-import { api } from './api.js?v=dbf246e27a';
-import { esc } from './format.js?v=dbf246e27a';
-import { icon, iconTile } from './icons.js?v=dbf246e27a';
-import { busy, copy, errorText, sheet, toast } from './ui.js?v=dbf246e27a';
-import { backBar } from './flow.js?v=dbf246e27a';
-import { confetti } from './fx.js?v=dbf246e27a';
+import { api } from './api.js?v=8be0a82316';
+import { esc } from './format.js?v=8be0a82316';
+import { icon, iconTile } from './icons.js?v=8be0a82316';
+import { busy, copy, errorText, sheet, toast } from './ui.js?v=8be0a82316';
+import { backBar } from './flow.js?v=8be0a82316';
+import { confetti } from './fx.js?v=8be0a82316';
 
 const STATUS_LABEL = { active: 'Active', blocked: 'Frozen', deactivated: 'Used', fraud: 'Flagged' };
 

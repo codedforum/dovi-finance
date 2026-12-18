@@ -1,15 +1,15 @@
-import { openAddMoney } from './addmoney.js?v=dbf246e27a';
-import { openNairaOnramp } from './onramp.js?v=dbf246e27a';
-import { nairaOptions, openNairaSell } from './naira.js?v=dbf246e27a';
-import { openBills } from './bills.js?v=dbf246e27a';
-import { openTxDetail, openDetail } from './activity.js?v=dbf246e27a';
-import { api } from './api.js?v=dbf246e27a';
-import { microToDecimal } from './send.js?v=dbf246e27a';
-import { esc, usd, timeAgo, safeHref } from './format.js?v=dbf246e27a';
-import { sheet, copy, toast, errorText } from './ui.js?v=dbf246e27a';
-import { chipsHtml } from './chains.js?v=dbf246e27a';
-import { particles, countUp } from './fx.js?v=dbf246e27a';
-import { icon, iconTile } from './icons.js?v=dbf246e27a';
+import { openAddMoney } from './addmoney.js?v=8be0a82316';
+import { openNairaOnramp } from './onramp.js?v=8be0a82316';
+import { nairaOptions, openNairaSell } from './naira.js?v=8be0a82316';
+import { openBills } from './bills.js?v=8be0a82316';
+import { openTxDetail, openDetail } from './activity.js?v=8be0a82316';
+import { api } from './api.js?v=8be0a82316';
+import { microToDecimal } from './send.js?v=8be0a82316';
+import { esc, usd, timeAgo, safeHref } from './format.js?v=8be0a82316';
+import { sheet, copy, toast, errorText } from './ui.js?v=8be0a82316';
+import { chipsHtml } from './chains.js?v=8be0a82316';
+import { particles, countUp } from './fx.js?v=8be0a82316';
+import { icon, iconTile } from './icons.js?v=8be0a82316';
 
 let notifHandler = null;
 let liveTimer = null;

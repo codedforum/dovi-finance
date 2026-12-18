@@ -13,6 +13,7 @@ function makeCdpExecutor(cfg, env = process.env) {
   return {
     mode: 'cdp',
     async address() { return (await account()).address; },
+    async ethBalanceWei() { const a = await account(); return pc.getBalance({ address: a.address }); },
     async createClaimFor({ payer, id, recipientHash, amountMicro, expiry }) {
       const a = await account();
       const data = encodeFunctionData({ abi, functionName: 'createClaimFor', args: [payer, id, recipientHash, BigInt(amountMicro), BigInt(expiry)] });

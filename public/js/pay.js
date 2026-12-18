@@ -1,7 +1,7 @@
-import { api } from './api.js?v=dbf246e27a';
-import { esc, usd, validAmount } from './format.js?v=dbf246e27a';
-import { $, errorText, toast, copy } from './ui.js?v=dbf246e27a';
-import { avatarHtml, wireAvatars, fmtCount } from './people.js?v=dbf246e27a';
+import { api } from './api.js?v=8be0a82316';
+import { esc, usd, validAmount } from './format.js?v=8be0a82316';
+import { $, errorText, toast, copy } from './ui.js?v=8be0a82316';
+import { avatarHtml, wireAvatars, fmtCount } from './people.js?v=8be0a82316';
 
 const view = $('#view');
 api('/api/public/cdp-config').then((c) => { const n = document.getElementById('net'); if (n && c) { n.lastChild.textContent = c.testnet ? 'Test network' : 'Base'; n.classList.toggle('test', !!c.testnet); } }).catch(() => {});

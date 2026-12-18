@@ -1,11 +1,11 @@
-import { api } from './api.js?v=dbf246e27a';
-import { esc, usd, fmtDateTime, validAmount } from './format.js?v=dbf246e27a';
-import { busy, copy, errorText, toast, sheet } from './ui.js?v=dbf246e27a';
-import { nairaOptions, openNairaSell } from './naira.js?v=dbf246e27a';
-import { openChainWithdraw } from './chainwithdraw.js?v=dbf246e27a';
-import { backBar, linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=dbf246e27a';
-import { openTxDetail } from './activity.js?v=dbf246e27a';
-import { confetti } from './fx.js?v=dbf246e27a';
+import { api } from './api.js?v=8be0a82316';
+import { esc, usd, fmtDateTime, validAmount } from './format.js?v=8be0a82316';
+import { busy, copy, errorText, toast, sheet } from './ui.js?v=8be0a82316';
+import { nairaOptions, openNairaSell } from './naira.js?v=8be0a82316';
+import { openChainWithdraw } from './chainwithdraw.js?v=8be0a82316';
+import { backBar, linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=8be0a82316';
+import { openTxDetail } from './activity.js?v=8be0a82316';
+import { confetti } from './fx.js?v=8be0a82316';
 
 const WD_ART = '<svg class="lk-art" viewBox="0 0 120 120" fill="none" aria-hidden="true">'
   + '<circle cx="60" cy="60" r="46" stroke="rgba(36,228,125,.24)" stroke-width="1.5" stroke-dasharray="4 6" class="lk-orbit"/>'

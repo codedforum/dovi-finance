@@ -1,8 +1,8 @@
 'use strict';
-import { api } from './api.js?v=dbf246e27a';
-import { esc, timeAgo } from './format.js?v=dbf246e27a';
-import { busy, copy, errorText, toast, $, $$ } from './ui.js?v=dbf246e27a';
-import { signInSheet, consumeLoginError } from './signin.js?v=dbf246e27a';
+import { api } from './api.js?v=8be0a82316';
+import { esc, timeAgo } from './format.js?v=8be0a82316';
+import { busy, copy, errorText, toast, $, $$ } from './ui.js?v=8be0a82316';
+import { signInSheet, consumeLoginError } from './signin.js?v=8be0a82316';
 
 const panel = $('#panel');
 let tab = 'keys';

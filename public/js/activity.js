@@ -1,11 +1,11 @@
-import { downloadReceipt } from './receipt.js?v=dbf246e27a';
-import { api, until } from './api.js?v=dbf246e27a';
-import * as wallet from './wallet.js?v=dbf246e27a';
-import { esc, usd, timeAgo, inTime, fmtDateTime } from './format.js?v=dbf246e27a';
-import { busy, copy, errorText, toast, sheet } from './ui.js?v=dbf246e27a';
-import { recipientCard, wireAvatars } from './people.js?v=dbf246e27a';
-import { particles } from './fx.js?v=dbf246e27a';
-import { openPotEvent } from './pots.js?v=dbf246e27a';
+import { downloadReceipt } from './receipt.js?v=8be0a82316';
+import { api, until } from './api.js?v=8be0a82316';
+import * as wallet from './wallet.js?v=8be0a82316';
+import { esc, usd, timeAgo, inTime, fmtDateTime } from './format.js?v=8be0a82316';
+import { busy, copy, errorText, toast, sheet } from './ui.js?v=8be0a82316';
+import { recipientCard, wireAvatars } from './people.js?v=8be0a82316';
+import { particles } from './fx.js?v=8be0a82316';
+import { openPotEvent } from './pots.js?v=8be0a82316';
 
 const STATUS = { funded: 'Waiting to be claimed', expired: 'Expired', claimed: 'Claimed', returned: 'Taken back', draft: 'Not sent' };
 const KIND = {

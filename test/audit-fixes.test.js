@@ -341,3 +341,40 @@ test('stocknav sparks points match 1D series points and changePct', async () => 
   const computedPct = Math.round(((arr[arr.length - 1] - arr[0]) / arr[0]) * 10000) / 100;
   assert.equal(computedPct, sr.changePct);
 });
+
+test('admin overview includes executor ETH/USDC telemetry and lowGas threshold', async (t) => {
+  const s = await bootApp();
+  t.after(() => s.close());
+
+  const adminId = 'email:admin@dovi.test';
+  user(s.ctx, adminId, [['email', 'admin@dovi.test', 'admin@dovi.test']]);
+
+  // Without executor -> executor is null
+  const r0 = await s.call('GET', '/api/admin/overview', { identity: adminId });
+  assert.equal(r0.status, 200);
+  const j0 = await r0.json();
+  assert.equal(j0.executor, null);
+
+  // Low ETH balance (< 0.0002 ETH = 200000000000000 wei) -> lowGas: true
+  s.ctx.executor = {
+    async address() { return ADDR.alice; },
+    async ethBalanceWei() { return 100000000000000n; },
+  };
+  s.ctx.chain.usdcBalance = async () => 5000000n;
+  const r1 = await s.call('GET', '/api/admin/overview', { identity: adminId });
+  assert.equal(r1.status, 200);
+  const j1 = await r1.json();
+  assert.equal(j1.executor.address, ADDR.alice);
+  assert.equal(j1.executor.eth, '0.00010');
+  assert.equal(j1.executor.estClaimsLeft, 20);
+  assert.equal(j1.executor.usdcMicro, '5000000');
+  assert.equal(j1.executor.lowGas, true);
+
+  // Healthy ETH balance (>= 0.0002 ETH) -> lowGas: false
+  s.ctx.executor.ethBalanceWei = async () => 1590000000000000n;
+  const r2 = await s.call('GET', '/api/admin/overview', { identity: adminId });
+  assert.equal(r2.status, 200);
+  const j2 = await r2.json();
+  assert.equal(j2.executor.eth, '0.00159');
+  assert.equal(j2.executor.lowGas, false);
+});

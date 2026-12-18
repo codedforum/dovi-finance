@@ -1,9 +1,9 @@
 // Admin Console: live overview, operator queue, announcements, user tools, and system health.
 // The server decides who is an admin and guards every route here.
-import { api } from './api.js?v=dbf246e27a';
-import { esc, timeAgo, usd } from './format.js?v=dbf246e27a';
-import { toast, sheet } from './ui.js?v=dbf246e27a';
-import { confetti } from './fx.js?v=dbf246e27a';
+import { api } from './api.js?v=8be0a82316';
+import { esc, timeAgo, usd } from './format.js?v=8be0a82316';
+import { copy, toast, sheet } from './ui.js?v=8be0a82316';
+import { confetti } from './fx.js?v=8be0a82316';
 
 const MAX = 200;
 const DAY = 86400000;
@@ -132,6 +132,7 @@ export async function renderAnnounce(root, session, { go }) {
     if (q.xq) rows.push({ key: 'x', title: q.xq + ' X ' + plural(q.xq, 'reply') + ' not sent yet', meta: 'The poster queued these, mark each one once it is live', count: q.xq, tab: 'queue', act: 'Open' });
     if (S.ov && S.ov.heldUsers) rows.push({ key: 'held', title: S.ov.heldUsers + ' ' + plural(S.ov.heldUsers, 'account') + ' on hold', meta: 'Sending is paused for them until you release the hold', count: S.ov.heldUsers, tab: 'users', act: 'Open' });
     if (S.sys && S.sys.rails && S.sys.rails.health && S.sys.rails.health.configured === false) rows.push({ key: 'rail', title: 'Naira rail is not configured', meta: 'Bills and naira payouts stay off until the keys are set', count: null, tab: 'system', act: 'Check' });
+    if (S.ov && S.ov.executor && S.ov.executor.lowGas) rows.push({ key: 'relay-gas', title: 'Gasless relay ETH is low (' + S.ov.executor.eth + ' ETH)', meta: 'Top up the executor wallet on Base so zero-gas claims keep working', count: S.ov.executor.estClaimsLeft != null ? '~' + S.ov.executor.estClaimsLeft : null, tab: 'overview', act: 'Check' });
     if (q.csp && q.csp > 0) rows.push({ key: 'csp', title: q.csp + ' blocked ' + plural(q.csp, 'request') + ' in the content security log', meta: 'A blocked script is a bug or an injection attempt, check the list', count: q.csp, tab: 'system', act: 'Check' });
     return rows;
   }
@@ -215,6 +216,23 @@ export async function renderAnnounce(root, session, { go }) {
       + '<button class="btn sm ghost" type="button" id="qa-rate">Push Naira rate</button>'
       + '<button class="btn sm ghost" type="button" id="qa-sweep">Sweep claims</button>'
       + '</div></section>'
+      + (ov.executor && ov.executor.address
+        ? '<section class="card" id="adm-relay">' + secHead('Gasless relay')
+          + '<div class="rows">'
+          + '<div class="r"><span>Base ETH</span><b style="' + (ov.executor.lowGas ? 'color:#b42318' : '') + '">'
+          + (ov.executor.eth != null ? esc(ov.executor.eth) + ' ETH' : 'Unavailable')
+          + (ov.executor.estClaimsLeft != null ? ' (~' + esc(String(ov.executor.estClaimsLeft)) + ' claims left)' : '')
+          + '</b></div>'
+          + (ov.executor.usdcMicro != null ? '<div class="r"><span>USDC reserve</span><b>' + esc(usd(ov.executor.usdcMicro)) + '</b></div>' : '')
+          + '<div class="r"><span>Executor wallet</span><span style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap">'
+          + '<code class="mono" style="font-size:12px">' + esc(ov.executor.address.slice(0, 8) + '...' + ov.executor.address.slice(-6)) + '</code>'
+          + '<button class="btn sm ghost" type="button" id="adm-exec-copy">Copy address</button>'
+          + '<a class="btn sm ghost" href="https://basescan.org/address/' + encodeURIComponent(ov.executor.address) + '" target="_blank" rel="noopener">Basescan</a>'
+          + '</span></div>'
+          + '</div>'
+          + (ov.executor.lowGas ? '<p class="err" role="alert" style="margin-top:8px">ETH balance is below 0.0002 ETH. Top up this Base address so zero-gas claim fallback stays active.</p>' : '')
+          + '</section>'
+        : '')
       + '<section class="card">' + secHead('Active users today', (ov.activeUsersToday || []).length)
       + (activeRows ? '<div class="listcard">' + activeRows + '</div>' : '<p class="note">No sign-ins recorded today yet.</p>')
       + '</section>'
@@ -226,6 +244,10 @@ export async function renderAnnounce(root, session, { go }) {
     panel.querySelectorAll('[data-open-user]').forEach((row) => row.addEventListener('click', () => openUser(row.dataset.openUser)));
     panel.querySelector('#qa-reward').addEventListener('click', openRewardSheet);
     panel.querySelector('#qa-announce').addEventListener('click', () => goTab('announce'));
+    const copyExec = panel.querySelector('#adm-exec-copy');
+    if (copyExec && ov.executor && ov.executor.address) {
+      copyExec.addEventListener('click', () => copy(ov.executor.address).then(() => toast({ title: 'Executor address copied', icon: '\u2713' })).catch(() => {}));
+    }
     panel.querySelector('#qa-rate').addEventListener('click', async (ev) => {
       const btn = ev.currentTarget; btn.disabled = true; btn.textContent = 'Sending...';
       try {

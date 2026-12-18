@@ -1,14 +1,14 @@
-import { mountRecovery } from './recovery.js?v=dbf246e27a';
-import { api } from './api.js?v=dbf246e27a';
-import * as wallet from './wallet.js?v=dbf246e27a';
-import { esc, usd, fmtDateTime, timeAgo } from './format.js?v=dbf246e27a';
-import { sheet, copy, toast, errorText, logo, busy } from './ui.js?v=dbf246e27a';
-import { avatarHtml, wireAvatars, fmtCount } from './people.js?v=dbf246e27a';
-import { reportSheet } from './more.js?v=dbf246e27a';
-import { mountMyData } from './mydata.js?v=dbf246e27a';
-import { isBusiness, setWorkspace } from './workspace.js?v=dbf246e27a';
-import { setPinFromAccount, changePin } from './lock.js?v=dbf246e27a';
-import { addPasskey, passkeySupported } from './passkey.js?v=dbf246e27a';
+import { mountRecovery } from './recovery.js?v=8be0a82316';
+import { api } from './api.js?v=8be0a82316';
+import * as wallet from './wallet.js?v=8be0a82316';
+import { esc, usd, fmtDateTime, timeAgo } from './format.js?v=8be0a82316';
+import { sheet, copy, toast, errorText, logo, busy } from './ui.js?v=8be0a82316';
+import { avatarHtml, wireAvatars, fmtCount } from './people.js?v=8be0a82316';
+import { reportSheet } from './more.js?v=8be0a82316';
+import { mountMyData } from './mydata.js?v=8be0a82316';
+import { isBusiness, setWorkspace } from './workspace.js?v=8be0a82316';
+import { setPinFromAccount, changePin } from './lock.js?v=8be0a82316';
+import { addPasskey, passkeySupported } from './passkey.js?v=8be0a82316';
 
 const NAMES = { x: 'X', email: 'Email', google: 'Google', telegram: 'Telegram' };
 const KL = { topup: 'Added via', claim_funded: 'Sent to', claim_sent: 'Claimed by', claim_returned: 'Taken back from', claim_expired: 'Expired, sent to', claim_received: 'Received', send: 'Sent to', receive: 'Received', withdraw: 'Withdrew to' };

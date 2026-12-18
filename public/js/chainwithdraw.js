@@ -1,7 +1,7 @@
-import { api } from './api.js?v=dbf246e27a';
-import { esc, usd, validAmount } from './format.js?v=dbf246e27a';
-import { sheet, busy, copy, errorText, toast } from './ui.js?v=dbf246e27a';
-import { linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=dbf246e27a';
+import { api } from './api.js?v=8be0a82316';
+import { esc, usd, validAmount } from './format.js?v=8be0a82316';
+import { sheet, busy, copy, errorText, toast } from './ui.js?v=8be0a82316';
+import { linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=8be0a82316';
 
 const short = (a) => a.slice(0, 6) + '…' + a.slice(-4);
 

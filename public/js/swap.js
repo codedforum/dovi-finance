@@ -1,8 +1,8 @@
-import { api, until } from './api.js?v=dbf246e27a';
-import { esc } from './format.js?v=dbf246e27a';
-import * as wallet from './wallet.js?v=dbf246e27a';
-import { sheet, busy, errorText } from './ui.js?v=dbf246e27a';
-import { linesHtml, stepsHtml, stepper, okSheet, failFoot } from './flow.js?v=dbf246e27a';
+import { api, until } from './api.js?v=8be0a82316';
+import { esc } from './format.js?v=8be0a82316';
+import * as wallet from './wallet.js?v=8be0a82316';
+import { sheet, busy, errorText } from './ui.js?v=8be0a82316';
+import { linesHtml, stepsHtml, stepper, okSheet, failFoot } from './flow.js?v=8be0a82316';
 
 let NET = 'Base';
 api('/api/public/cdp-config').then((c) => { NET = c && c.testnet ? 'Base Sepolia' : 'Base'; }).catch(() => {});

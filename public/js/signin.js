@@ -1,9 +1,9 @@
-import { api } from './api.js?v=dbf246e27a';
-import * as wallet from './wallet.js?v=dbf246e27a';
-import { sheet, busy, errorText, logo, toast } from './ui.js?v=dbf246e27a';
-import { esc } from './format.js?v=dbf246e27a';
-import { icon } from './icons.js?v=dbf246e27a';
-import { passkeySupported, signInWithPasskey, passkeyErrorText } from './passkey.js?v=dbf246e27a';
+import { api } from './api.js?v=8be0a82316';
+import * as wallet from './wallet.js?v=8be0a82316';
+import { sheet, busy, errorText, logo, toast } from './ui.js?v=8be0a82316';
+import { esc } from './format.js?v=8be0a82316';
+import { icon } from './icons.js?v=8be0a82316';
+import { passkeySupported, signInWithPasskey, passkeyErrorText } from './passkey.js?v=8be0a82316';
 
 const LOGIN_WHY = {
   identity_taken: 'That X account is already linked to another DOVI account.',

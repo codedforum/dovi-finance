@@ -1,13 +1,13 @@
 // Borrow: supply stocks as collateral, borrow USDC against them, repay and withdraw.
 // Every call is prepared by the server from a fresh on chain read and signed only by the
 // person's own wallet, through the same PIN gate as a send.
-import { api } from './api.js?v=dbf246e27a';
-import { esc } from './format.js?v=dbf246e27a';
-import { backBar, linesHtml } from './flow.js?v=dbf246e27a';
-import { confetti } from './fx.js?v=dbf246e27a';
-import { busy, errorText, sheet, toast } from './ui.js?v=dbf246e27a';
-import * as wallet from './wallet.js?v=dbf246e27a';
-import { icon } from './icons.js?v=dbf246e27a';
+import { api } from './api.js?v=8be0a82316';
+import { esc } from './format.js?v=8be0a82316';
+import { backBar, linesHtml } from './flow.js?v=8be0a82316';
+import { confetti } from './fx.js?v=8be0a82316';
+import { busy, errorText, sheet, toast } from './ui.js?v=8be0a82316';
+import * as wallet from './wallet.js?v=8be0a82316';
+import { icon } from './icons.js?v=8be0a82316';
 
 const COIN = '<svg viewBox="0 0 120 120" fill="none" aria-hidden="true" class="lk-art">'
   + '<circle cx="60" cy="60" r="46" stroke="rgba(36,228,125,.24)" stroke-width="1.5" stroke-dasharray="4 6" class="lk-orbit"/>'

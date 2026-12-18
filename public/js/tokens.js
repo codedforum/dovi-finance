@@ -1,9 +1,9 @@
-import { api, until, ApiError } from './api.js?v=dbf246e27a';
-import { esc, timeAgo } from './format.js?v=dbf246e27a';
-import * as wallet from './wallet.js?v=dbf246e27a';
-import { sheet, busy, copy, errorText, toast } from './ui.js?v=dbf246e27a';
-import { openSwap, swapOptions } from './swap.js?v=dbf246e27a';
-import { linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=dbf246e27a';
+import { api, until, ApiError } from './api.js?v=8be0a82316';
+import { esc, timeAgo } from './format.js?v=8be0a82316';
+import * as wallet from './wallet.js?v=8be0a82316';
+import { sheet, busy, copy, errorText, toast } from './ui.js?v=8be0a82316';
+import { openSwap, swapOptions } from './swap.js?v=8be0a82316';
+import { linesHtml, stepsHtml, stepper, sendAndConfirm, okSheet, failFoot } from './flow.js?v=8be0a82316';
 
 let NET = 'Base';
 let TESTNET = false;

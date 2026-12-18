@@ -4,7 +4,7 @@
    - Only same-origin, versioned static files (?v=<hash>) and fixed brand images are cached.
    - Every /api, /mcp, auth and dynamic route goes straight to the network: we do not call respondWith for them.
    - Page navigations are network only; the offline page is shown only when the network fails. */
-const STAMP = '?v=dbf246e27a';
+const STAMP = '?v=8be0a82316';
 const VERSION = STAMP.slice(3);
 const CACHE = 'dovi-static-' + VERSION;
 const OFFLINE_URL = '/offline.html' + STAMP;

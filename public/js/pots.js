@@ -1,12 +1,12 @@
 // Pots: named sub balances. A pot either sits in the books alone or is backed by a claim on Base
 // that holds the money until it is withdrawn or refunded. The screen is a list plus one pot at a
 // time, and #pots/<id> is a real address so a pot can be linked and the back button works.
-import { api } from './api.js?v=dbf246e27a';
-import { esc, usd, validAmount } from './format.js?v=dbf246e27a';
-import { busy, errorText, toast, sheet } from './ui.js?v=dbf246e27a';
-import { backBar } from './flow.js?v=dbf246e27a';
-import { confetti } from './fx.js?v=dbf246e27a';
-import * as wallet from './wallet.js?v=dbf246e27a';
+import { api } from './api.js?v=8be0a82316';
+import { esc, usd, validAmount } from './format.js?v=8be0a82316';
+import { busy, errorText, toast, sheet } from './ui.js?v=8be0a82316';
+import { backBar } from './flow.js?v=8be0a82316';
+import { confetti } from './fx.js?v=8be0a82316';
+import * as wallet from './wallet.js?v=8be0a82316';
 
 const naira = (kobo) => '\u20a6' + (Number(kobo || 0) / 100).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const money = (micro, cur) => (String(cur || 'USD').toUpperCase() === 'NGN' ? naira(micro) : usd(micro));

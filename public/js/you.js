@@ -1,8 +1,8 @@
-import { api } from './api.js?v=dbf246e27a';
-import { icon, iconTile } from './icons.js?v=dbf246e27a';
-import { esc } from './format.js?v=dbf246e27a';
-import * as wallet from './wallet.js?v=dbf246e27a';
-import { avatarHtml, wireAvatars } from './people.js?v=dbf246e27a';
+import { api } from './api.js?v=8be0a82316';
+import { icon, iconTile } from './icons.js?v=8be0a82316';
+import { esc } from './format.js?v=8be0a82316';
+import * as wallet from './wallet.js?v=8be0a82316';
+import { avatarHtml, wireAvatars } from './people.js?v=8be0a82316';
 
 function initials(name, handle) {
   const s = String(name || handle || '').replace(/^@/, '').trim();
@@ -59,7 +59,7 @@ export async function renderYou(root, session, { go }) {
     if (k === 'install') return;
     if (k === 'passkey') {
       try {
-        const m = await import('./passkey.js?v=dbf246e27a');
+        const m = await import('./passkey.js?v=8be0a82316');
         await m.addPasskey({ root });
         const n = await m.passkeyCount().catch(() => null);
         if (n != null) { const a = root.querySelector('#pkst'); const b = root.querySelector('#pkrow'); if (a) a.textContent = n ? 'Ready' : 'Add'; if (b) b.textContent = n ? 'Ready' : 'Add'; }
@@ -67,12 +67,12 @@ export async function renderYou(root, session, { go }) {
       return;
     }
     if (k === 'mydata') {
-      const { openMyData } = await import('./mydata.js?v=dbf246e27a');
+      const { openMyData } = await import('./mydata.js?v=8be0a82316');
       if (typeof openMyData === 'function') return openMyData(session);
       return go('account');
     }
     if (k === 'report') {
-      const { reportSheet } = await import('./more.js?v=dbf246e27a');
+      const { reportSheet } = await import('./more.js?v=8be0a82316');
       return reportSheet();
     }
     if (k === 'signout') { try { await wallet.signOut(); } catch { /* sign out is best effort */ } location.href = '/'; return; }
@@ -87,7 +87,7 @@ export async function renderYou(root, session, { go }) {
     }
   }).catch(() => {});
   api('/api/me').then((m) => { const a = root.querySelector('#you-announce'); if (a && m && m.admin === true) a.hidden = false; }).catch(() => {});
-  import('./passkey.js?v=dbf246e27a').then((m) => m.passkeyCount()).then((n) => { const a = root.querySelector('#pkst'); const b = root.querySelector('#pkrow'); if (a) a.textContent = n ? 'Ready' : 'Add'; if (b) b.textContent = n ? 'Ready' : 'Add'; }).catch(() => {});
+  import('./passkey.js?v=8be0a82316').then((m) => m.passkeyCount()).then((n) => { const a = root.querySelector('#pkst'); const b = root.querySelector('#pkrow'); if (a) a.textContent = n ? 'Ready' : 'Add'; if (b) b.textContent = n ? 'Ready' : 'Add'; }).catch(() => {});
   api('/api/public/cdp-config').then((c) => {
     const el = root.querySelector('#ylogin');
     if (!el || !root.isConnected || !c) return;

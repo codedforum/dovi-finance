@@ -1,4 +1,4 @@
-import { api } from './api.js?v=dbf246e27a';
+import { api } from './api.js?v=8be0a82316';
 
 /* A workspace is the lens on the same account: personal money, or the business tools.
    It is stored on the server so the choice follows the person between devices. */

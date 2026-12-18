@@ -1,9 +1,9 @@
-import { api } from './api.js?v=dbf246e27a';
-import * as wallet from './wallet.js?v=dbf246e27a';
-import { esc } from './format.js?v=dbf246e27a';
-import { icon, iconTile } from './icons.js?v=dbf246e27a';
-import { sheet, busy, errorText, toast } from './ui.js?v=dbf246e27a';
-import { avatarHtml, wireAvatars } from './people.js?v=dbf246e27a';
+import { api } from './api.js?v=8be0a82316';
+import * as wallet from './wallet.js?v=8be0a82316';
+import { esc } from './format.js?v=8be0a82316';
+import { icon, iconTile } from './icons.js?v=8be0a82316';
+import { sheet, busy, errorText, toast } from './ui.js?v=8be0a82316';
+import { avatarHtml, wireAvatars } from './people.js?v=8be0a82316';
 
 /* The bar holds five things, so everything else lives here.
 

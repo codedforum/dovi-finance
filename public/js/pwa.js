@@ -1,7 +1,7 @@
 // DOVI app layer: service worker, install sheet, update toast, standalone polish and phone notifications.
 // Loaded on every page. Never runs over sign-in, payment or claim flows.
-import { esc } from './format.js?v=dbf246e27a';
-import { api } from './api.js?v=dbf246e27a';
+import { esc } from './format.js?v=8be0a82316';
+import { api } from './api.js?v=8be0a82316';
 
 const LS = (() => { try { const k = '__dovi_t'; localStorage.setItem(k, '1'); localStorage.removeItem(k); return localStorage; } catch { return null; } })();
 const get = (k) => (LS ? LS.getItem(k) : null);
@@ -24,7 +24,7 @@ const html = document.documentElement;
 /* ---------- styles ---------- */
 function ensureCss() {
   if (document.querySelector('link[data-pwa-css]')) return;
-  const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = '/pwa.css?v=dbf246e27a'; l.dataset.pwaCss = '1'; document.head.appendChild(l);
+  const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = '/pwa.css?v=8be0a82316'; l.dataset.pwaCss = '1'; document.head.appendChild(l);
 }
 
 /* ---------- standalone polish ---------- */

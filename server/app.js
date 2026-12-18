@@ -1474,6 +1474,7 @@ function createApp(ctx) {
     return { banner, users, recent: recentOut };
   });
 
+  let execCache = null;
   admin('GET', '/api/admin/overview', async () => {
     const now = ctx.now ? ctx.now() : Date.now();
     const d0 = new Date(now);
@@ -1503,7 +1504,34 @@ function createApp(ctx) {
       .map((r) => ({ handle: r.handle || r.code, code: r.code, referrals: Number(r.total) }));
     let ngnRate = null;
     try { const q = await require('./fx').ngnQuote(ctx); if (q && q.rate) ngnRate = Math.round(Number(q.rate)); } catch { /* fx optional */ }
-    return { totalUsers, newToday, new24h, activeToday, active24h, txToday, activeTxToday, pushSubs, referredUsers, heldUsers, openClaims, waitlistCount, ngnRate, activeUsersToday, activeUsers24h, recentSignups, topReferrers };
+    let executor = null;
+    if (ctx.executor && typeof ctx.executor.address === 'function') {
+      const freshCache = ctx.cfg.doviEnv !== 'test' && execCache && (now - execCache.at < 60_000);
+      if (freshCache) executor = execCache.data;
+      else {
+        try {
+          const timeout5s = () => new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 5000));
+          const address = await Promise.race([ctx.executor.address(), timeout5s()]);
+          const wei = typeof ctx.executor.ethBalanceWei === 'function'
+            ? await Promise.race([ctx.executor.ethBalanceWei(), timeout5s()]).catch(() => null)
+            : null;
+          const usdcMicro = ctx.chain && typeof ctx.chain.usdcBalance === 'function'
+            ? await Promise.race([ctx.chain.usdcBalance(address), timeout5s()]).catch(() => null)
+            : null;
+          const ethWeiBig = wei != null ? BigInt(wei) : null;
+          executor = {
+            address,
+            ethWei: ethWeiBig != null ? ethWeiBig.toString() : null,
+            eth: ethWeiBig != null ? (Number(ethWeiBig) / 1e18).toFixed(5) : null,
+            usdcMicro: usdcMicro != null ? BigInt(usdcMicro).toString() : null,
+            estClaimsLeft: ethWeiBig != null ? Math.floor(Number(ethWeiBig) / 5e12) : null,
+            lowGas: ethWeiBig != null ? ethWeiBig < 200000000000000n : false,
+          };
+          if (ctx.cfg.doviEnv !== 'test') execCache = { at: now, data: executor };
+        } catch { /* executor telemetry optional */ }
+      }
+    }
+    return { totalUsers, newToday, new24h, activeToday, active24h, txToday, activeTxToday, pushSubs, referredUsers, heldUsers, openClaims, waitlistCount, ngnRate, executor, activeUsersToday, activeUsers24h, recentSignups, topReferrers };
   });
 
   admin('POST', '/api/admin/rate-push', async ({ user }) => {

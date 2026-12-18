@@ -1,8 +1,8 @@
-import { esc, usd } from './format.js?v=dbf246e27a';
-import { sheet, copy, toast, errorText } from './ui.js?v=dbf246e27a';
-import * as wallet from './wallet.js?v=dbf246e27a';
-import { until } from './api.js?v=dbf246e27a';
-import { particles, confetti } from './fx.js?v=dbf246e27a';
+import { esc, usd } from './format.js?v=8be0a82316';
+import { sheet, copy, toast, errorText } from './ui.js?v=8be0a82316';
+import * as wallet from './wallet.js?v=8be0a82316';
+import { until } from './api.js?v=8be0a82316';
+import { particles, confetti } from './fx.js?v=8be0a82316';
 
 export function backBar(title, sub, help, { back = 'home', backLabel = 'Home' } = {}) {
   return '<div class="pghead"><div class="pgtop"><a class="back" href="#' + esc(back) + '" aria-label="Back to ' + esc(backLabel) + '">&larr; ' + esc(backLabel) + '</a>' + (help ? '<a class="back" href="/help#' + esc(help) + '" target="_blank" rel="noopener">How it works</a>' : '') + '</div><h1>' + esc(title) + '</h1>' + (sub ? '<p class="hint">' + esc(sub) + '</p>' : '') + '</div>';

@@ -1,9 +1,9 @@
-import { api } from './api.js?v=dbf246e27a';
-import { esc, usd, timeAgo } from './format.js?v=dbf246e27a';
-import { approve as approveSend, review, previewHtml, successHtml, microToDecimal } from './send.js?v=dbf246e27a';
-import { busy, copy, errorText, toast } from './ui.js?v=dbf246e27a';
-import { openAddMoney } from './addmoney.js?v=dbf246e27a';
-import { nairaOptions, openNairaSell } from './naira.js?v=dbf246e27a';
+import { api } from './api.js?v=8be0a82316';
+import { esc, usd, timeAgo } from './format.js?v=8be0a82316';
+import { approve as approveSend, review, previewHtml, successHtml, microToDecimal } from './send.js?v=8be0a82316';
+import { busy, copy, errorText, toast } from './ui.js?v=8be0a82316';
+import { openAddMoney } from './addmoney.js?v=8be0a82316';
+import { nairaOptions, openNairaSell } from './naira.js?v=8be0a82316';
 
 const I = {
   wallet: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3"/><path d="M4 7.5V17a2 2 0 0 0 2 2h12.5a1.5 1.5 0 0 0 1.5-1.5v-8A1.5 1.5 0 0 0 18.5 8H6.5A2.5 2.5 0 0 1 4 5.5"/><circle cx="16" cy="13.5" r="1.1"/></svg>',

@@ -1,11 +1,11 @@
-import { api, until } from './api.js?v=dbf246e27a';
-import * as wallet from './wallet.js?v=dbf246e27a';
-import { signInSheet, consumeLoginError } from './signin.js?v=dbf246e27a';
-import { esc, usd, inTime, fmtDateTime } from './format.js?v=dbf246e27a';
-import { busy, errorText, $ } from './ui.js?v=dbf246e27a';
-import { avatarHtml, wireAvatars, recipientCard } from './people.js?v=dbf246e27a';
-import { particles, countUp } from './fx.js?v=dbf246e27a';
-import { downloadReceipt } from './receipt.js?v=dbf246e27a';
+import { api, until } from './api.js?v=8be0a82316';
+import * as wallet from './wallet.js?v=8be0a82316';
+import { signInSheet, consumeLoginError } from './signin.js?v=8be0a82316';
+import { esc, usd, inTime, fmtDateTime } from './format.js?v=8be0a82316';
+import { busy, errorText, $ } from './ui.js?v=8be0a82316';
+import { avatarHtml, wireAvatars, recipientCard } from './people.js?v=8be0a82316';
+import { particles, countUp } from './fx.js?v=8be0a82316';
+import { downloadReceipt } from './receipt.js?v=8be0a82316';
 
 consumeLoginError();
 const id = (location.pathname.match(/\/claim\/(0x[0-9a-f]{64})/) || location.pathname.match(/\/c\/([2-9a-hj-km-np-zA-HJ-NP-Z]{8})$/) || [])[1];

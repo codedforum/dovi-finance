@@ -1,6 +1,6 @@
-import { api } from './api.js?v=dbf246e27a';
-import { esc } from './format.js?v=dbf246e27a';
-import { logo } from './ui.js?v=dbf246e27a';
+import { api } from './api.js?v=8be0a82316';
+import { esc } from './format.js?v=8be0a82316';
+import { logo } from './ui.js?v=8be0a82316';
 
 let cache = null;
 export async function loadChains() { if (!cache) cache = await api('/api/chains'); return cache; }

@@ -1,8 +1,8 @@
 // What DOVI has announced: the full text of each announcement notification, newest first.
 // A push or a bell item for an announcement opens here (#news), so tapping it always shows something.
-import { api } from './api.js?v=dbf246e27a';
-import { esc, timeAgo } from './format.js?v=dbf246e27a';
-import { iconTile } from './icons.js?v=dbf246e27a';
+import { api } from './api.js?v=8be0a82316';
+import { esc, timeAgo } from './format.js?v=8be0a82316';
+import { iconTile } from './icons.js?v=8be0a82316';
 
 export async function renderNews(root) {
   root.innerHTML = '<div class="ann"><div class="ann-top"><div>' + iconTile('bell', 'gold') + '</div><div class="grow"><h2 class="sec" style="margin:0">News from DOVI</h2><p class="note" style="margin:2px 0 0">Product announcements. You can turn these off in Account, Notifications.</p></div></div><div id="news-list"><div class="skeleton" style="height:64px"></div></div></div>';

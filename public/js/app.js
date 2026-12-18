@@ -1,26 +1,26 @@
-import { api } from './api.js?v=dbf246e27a';
-import { esc as escHtml } from './format.js?v=dbf246e27a';
-import * as wallet from './wallet.js?v=dbf246e27a';
-import { signInSheet, announceLoginError } from './signin.js?v=dbf246e27a';
-import { renderHome } from './home.js?v=dbf246e27a';
-import { renderAccount, openAccountSheet, loadAccount, setTopAvatar } from './account.js?v=dbf246e27a';
-import { renderMore, GROUPS as MORE_GROUPS } from './more.js?v=dbf246e27a';
-import { icon } from './icons.js?v=dbf246e27a';
-import { offerPasskey } from './passkey.js?v=dbf246e27a';
-import { loadWorkspace } from './workspace.js?v=dbf246e27a';
-import { startNotifications, openPanel } from './notify.js?v=dbf246e27a';
-import { $, $$, toast, errorText, closeAllSheets } from './ui.js?v=dbf246e27a';
+import { api } from './api.js?v=8be0a82316';
+import { esc as escHtml } from './format.js?v=8be0a82316';
+import * as wallet from './wallet.js?v=8be0a82316';
+import { signInSheet, announceLoginError } from './signin.js?v=8be0a82316';
+import { renderHome } from './home.js?v=8be0a82316';
+import { renderAccount, openAccountSheet, loadAccount, setTopAvatar } from './account.js?v=8be0a82316';
+import { renderMore, GROUPS as MORE_GROUPS } from './more.js?v=8be0a82316';
+import { icon } from './icons.js?v=8be0a82316';
+import { offerPasskey } from './passkey.js?v=8be0a82316';
+import { loadWorkspace } from './workspace.js?v=8be0a82316';
+import { startNotifications, openPanel } from './notify.js?v=8be0a82316';
+import { $, $$, toast, errorText, closeAllSheets } from './ui.js?v=8be0a82316';
 
-const renderMyDataScreen = (root) => { root.innerHTML = '<div class="page"><div class="pghead"><h1>Your data</h1></div><div id="mydata"></div></div>'; return import('./mydata.js?v=dbf246e27a').then((m) => m.mountMyData(root)); };
-const renderBillsScreen = async (root, sess, nav) => { const m0 = await later('money'); await m0.renderMoney(root, sess, nav); const m = await import('./bills.js?v=dbf246e27a'); m.openBills(sess, {}); };
+const renderMyDataScreen = (root) => { root.innerHTML = '<div class="page"><div class="pghead"><h1>Your data</h1></div><div id="mydata"></div></div>'; return import('./mydata.js?v=8be0a82316').then((m) => m.mountMyData(root)); };
+const renderBillsScreen = async (root, sess, nav) => { const m0 = await later('money'); await m0.renderMoney(root, sess, nav); const m = await import('./bills.js?v=8be0a82316'); m.openBills(sess, {}); };
 /* Heavy screens load on the first tap instead of before the app can paint. The entry graph used to
    preload every module in the product, so a phone paid for Stocks, Borrow, Pots and the admin
    console before it could show a balance. The path is built from a variable on purpose: the
    preload list is generated from literal imports, and these must stay out of it. */
-const lazy = (file, name) => (root, ...rest) => import('./' + file + '.js?v=dbf246e27a').then((m) => m[name](root, ...rest));
+const lazy = (file, name) => (root, ...rest) => import('./' + file + '.js?v=8be0a82316').then((m) => m[name](root, ...rest));
 /* Screens that only exist after a tap are loaded then, not before the first paint. The path is
    built from a variable on purpose: the preload list is generated from literal imports. */
-const later = (file) => import('./' + file + '.js?v=dbf246e27a');
+const later = (file) => import('./' + file + '.js?v=8be0a82316');
 const SCREENS = { news: lazy('news', 'renderNews'), announce: lazy('announce', 'renderAnnounce'), home: renderHome, send: lazy('send', 'renderSend'), activity: lazy('activity', 'renderActivity'), agent: lazy('agent', 'renderAgent'), account: renderAccount, batch: lazy('batch', 'renderBatch'), withdraw: lazy('withdraw', 'renderWithdraw'), autopay: lazy('autopay', 'renderAutopay'), keys: lazy('agentkeys', 'renderAgentKeys'), links: lazy('links', 'renderLinks'), invite: lazy('invite', 'renderInvite'), giveaways: lazy('giveaways', 'renderGiveaways'), statements: lazy('statements', 'renderStatements'), payroll: lazy('payroll', 'renderPayroll'), invoices: lazy('invoices', 'renderInvoices'), pots: lazy('pots', 'renderPots'), borrow: lazy('borrow', 'renderBorrow'), money: lazy('money', 'renderMoney'), naira: lazy('money', 'renderMoney'), bills: renderBillsScreen, cards: lazy('cards', 'renderCards'), business: lazy('business', 'renderBusiness'), you: lazy('you', 'renderYou'), stocks: lazy('stocks', 'renderStocks'), mydata: renderMyDataScreen, more: renderMore };
 /* The bar carries five destinations. Everything else is a screen behind More, and every one of
    those still points back at More for its tab so the bar reads correctly while it is open. */

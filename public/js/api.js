@@ -34,7 +34,7 @@ export async function api(path, { method = 'GET', body } = {}) {
   }
   let payload = body;
   if (m === 'POST' && spendPath(path) && !(payload && payload.stepUp)) {
-    const { ensureSpend } = await import('./lock.js?v=dbf246e27a');
+    const { ensureSpend } = await import('./lock.js?v=8be0a82316');
     const stepUp = await ensureSpend();
     payload = { ...(payload || {}), stepUp };
   }
@@ -52,7 +52,7 @@ export async function api(path, { method = 'GET', body } = {}) {
   let { r, j } = await send(payload);
   // Universal fallback: if any POST ever asks for a transaction PIN, open the PIN / biometric modal and retry once.
   if (!r.ok && r.status === 403 && j && j.error === 'pin_required' && m === 'POST' && !(payload && payload.stepUp)) {
-    const { ensureSpend } = await import('./lock.js?v=dbf246e27a');
+    const { ensureSpend } = await import('./lock.js?v=8be0a82316');
     const stepUp = await ensureSpend();
     payload = { ...(payload || {}), stepUp };
     ({ r, j } = await send(payload));

@@ -1,9 +1,9 @@
-import { api } from './api.js?v=dbf246e27a';
-import { esc, timeAgo, usd, fmtDateTime } from './format.js?v=dbf246e27a';
-import { mountTokens, openStockBuy, openStockSell, openTokenSend } from './tokens.js?v=dbf246e27a';
-import { openAddMoney } from './addmoney.js?v=dbf246e27a';
-import { icon } from './icons.js?v=dbf246e27a';
-import { toast, sheet, copy } from './ui.js?v=dbf246e27a';
+import { api } from './api.js?v=8be0a82316';
+import { esc, timeAgo, usd, fmtDateTime } from './format.js?v=8be0a82316';
+import { mountTokens, openStockBuy, openStockSell, openTokenSend } from './tokens.js?v=8be0a82316';
+import { openAddMoney } from './addmoney.js?v=8be0a82316';
+import { icon } from './icons.js?v=8be0a82316';
+import { toast, sheet, copy } from './ui.js?v=8be0a82316';
 
 /* Stocks as their own destination. They were buried inside the dollar balance card, which meant the
    only way to a share was to scroll past everything else, and an empty wallet saw no card at all.
